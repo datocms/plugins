@@ -6,7 +6,7 @@ import NumberInput from 'datocms-react-ui/NumberInput';
 import StringInput from 'datocms-react-ui/StringInput';
 import isEqual from 'lodash-es/isEqual';
 import { type FormEvent, useState } from 'react';
-import ColorInput from '../components/ColorInput';
+import StarsColorInput from '../components/StarsColorInput';
 import {
   normalizeGlobalParams,
   type ValidGlobalParams,
@@ -83,7 +83,7 @@ export default function ConfigScreen({ ctx }: Props) {
           hint="The color of the selected stars. Each field can set its own."
           error={starsColorError}
         >
-          <ColorInput
+          <StarsColorInput
             value={draft.defaultStarsColor}
             onChange={(value) =>
               setDraft({ ...draft, defaultStarsColor: value })

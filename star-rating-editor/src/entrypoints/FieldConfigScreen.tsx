@@ -4,7 +4,7 @@ import FieldWrapper from 'datocms-react-ui/FieldWrapper';
 import NumberInput from 'datocms-react-ui/NumberInput';
 import SwitchInput from 'datocms-react-ui/SwitchInput';
 import { useState } from 'react';
-import ColorInput from '../components/ColorInput';
+import StarsColorInput from '../components/StarsColorInput';
 import {
   type FieldParams,
   normalizeFieldParams,
@@ -120,9 +120,9 @@ const FieldConfigScreen = ({ ctx }: PropTypes) => {
       </FieldWrapper>
       {formValues.starsColor !== null && (
         <FieldWrapper label="Stars color" required error={errors.starsColor}>
-          <ColorInput
+          <StarsColorInput
             value={formValues.starsColor}
-            onChange={(value) => update('starsColor', value ?? '')}
+            onChange={(value) => update('starsColor', value)}
           />
         </FieldWrapper>
       )}

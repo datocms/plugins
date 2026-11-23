@@ -15,7 +15,7 @@ The field stores a plain integer, so filtering and sorting by it work like for a
 Under **Configuration › Plugins › Star rating editor**, set the defaults for every star rating field:
 
 - **Maximum rating**: how many stars a field shows, from 2 to 10.
-- **Stars color**: the color of the selected stars. Pick a preset, or type any CSS color.
+- **Stars color**: the color of the selected stars. Type a hex value, pick it in the color picker, or click one of its presets.
 - **Auto-apply to Integer fields with API key**: a regular expression. Every Integer field whose API key matches it uses the star rating editor, with no setup on the field. For example, `rating$` matches `rating` and `support_rating`.
 
 ![The plugin settings: a maximum rating of 5, the amber stars color with its presets, and an empty auto-apply pattern](docs/plugin-settings.png)
