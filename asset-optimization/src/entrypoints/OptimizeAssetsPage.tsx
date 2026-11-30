@@ -9,9 +9,6 @@ import Pane from 'datocms-react-ui/Pane';
 import Pill from 'datocms-react-ui/Pill';
 import SelectInput from 'datocms-react-ui/SelectInput';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import ActivityLog, {
-  type LogEntry,
-} from '../components/asset-optimization/ActivityLog';
 import AssetList, {
   type AssetCategory,
 } from '../components/asset-optimization/AssetList';
@@ -19,14 +16,12 @@ import PageToolbar, {
   type PagePhase,
 } from '../components/asset-optimization/PageToolbar';
 import ProgressIndicator from '../components/asset-optimization/ProgressIndicator';
-import { ACTIVITY_LOG_LIMIT } from '../components/asset-optimization/presentation';
 import ResultsStats from '../components/asset-optimization/ResultsStats';
 import SettingsForm from '../components/asset-optimization/SettingsForm';
 import {
   type OptimizationProgress,
   runAssetOptimization,
 } from '../services/assetOptimizationService';
-import { formatFileSize } from '../utils/formatters';
 import {
   type AssetOptimizerResult,
   defaultSettings,
@@ -69,7 +64,7 @@ function AccessGroup() {
   );
 }
 
-type ScopeGroupProps = {
+type CollectionFieldProps = {
   collections: CollectionOption[];
   collectionId: string;
   loading: boolean;
@@ -78,40 +73,38 @@ type ScopeGroupProps = {
 };
 
 /** The images that a run handles: all of them, or one asset collection */
-function ScopeGroup({
+function CollectionField({
   collections,
   collectionId,
   loading,
   failed,
   onChange,
-}: ScopeGroupProps) {
+}: CollectionFieldProps) {
   const options = useMemo(
     () => [{ value: ALL_ASSETS, label: 'All assets' }, ...collections],
     [collections],
   );
 
   return (
-    <Page.Group title="Scope">
-      <FieldWrapper
-        label="Asset collection"
-        hint="Only images in this collection are processed, not its subcollections."
-        error={
-          failed
-            ? "Couldn't load the asset collections. Reload the page to pick one."
-            : undefined
+    <FieldWrapper
+      label="Asset collection"
+      hint="Only images in this collection are processed, not its subcollections."
+      error={
+        failed
+          ? "Couldn't load the asset collections. Reload the page to pick one."
+          : undefined
+      }
+    >
+      <SelectInput
+        value={collectionId || ALL_ASSETS}
+        options={options}
+        loading={loading}
+        clearable={false}
+        onChange={(value: string | null) =>
+          onChange(!value || value === ALL_ASSETS ? '' : value)
         }
-      >
-        <SelectInput
-          value={collectionId || ALL_ASSETS}
-          options={options}
-          loading={loading}
-          clearable={false}
-          onChange={(value: string | null) =>
-            onChange(!value || value === ALL_ASSETS ? '' : value)
-          }
-        />
-      </FieldWrapper>
-    </Page.Group>
+      />
+    </FieldWrapper>
   );
 }
 
@@ -133,14 +126,10 @@ const OptimizeAssetsPage = ({ ctx }: Props) => {
     total: 0,
   });
   const [result, setResult] = useState<AssetOptimizerResult | null>(null);
-  const [logEntries, setLogEntries] = useState<LogEntry[]>([]);
-  const [droppedLogCount, setDroppedLogCount] = useState(0);
   const [openCategories, setOpenCategories] = useState<AssetCategory[]>([]);
   const controller = useRef<AbortController | null>(null);
   const runLocked = useRef(false);
   const mounted = useRef(true);
-  const logBuffer = useRef<LogEntry[]>([]);
-  const logCount = useRef(0);
 
   useEffect(() => {
     if (!ctx.currentUserAccessToken) {
@@ -200,54 +189,11 @@ const OptimizeAssetsPage = ({ ctx }: Props) => {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [isProcessing]);
 
-  const flushLogs = () => {
-    if (!mounted.current) return;
-    setLogEntries([...logBuffer.current]);
-    setDroppedLogCount(logCount.current - logBuffer.current.length);
-  };
-
-  useEffect(() => {
-    if (!isProcessing) return;
-    const interval = setInterval(() => {
-      if (!mounted.current) return;
-      setLogEntries([...logBuffer.current]);
-      setDroppedLogCount(logCount.current - logBuffer.current.length);
-    }, 200);
-    return () => clearInterval(interval);
-  }, [isProcessing]);
-
-  const appendLog = (entry: LogEntry) => {
-    logCount.current++;
-    logBuffer.current.unshift({ ...entry, id: logCount.current });
-    if (logBuffer.current.length > ACTIVITY_LOG_LIMIT) logBuffer.current.pop();
-  };
-
-  const addLog = (message: string) =>
-    appendLog({ text: `[${new Date().toISOString()}] ${message}` });
-
-  const addSizeComparisonLog = (
-    assetPath: string,
-    originalSize: number,
-    optimizedSize: number,
-  ) =>
-    appendLog({
-      text: `[${new Date().toISOString()}] Successfully optimized asset: ${assetPath}`,
-      originalSize,
-      optimizedSize,
-      savingsPercentage: Math.round(
-        ((originalSize - optimizedSize) / originalSize) * 100,
-      ),
-    });
-
   const resetState = () => {
     setIsPreviewing(false);
     setIsCancelling(false);
     setResult(null);
     setOpenCategories([]);
-    setLogEntries([]);
-    setDroppedLogCount(0);
-    logBuffer.current = [];
-    logCount.current = 0;
     setProgress({ phase: 'loading', current: 0, total: 0 });
   };
 
@@ -292,20 +238,7 @@ const OptimizeAssetsPage = ({ ctx }: Props) => {
   // the toast closes, and the run ends only after this function.
   const reportResults = (completed: AssetOptimizerResult, preview: boolean) => {
     setResult(completed);
-    addLog(
-      `Processed ${completed.optimized + completed.skipped + completed.failed} of ${completed.totalAssets}. Optimized: ${completed.optimized}, Skipped: ${completed.skipped}, Failed: ${completed.failed}.`,
-    );
-    const savedBytes = completed.optimizedAssets.reduce(
-      (sum, asset) => sum + asset.originalSize - asset.optimizedSize,
-      0,
-    );
-    if (savedBytes > 0)
-      addLog(`Total size savings: ${formatFileSize(savedBytes)}`);
     if (completed.cancelled || completed.stoppedReason) {
-      addLog(
-        completed.stoppedReason ??
-          'Operation cancelled. Accepted replacements were allowed to finish.',
-      );
       void ctx.customToast({
         type: 'warning',
         message: preview
@@ -341,18 +274,10 @@ const OptimizeAssetsPage = ({ ctx }: Props) => {
       baseUrl: ctx.cmaBaseUrl,
       requestTimeout: 30_000,
     });
-    addLog(`Starting asset optimization ${preview ? 'preview' : 'process'}...`);
-    addLog(
-      collectionId
-        ? `Scope: collection "${collectionLabel()}" in environment ${ctx.environment}.`
-        : `Scope: all matching assets in environment ${ctx.environment}.`,
-    );
     const completed = await runAssetOptimization(client, settings, {
       preview,
       collectionId: collectionId || undefined,
       signal: abortController.signal,
-      addLog,
-      addSizeComparisonLog,
       onProgress: (next) => {
         if (mounted.current) setProgress(next);
       },
@@ -364,7 +289,6 @@ const OptimizeAssetsPage = ({ ctx }: Props) => {
   const reportError = async (error: unknown) => {
     if (!mounted.current) return;
     const message = error instanceof Error ? error.message : String(error);
-    addLog(`Error during asset processing: ${message}`);
     await ctx.alert(`Couldn't finish the run: ${message}`);
   };
 
@@ -372,7 +296,6 @@ const OptimizeAssetsPage = ({ ctx }: Props) => {
     controller.current = null;
     runLocked.current = false;
     if (!mounted.current) return;
-    flushLogs();
     setIsProcessing(false);
     setIsCancelling(false);
   };
@@ -456,17 +379,19 @@ const OptimizeAssetsPage = ({ ctx }: Props) => {
     body = (
       <>
         {!hasAccessToken && <AccessGroup />}
-        <ScopeGroup
-          collections={collections}
-          collectionId={collectionId}
-          loading={collectionsLoading}
-          failed={collectionError}
-          onChange={setCollectionId}
-        />
         <SettingsForm
           settings={settings}
           onSettingsChange={setSettings}
           ctx={ctx}
+          collectionField={
+            <CollectionField
+              collections={collections}
+              collectionId={collectionId}
+              loading={collectionsLoading}
+              failed={collectionError}
+              onChange={setCollectionId}
+            />
+          }
         />
       </>
     );
@@ -492,10 +417,7 @@ const OptimizeAssetsPage = ({ ctx }: Props) => {
           }
         >
           <Page variant="large">
-            <Page.Content>
-              {body}
-              <ActivityLog log={logEntries} droppedLogCount={droppedLogCount} />
-            </Page.Content>
+            <Page.Content>{body}</Page.Content>
           </Page>
         </Pane>
       </Main>

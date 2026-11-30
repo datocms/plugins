@@ -4,7 +4,6 @@ import {
   type SimpleSchemaTypes,
 } from '@datocms/cma-client-browser';
 import { replaceAssetFromBlob } from '../utils/assetReplacer';
-import { formatFileSize } from '../utils/formatters';
 import {
   downloadOptimizedImage,
   getOptimizedFilename,
@@ -31,12 +30,6 @@ interface OptimizationOptions {
   collectionId?: string;
   signal?: AbortSignal;
   concurrency?: number;
-  addLog?: (message: string) => void;
-  addSizeComparisonLog?: (
-    path: string,
-    originalSize: number,
-    optimizedSize: number,
-  ) => void;
   onProgress?: (progress: OptimizationProgress) => void;
 }
 
@@ -140,7 +133,6 @@ async function processAsset(
   dependencies: OptimizationDependencies,
   result: AssetOptimizerResult,
 ): Promise<void> {
-  const log = options.addLog ?? (() => {});
   const params = getOptimizationParams(asset, settings);
   const maxBytes = Math.min(
     MAX_OPTIMIZED_IMAGE_BYTES,
@@ -154,7 +146,6 @@ async function processAsset(
   const optimizedUrl = new URL(asset.url);
   for (const [key, value] of new URLSearchParams(params))
     optimizedUrl.searchParams.set(key, value);
-  log(`Processing asset: ${asset.path} (${formatFileSize(asset.size)})`);
   let blob: Blob;
   try {
     blob = await (dependencies.download ?? downloadOptimizedImage)(
@@ -166,9 +157,6 @@ async function processAsset(
     if (!(error instanceof ImageSizeLimitError)) throw error;
     result.skipped++;
     result.skippedAssets.push(assetRef(asset));
-    log(
-      `Skipping ${asset.path}: insufficient size reduction or image exceeds memory limit.`,
-    );
     return;
   }
   throwIfAborted(options.signal);
@@ -176,9 +164,6 @@ async function processAsset(
   if (blob.size > maxBytes || blob.size >= asset.size) {
     result.skipped++;
     result.skippedAssets.push(assetRef(asset));
-    log(
-      `Skipping ${asset.path}: insufficient size reduction or image exceeds memory limit.`,
-    );
     return;
   }
   let reference = assetRef(asset);
@@ -203,7 +188,6 @@ async function processAsset(
     originalSize: asset.size,
     optimizedSize,
   });
-  options.addSizeComparisonLog?.(asset.path, asset.size, optimizedSize);
 }
 
 function recordFailure(
@@ -221,7 +205,6 @@ function recordFailure(
   const message = error instanceof Error ? error.message : String(error);
   result.failed++;
   result.failedAssets.push({ ...assetRef(asset), error: message });
-  options.addLog?.(`Error processing ${asset.path}: ${message}`);
   if (error instanceof ApiError && error.response.status === 401)
     result.stoppedReason =
       'API access expired. No further assets were scheduled.';
@@ -258,7 +241,6 @@ export async function runAssetOptimization(
     };
   }
   result.totalAssets = assets.length;
-  options.addLog?.(`Found ${assets.length} optimizable images.`);
   options.onProgress?.({
     phase: 'processing',
     current: 0,

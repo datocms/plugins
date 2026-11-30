@@ -1,13 +1,113 @@
-/* Places the action next to the status word of a value */
-.action {
-  margin-left: var(--spacing-s);
+/* The summary line is the disclosure of the details: a RawButton, drawn here
+   with the ink of a field hint, like the Character Counter's */
+.summary {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-s);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: var(--color--ink-subtle);
+  cursor: pointer;
 }
 
-/* The small line under a value: long unbroken text wraps instead of
-   widening the frame */
-.note {
-  margin-top: var(--spacing-s);
+.summary:hover {
+  color: var(--color--ink);
+}
+
+.summary:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* The same line while the metadata loads or after it failed */
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-s);
+  color: var(--color--ink-subtle);
+}
+
+.details {
+  display: grid;
+  justify-items: start;
+  gap: var(--spacing-m);
+  margin-top: var(--spacing-m);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table th,
+.table td {
+  padding: var(--spacing-s) var(--spacing-m) var(--spacing-s) 0;
+  border-top: 1px solid var(--color--border);
+  text-align: left;
+  font-weight: var(--font-weight-regular);
+  vertical-align: middle;
+}
+
+.table th:last-child,
+.table td:last-child {
+  padding-right: 0;
+}
+
+.table thead th {
+  border-top: 0;
+  padding-top: 0;
   font-size: var(--font-size-xs);
   color: var(--color--ink-subtle);
-  overflow-wrap: anywhere;
+}
+
+.locale {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.localeName {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-s);
+}
+
+/* The two value columns share the rest of the row, and a long value ends
+   with an ellipsis instead of widening the table */
+.valueCell {
+  max-width: 0;
+  width: 50%;
+}
+
+.value {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-s);
+  min-width: 0;
+}
+
+.valueText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.missing {
+  color: var(--color--ink-subtle);
+}
+
+.note {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--color--ink-subtle);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-s);
 }

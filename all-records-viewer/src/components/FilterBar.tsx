@@ -75,9 +75,7 @@ function useBuilderConditions(
 export function FilterBar({
   search,
   searchDisabled,
-  autoFocus,
   onSearchChange,
-  onClose,
   filters,
   fields,
   locales,
@@ -87,9 +85,7 @@ export function FilterBar({
 }: {
   search: string;
   searchDisabled: boolean;
-  autoFocus: boolean;
   onSearchChange: (value: string) => void;
-  onClose: () => void;
   filters: readonly FilterCondition[];
   fields: readonly FilterField[];
   locales: readonly string[];
@@ -108,8 +104,7 @@ export function FilterBar({
       <Toolbar.FilterInput
         value={search}
         onChange={onSearchChange}
-        autoFocus={autoFocus}
-        onClose={onClose}
+        autoFocus={false}
         disabled={searchDisabled}
       />
       <Toolbar.Divider />

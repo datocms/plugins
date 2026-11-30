@@ -160,6 +160,7 @@ function CategoryGroup({
   return (
     <Page.Group
       title={title}
+      count={assets.length}
       flush
       collapse={{ open, onToggle }}
       footer={

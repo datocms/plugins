@@ -1,6 +1,5 @@
 import FieldWrapper from 'datocms-react-ui/FieldWrapper';
 import InputGroup from 'datocms-react-ui/InputGroup';
-import StringInput from 'datocms-react-ui/StringInput';
 import { useEffect, useRef, useState } from 'react';
 import type { OptimizationSettings } from '../../utils/optimizationUtils';
 
@@ -55,11 +54,16 @@ function draftError(name: NumberSettingKey, draft: string) {
   return undefined;
 }
 
+// The characters that the input shows: every number setting has the same
+// width, enough for "2400" or "0.25"
+const INPUT_SIZE = 6;
+
+const UNIT_NAMES = { MB: 'in MB', '%': 'in percent', px: 'in pixels' };
+
 type NumberSettingProps = {
   name: NumberSettingKey;
   label: string;
   hint: string;
-  docs?: { label: string; to: string };
   /** The unit after the input. Without it, the input has no addon. */
   unit?: 'MB' | '%' | 'px';
   value: number;
@@ -67,14 +71,14 @@ type NumberSettingProps = {
 };
 
 /**
- * A number of the settings. The input keeps the text that the user types, and
- * the settings get only a number, in the range of the setting.
+ * A number of the settings, in a box as wide as a short number. The input
+ * keeps the text that the user types, and the settings get only a number, in
+ * the range of the setting.
  */
 export default function NumberSetting({
   name,
   label,
   hint,
-  docs,
   unit,
   value,
   onChange,
@@ -108,22 +112,23 @@ export default function NumberSetting({
     setError(undefined);
   };
 
-  const inputProps = {
-    value: draft,
-    onChange: handleChange,
-    onFocus: handleFocus,
-    onBlur: handleBlur,
-    autoComplete: 'off',
-    inputMode: unit === 'px' || !unit ? 'numeric' : 'decimal',
-  } as const;
-
   return (
-    <FieldWrapper label={label} hint={hint} docs={docs} error={error}>
-      {unit ? (
-        <InputGroup {...inputProps} post={unit} />
-      ) : (
-        <StringInput {...inputProps} />
-      )}
+    <FieldWrapper label={label} hint={hint} error={error}>
+      <InputGroup.Root
+        inline
+        ariaLabel={unit ? `${label} ${UNIT_NAMES[unit]}` : label}
+      >
+        <InputGroup.Input
+          size={INPUT_SIZE}
+          value={draft}
+          onChange={handleChange}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
+          autoComplete="off"
+          inputMode={unit === 'px' || !unit ? 'numeric' : 'decimal'}
+        />
+        {unit && <InputGroup.Addon>{unit}</InputGroup.Addon>}
+      </InputGroup.Root>
     </FieldWrapper>
   );
 }

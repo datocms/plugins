@@ -27,14 +27,12 @@ The page groups the settings by topic. They save on their own, and the **⋮** m
 
 | Group | What it sets |
 |---|---|
-| **Scope** | **All assets**, or one **Asset collection**. Subcollections aren't included. |
-| **Image size** | The **Large image threshold** (3 MB by default): only images of this size or larger are optimized. Images over the **Very large image threshold** (8 MB) get their own max size and quality. **Minimum size reduction** (10%) skips an image whose new file wouldn't be at least that much smaller. |
-| **Format** | **Keep the original format**, or convert to **WebP** or **AVIF** (the default). **Automatic compression** lets Imgix pick the best compression for each image. |
+| **Images** | **All assets**, or one **Asset collection** (subcollections aren't included). The **Large image threshold** (3 MB by default): only images of this size or larger are optimized. Images over the **Very large image threshold** (8 MB) get their own max size and quality. **Minimum size reduction** (10%) skips an image whose new file wouldn't be at least that much smaller. |
+| **Format and compression** | The **Output format**: the **Original format**, **WebP** or **AVIF** (the default). **Automatic compression** lets Imgix pick the best compression for each image. The quality of large and very large images, from 0 to 100 (85 and 80 by default), or **Lossless compression**. |
 | **Resize** | **Resize large images** scales an image down when its longer side is over the max size: 2,400 px for large images and 2,000 px for very large ones by default. |
-| **Compression** | The quality of large and very large images, from 0 to 100 (85 and 80 by default), or **Lossless compression**. |
-| **Advanced** | Double pixel density for very large images, higher-quality chroma subsampling for JPEGs, and keeping the color profile of the original. |
+| **Advanced** | Closed until you open it: double pixel density for very large images, higher-quality chroma subsampling for JPEGs, and keeping the color profile of the original. |
 
-Each setting links to the Imgix parameter it uses.
+Each hint names the Imgix parameter that the setting uses.
 
 ## Optimize your images
 
@@ -44,7 +42,7 @@ Each setting links to the Imgix parameter it uses.
 4. Keep the page open while it works: leaving it cancels the run. The progress shows the image being processed.
 5. When it finishes, the **Summary** shows how much storage was saved.
 
-**Cancel** stops the run, but the replacements already sent still complete. Every run also writes an **Activity log** at the bottom of the page.
+**Cancel** stops the run, but the replacements already sent still complete.
 
 ## Understanding the results
 
@@ -53,7 +51,7 @@ The results list the images in three groups. Each image has a link to open it an
 | Group | What it means |
 |---|---|
 | **Optimized images** (**Images to optimize** in a preview) | The image was replaced, or would be, with the size shown. |
-| **Skipped images** | The image was left as it is: its new file wasn't at least the **Minimum size reduction** smaller, or **Keep the original format** is on and its format isn't JPEG, PNG, GIF, WebP or AVIF. |
+| **Skipped images** | The image was left as it is: its new file wasn't at least the **Minimum size reduction** smaller, or the **Output format** is **Original format** and its format isn't JPEG, PNG, GIF, WebP or AVIF. |
 | **Failed images** | The image couldn't be processed. The list shows the error. An image that someone changed during the run isn't replaced. |
 
 ## Good to know

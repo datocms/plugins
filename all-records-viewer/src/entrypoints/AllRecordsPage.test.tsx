@@ -132,6 +132,7 @@ function titleField(): RawField {
     id: 'title-field',
     type: 'field',
     attributes: {
+      label: 'Title',
       api_key: 'title',
       field_type: 'string',
       localized: false,
@@ -399,7 +400,7 @@ describe('AllRecordsPage states', () => {
     await screen.findByText(noResults, undefined, UI_WAIT_OPTIONS);
     // No matches to order: the count is plain
     expect(screen.getByText('0 records')).toBeInTheDocument();
-    const toggle = screen.getByRole('button', { name: 'Filter Records' });
+    const toggle = screen.getByRole('search', { name: 'Records' });
 
     // From no results to another filter: the old result is not of the new
     // filter, thus the list loads instead of saying "no results"
@@ -461,7 +462,7 @@ describe('AllRecordsPage states', () => {
     expect(search).toHaveValue('');
   });
 
-  it('closes the search row and clears the search on Escape', async () => {
+  it('shows the search row with no search, and its ✕ clears the search', async () => {
     mockRecords([item('record-1')]);
     const navigateTo = vi.fn();
     render(
@@ -478,14 +479,21 @@ describe('AllRecordsPage states', () => {
       await screen.findByRole('search', { name: 'Records' }, UI_WAIT_OPTIONS),
     ).getByRole('textbox');
 
-    fireEvent.keyDown(search, { key: 'Escape' });
-
-    expect(navigateTo).toHaveBeenCalledWith(
-      '/editor/p/plugin-1/pages/all-records',
+    fireEvent.click(
+      within(screen.getByRole('search', { name: 'Records' })).getByRole(
+        'button',
+        { name: 'Clear' },
+      ),
     );
-    expect(
-      screen.queryByRole('search', { name: 'Records' }),
-    ).not.toBeInTheDocument();
+
+    await waitFor(() =>
+      expect(navigateTo).toHaveBeenCalledWith(
+        '/editor/p/plugin-1/pages/all-records',
+      ),
+    );
+    // The row stays, empty
+    expect(search).toBeInTheDocument();
+    expect(search).toHaveValue('');
   });
 
   it('writes the trimmed search to the URL 300 ms after the last change', async () => {
@@ -493,9 +501,8 @@ describe('AllRecordsPage states', () => {
     const ctx = buildOperationCtx();
     render(<AllRecordsPage ctx={ctx} />);
 
-    await clickReadyButton('Filter Records');
     const search = within(
-      await screen.findByRole('search', { name: 'Records' }),
+      await screen.findByRole('search', { name: 'Records' }, UI_WAIT_OPTIONS),
     ).getByRole('textbox');
     fireEvent.change(search, { target: { value: '  term ' } });
 

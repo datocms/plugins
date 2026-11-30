@@ -4,9 +4,9 @@ See at a glance whether an image has its title and alt text in every language of
 
 ![An author record with the Asset Localization Checker under its Picture field: title and alt text are set in most languages, while the Spanish title and the German alt text are missing](docs/record-checker.png)
 
-- **Every language of the record**: one row per locale, for the title and for the alt text.
-- **Set, missing or overridden**: see whether each value comes from the asset, from this field, or is still missing.
-- **Fix it on the spot**: open the asset or the field's metadata from the row that needs it.
+- **One line under the image**: says which languages are missing a title or alt text, like "Title missing in Spanish", or that everything is set.
+- **Every language at a glance**: open the line to see each language's title and alt text side by side.
+- **Fix it on the spot**: open the asset, or the field's own metadata, right from the check.
 - **Required or optional**: follows the field's alt text and title validation.
 - **No setup**: it appears under every single-asset field.
 
@@ -19,22 +19,24 @@ Without that permission, the plugin shows a notice asking a project admin to gra
 
 ## Check an image
 
-Open a record and look under its single-asset field. The check lists the record's languages twice: once for the **Title**, once for the **Alt text**. The language you are editing has a **Current** tag.
+Open a record and look under its single-asset field. One line sums up the image across the record's languages:
 
-Each row has one of three statuses:
-
-| Status | What it means |
+| Line | What it means |
 |---|---|
-| **Set** | The asset has a default value for this language. The value shows under the status. |
-| **Overridden in this field** | This field gives its own value, which replaces the asset's default. |
-| **Missing** | Neither the asset nor this field has a value for this language. |
+| Green dot, **Title and alt text set in all 5 locales** | Every language has a title and an alt text. |
+| Amber dot, for example **Title missing in Spanish** | Some languages are missing a title or alt text that the field doesn't require. |
+| Red dot | A value that the field requires is missing in some languages. |
 
-The group headings say **(required)** or **(optional)**, following the field's **Require alt and/or title** validation. DatoCMS only checks the main language for a field that isn't localized, so the plugin is how you see the others.
+The line names up to three languages, and counts them when more are missing (**Alt text missing in 4 of 5 locales**).
+
+Click the line to see the details: one row per language, with its title and alt text, or **Missing**. The language you are editing has a **Current** tag, and a column says **(required)** when the field's **Require alt and/or title** validation asks for it. DatoCMS only checks the main language for a field that isn't localized, so the plugin is how you see the others.
+
+When the field sets its own title or alt text, that value replaces the asset's default in every language, and a note under the details says so.
 
 ## Fix a missing value
 
-- **Edit asset**, next to a missing value, opens the asset's details. Pick the language under **Default metadata**, fill in the title or alt text, and save. The check updates when you close the details.
-- **Edit field metadata**, next to an overridden value, opens the metadata of this field, where you can change or clear the override.
+- **Edit asset**, under the details, opens the asset's details. Pick the language under **Default metadata**, fill in the title or alt text, and save. The check updates when you close the details.
+- **Edit field metadata** shows up when the field sets its own title or alt text. It opens the metadata of this field, where you can change or clear it.
 
 ![The title of Michael Carter's picture overridden in the field for every language, with an Edit field metadata button on each row, and the alt text set in English](docs/field-override.png)
 

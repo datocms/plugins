@@ -1,5 +1,6 @@
 import { connect } from 'datocms-plugin-sdk';
 import 'datocms-react-ui/styles.css';
+import './frame.css';
 import Canvas from 'datocms-react-ui/Canvas';
 import { AssetLocalizationChecker } from './components/AssetLocalizationChecker.tsx';
 import { render } from './utils/render';
@@ -11,6 +12,7 @@ connect({
         addons: [
           {
             id: 'assetLocalizationChecker',
+            initialHeight: 0,
           },
         ],
       };

@@ -11,7 +11,7 @@ import MultipleSelectionActionBar, {
   type MaybeAction,
 } from 'datocms-react-ui/MultipleSelectionActionBar';
 import Pane from 'datocms-react-ui/Pane';
-import Toolbar, { useFilterToolbar } from 'datocms-react-ui/Toolbar';
+import Toolbar from 'datocms-react-ui/Toolbar';
 import {
   type ReactNode,
   useCallback,
@@ -111,8 +111,6 @@ const PER_PAGE_SELECT_OPTIONS = [...PER_PAGE_OPTIONS];
 
 const ACTION_RUNNING = { reason: 'Wait for the current action to finish.' };
 const RECORDS_LOADING = { reason: 'Wait for the records to load.' };
-
-function ignore(): void {}
 
 function isDefined<T>(value: T | null | undefined): value is T {
   return value !== null && value !== undefined;
@@ -837,7 +835,7 @@ function RecordsArea({
 
 type FilterOption = { label: string; value: string };
 
-// The title bar, and the filter row under it while the filter is open
+// The title bar, and the filter row under it, always open
 function RecordsTitleBar({
   subtitle,
   busy,
@@ -848,7 +846,6 @@ function RecordsTitleBar({
   searchLocked,
   search,
   onSearchChange,
-  filter,
   filterFields,
   locales,
   creators,
@@ -865,7 +862,6 @@ function RecordsTitleBar({
   searchLocked: boolean;
   search: string;
   onSearchChange: (value: string) => void;
-  filter: ReturnType<typeof useFilterToolbar>;
   filterFields: readonly FilterField[];
   locales: readonly string[];
   creators: Parameters<typeof FilterBar>[0]['creators'];
@@ -905,33 +901,22 @@ function RecordsTitleBar({
                 onChange={(value) => onFilter({ locale: value || null })}
               />
             )}
-            <Toolbar.FilterToggle
-              pressed={filter.open}
-              // Closing the filter clears the search: not while it is locked
-              onClick={filter.open && searchLocked ? ignore : filter.onToggle}
-              onOpen={filter.onOpen}
-            />
           </Toolbar.Group>
         </Pane.Header.Button>
       </Pane.Header>
-      {filter.open && (
-        // Escape in the field closes the filter, as the toggle does
-        <Toolbar fields onClose={searchLocked ? undefined : filter.onClose}>
-          <FilterBar
-            search={search}
-            searchDisabled={searchLocked}
-            autoFocus={filter.autoFocus}
-            onSearchChange={onSearchChange}
-            onClose={filter.onClose}
-            filters={queryState.filters}
-            fields={filterFields}
-            locales={locales}
-            creators={creators}
-            filtersDisabled={Boolean(filtersDisabled)}
-            onFiltersChange={(filters) => onFilter({ filters })}
-          />
-        </Toolbar>
-      )}
+      <Toolbar fields>
+        <FilterBar
+          search={search}
+          searchDisabled={searchLocked}
+          onSearchChange={onSearchChange}
+          filters={queryState.filters}
+          fields={filterFields}
+          locales={locales}
+          creators={creators}
+          filtersDisabled={Boolean(filtersDisabled)}
+          onFiltersChange={(filters) => onFilter({ filters })}
+        />
+      </Toolbar>
     </>
   );
 }
@@ -1847,27 +1832,6 @@ function RecordsPage({ ctx }: Props) {
     );
   }
 
-  const filter = useFilterToolbar({
-    isFiltering:
-      searchInput !== '' ||
-      queryState.query !== '' ||
-      queryState.filters.length > 0,
-    // The close clears the search and the tiles; the next open puts them back
-    onClear: () => {
-      const previous = {
-        query: queryState.query,
-        filters: queryState.filters,
-      };
-      searchWasEdited.current = false;
-      setSearchInput('');
-      updateLocation({ query: '', filters: [] });
-      return () => {
-        setSearchInput(previous.query);
-        updateLocation(previous);
-      };
-    },
-  });
-
   const loaded = useLoadedResult(itemsPage, matchingFilterScope);
   const loadedTotalCount = loaded?.totalCount;
   const pageState = pageStateOf({
@@ -2013,12 +1977,7 @@ function RecordsPage({ ctx }: Props) {
           onSearchChange={(value) => {
             searchWasEdited.current = true;
             setSearchInput(value);
-            // A row that opened for a search of the URL is the user's once
-            // they edit it: it stays open when they empty it by typing, and
-            // only the magnifier or the ✕ close it
-            filter.onOpen();
           }}
-          filter={filter}
           filterFields={filterFields}
           locales={siteLocales}
           creators={creatorOptions}

@@ -3,32 +3,23 @@ import FieldWrapper from 'datocms-react-ui/FieldWrapper';
 import { Page } from 'datocms-react-ui/Page';
 import RadioGroupInput from 'datocms-react-ui/RadioGroupInput';
 import SwitchInput from 'datocms-react-ui/SwitchInput';
-import SwitchList from 'datocms-react-ui/SwitchList';
 import debounce from 'lodash.debounce';
-import { useEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { OptimizationSettings } from '../../utils/optimizationUtils';
 import NumberSetting, { type NumberSettingKey } from './NumberSetting';
 
-// Documentation URLs
-const docUrls = {
-  format: 'https://docs.imgix.com/apis/rendering/format/fm',
-  auto: 'https://docs.imgix.com/apis/rendering/automatic',
-  resize: 'https://docs.imgix.com/apis/rendering/size/w',
-  quality: 'https://docs.imgix.com/apis/rendering/format/q',
-  dpr: 'https://docs.imgix.com/apis/rendering/pixel-density/dpr',
-  lossless: 'https://docs.imgix.com/apis/rendering/format/lossless',
-  chroma: 'https://docs.imgix.com/apis/rendering/format/chroma-subsampling',
-  colorSpace: 'https://docs.imgix.com/apis/rendering/format/color-space',
-};
+// The format of the new files: the original one, or one target format. The
+// settings keep it as preserveOriginalFormat and targetFormat.
+const ORIGINAL_FORMAT = 'original';
 
-const TARGET_FORMATS = [
+const OUTPUT_FORMATS = [
+  { value: ORIGINAL_FORMAT, label: 'Original format' },
   { value: 'webp', label: 'WebP' },
   { value: 'avif', label: 'AVIF' },
 ];
 
 type SwitchSettingKey = keyof Pick<
   OptimizationSettings,
-  | 'preserveOriginalFormat'
   | 'resizeLargeImages'
   | 'useAutoCompress'
   | 'useDpr'
@@ -41,18 +32,26 @@ interface SettingsFormProps {
   settings: OptimizationSettings;
   onSettingsChange: (newSettings: OptimizationSettings) => void;
   ctx: RenderPageCtx;
+  /** The field of the asset collection, first in the group of the images */
+  collectionField: ReactNode;
 }
 
 type GroupProps = {
   settings: OptimizationSettings;
   onNumberChange: (name: NumberSettingKey, value: number) => void;
   onSwitchChange: (name: SwitchSettingKey) => (value: boolean | null) => void;
-  onTargetFormatChange: (value: string | null) => void;
+  onFormatChange: (value: string | null) => void;
 };
 
-function ImageSizeGroup({ settings, onNumberChange }: GroupProps) {
+/** Which images a run handles: where they are, and how large */
+function ImagesGroup({
+  settings,
+  onNumberChange,
+  collectionField,
+}: GroupProps & { collectionField: ReactNode }) {
   return (
-    <Page.Group title="Image size">
+    <Page.Group title="Images">
+      {collectionField}
       <div className="form__field form__row">
         <div className="form__row__cell">
           <NumberSetting
@@ -87,43 +86,72 @@ function ImageSizeGroup({ settings, onNumberChange }: GroupProps) {
   );
 }
 
-function FormatGroup({
+/** The format of the new files and how much they are compressed */
+function CompressionGroup({
   settings,
+  onNumberChange,
   onSwitchChange,
-  onTargetFormatChange,
+  onFormatChange,
 }: GroupProps) {
   return (
-    <Page.Group title="Format">
+    <Page.Group title="Format and compression">
       <FieldWrapper
-        hint="JPEG, PNG, GIF, WebP and AVIF images keep their format. Images in other formats are skipped."
-        docs={{ label: 'Imgix fm parameter', to: docUrls.format }}
+        label="Output format"
+        hint="With the original format, JPEG, PNG, GIF, WebP and AVIF images keep theirs, and images in other formats are skipped."
       >
-        <SwitchInput
-          label="Keep the original format"
-          value={settings.preserveOriginalFormat}
-          onChange={onSwitchChange('preserveOriginalFormat')}
+        <RadioGroupInput
+          small
+          value={
+            settings.preserveOriginalFormat
+              ? ORIGINAL_FORMAT
+              : settings.targetFormat
+          }
+          options={OUTPUT_FORMATS}
+          onChange={onFormatChange}
         />
       </FieldWrapper>
-      {!settings.preserveOriginalFormat && (
-        <FieldWrapper label="Convert to">
-          <RadioGroupInput
-            small
-            value={settings.targetFormat}
-            options={TARGET_FORMATS}
-            onChange={onTargetFormatChange}
-          />
-        </FieldWrapper>
-      )}
-      <FieldWrapper
-        hint="Lets Imgix pick the best compression for each image (auto=compress)."
-        docs={{ label: 'Imgix auto parameter', to: docUrls.auto }}
-      >
+      <FieldWrapper hint="Lets Imgix pick the best compression for each image (auto=compress).">
         <SwitchInput
           label="Automatic compression"
           value={settings.useAutoCompress}
           onChange={onSwitchChange('useAutoCompress')}
         />
       </FieldWrapper>
+      <FieldWrapper
+        hint={
+          settings.useLossless
+            ? "The quality settings don't apply while this is on."
+            : 'Keeps every detail when the output format allows it.'
+        }
+      >
+        <SwitchInput
+          label="Lossless compression"
+          value={settings.useLossless}
+          onChange={onSwitchChange('useLossless')}
+        />
+      </FieldWrapper>
+      {!settings.useLossless && (
+        <div className="form__field form__row">
+          <div className="form__row__cell">
+            <NumberSetting
+              name="qualityLarge"
+              label="Large image quality"
+              hint="From 0 to 100 (q). Higher keeps more detail."
+              value={settings.qualityLarge}
+              onChange={onNumberChange}
+            />
+          </div>
+          <div className="form__row__cell">
+            <NumberSetting
+              name="qualityVeryLarge"
+              label="Very large image quality"
+              hint="From 0 to 100 (q). Higher keeps more detail."
+              value={settings.qualityVeryLarge}
+              onChange={onNumberChange}
+            />
+          </div>
+        </div>
+      )}
     </Page.Group>
   );
 }
@@ -131,10 +159,7 @@ function FormatGroup({
 function ResizeGroup({ settings, onNumberChange, onSwitchChange }: GroupProps) {
   return (
     <Page.Group title="Resize">
-      <FieldWrapper
-        hint="Scales an image down when its longer side is over the max size."
-        docs={{ label: 'Imgix size parameters', to: docUrls.resize }}
-      >
+      <FieldWrapper hint="Scales an image down when its longer side is over the max size.">
         <SwitchInput
           label="Resize large images"
           value={settings.resizeLargeImages}
@@ -169,89 +194,36 @@ function ResizeGroup({ settings, onNumberChange, onSwitchChange }: GroupProps) {
   );
 }
 
-function CompressionGroup({
-  settings,
-  onNumberChange,
-  onSwitchChange,
-}: GroupProps) {
+/** The fine-tuning of the Imgix output, closed until the user opens it */
+function AdvancedGroup({ settings, onSwitchChange }: GroupProps) {
+  const [open, setOpen] = useState(false);
+
   return (
-    <Page.Group title="Compression">
-      <FieldWrapper
-        hint={
-          settings.useLossless
-            ? "The quality settings don't apply while this is on."
-            : 'Keeps every detail when the output format allows it.'
-        }
-        docs={{ label: 'Imgix lossless parameter', to: docUrls.lossless }}
-      >
+    <Page.Group
+      title="Advanced"
+      collapse={{ open, onToggle: () => setOpen((value) => !value) }}
+    >
+      <FieldWrapper hint="Adds dpr=2 to the images over the very large threshold.">
         <SwitchInput
-          label="Lossless compression"
-          value={settings.useLossless}
-          onChange={onSwitchChange('useLossless')}
+          label="Double pixel density for very large images"
+          value={settings.useDpr}
+          onChange={onSwitchChange('useDpr')}
         />
       </FieldWrapper>
-      {!settings.useLossless && (
-        <div className="form__field form__row">
-          <div className="form__row__cell">
-            <NumberSetting
-              name="qualityLarge"
-              label="Large image quality"
-              hint="From 0 to 100 (q). Higher keeps more detail."
-              docs={{ label: 'Imgix q parameter', to: docUrls.quality }}
-              value={settings.qualityLarge}
-              onChange={onNumberChange}
-            />
-          </div>
-          <div className="form__row__cell">
-            <NumberSetting
-              name="qualityVeryLarge"
-              label="Very large image quality"
-              hint="From 0 to 100 (q). Higher keeps more detail."
-              value={settings.qualityVeryLarge}
-              onChange={onNumberChange}
-            />
-          </div>
-        </div>
-      )}
-    </Page.Group>
-  );
-}
-
-function AdvancedGroup({ settings, onSwitchChange }: GroupProps) {
-  return (
-    <Page.Group title="Advanced">
-      <SwitchList>
-        <FieldWrapper
-          hint="Adds dpr=2 to the images over the very large threshold."
-          docs={{ label: 'Imgix dpr parameter', to: docUrls.dpr }}
-        >
-          <SwitchInput
-            label="Double pixel density for very large images"
-            value={settings.useDpr}
-            onChange={onSwitchChange('useDpr')}
-          />
-        </FieldWrapper>
-        <FieldWrapper
-          hint="Uses 4:4:4 chroma subsampling (chromasub=444) for JPEG images."
-          docs={{ label: 'Imgix chromasub parameter', to: docUrls.chroma }}
-        >
-          <SwitchInput
-            label="Higher-quality chroma subsampling"
-            value={settings.useChromaSubsampling}
-            onChange={onSwitchChange('useChromaSubsampling')}
-          />
-        </FieldWrapper>
-        <FieldWrapper
-          hint="Keeps the color profile of the original (cs=origin), so colors stay accurate."
-          docs={{ label: 'Imgix cs parameter', to: docUrls.colorSpace }}
-        >
-          <SwitchInput
-            label="Keep color profiles"
-            value={settings.preserveColorProfile}
-            onChange={onSwitchChange('preserveColorProfile')}
-          />
-        </FieldWrapper>
-      </SwitchList>
+      <FieldWrapper hint="Uses 4:4:4 chroma subsampling (chromasub=444) for JPEG images.">
+        <SwitchInput
+          label="Higher-quality chroma subsampling"
+          value={settings.useChromaSubsampling}
+          onChange={onSwitchChange('useChromaSubsampling')}
+        />
+      </FieldWrapper>
+      <FieldWrapper hint="Keeps the color profile of the original (cs=origin), so colors stay accurate.">
+        <SwitchInput
+          label="Keep color profiles"
+          value={settings.preserveColorProfile}
+          onChange={onSwitchChange('preserveColorProfile')}
+        />
+      </FieldWrapper>
     </Page.Group>
   );
 }
@@ -264,6 +236,7 @@ const SettingsForm = ({
   settings,
   onSettingsChange,
   ctx,
+  collectionField,
 }: SettingsFormProps) => {
   // Create debounced function for saving settings to plugin parameters
   const debouncedSaveSettings = useRef<
@@ -310,17 +283,21 @@ const SettingsForm = ({
       onSettingsChange({ ...settings, [name]: value }),
     onSwitchChange: (name) => (value) =>
       onSettingsChange({ ...settings, [name]: value === true }),
-    onTargetFormatChange: (value) => {
-      if (value) onSettingsChange({ ...settings, targetFormat: value });
+    onFormatChange: (value) => {
+      if (!value) return;
+      onSettingsChange(
+        value === ORIGINAL_FORMAT
+          ? { ...settings, preserveOriginalFormat: true }
+          : { ...settings, preserveOriginalFormat: false, targetFormat: value },
+      );
     },
   };
 
   return (
     <>
-      <ImageSizeGroup {...groupProps} />
-      <FormatGroup {...groupProps} />
-      <ResizeGroup {...groupProps} />
+      <ImagesGroup {...groupProps} collectionField={collectionField} />
       <CompressionGroup {...groupProps} />
+      <ResizeGroup {...groupProps} />
       <AdvancedGroup {...groupProps} />
     </>
   );
