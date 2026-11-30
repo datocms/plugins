@@ -1,4 +1,4 @@
-import { AltTextProviderError } from './errors';
+import { AltTextProviderError, isAltTextProviderError } from './errors';
 import {
   asRecord,
   fetchProviderJson,
@@ -41,6 +41,47 @@ function reasoningEffortForModel(
   const major = Number(version[1]);
   const minor = Number(version[2] ?? 0);
   return major > 5 || minor >= 1 ? 'none' : 'minimal';
+}
+
+type ReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high';
+
+const REASONING_EFFORTS: ReasoningEffort[] = [
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+];
+
+/**
+ * The effort each model accepted after rejecting the guessed one, so a run
+ * over many images asks for it once
+ */
+const acceptedEffortByModel = new Map<string, ReasoningEffort>();
+
+/**
+ * The lowest effort OpenAI lists when it rejects the one sent, or undefined
+ * when the failure is about something else. Newer models drop efforts that
+ * older ones of the same family accept, so the guess from the model name can
+ * miss.
+ */
+function supportedEffortAfterRejection(
+  error: unknown,
+  sent: string,
+): ReasoningEffort | undefined {
+  if (
+    !isAltTextProviderError(error) ||
+    error.status !== 400 ||
+    !error.message.includes(`'${sent}' is not supported`)
+  ) {
+    return undefined;
+  }
+
+  const listed = error.message.match(/supported values are:?([^.]*)/i)?.[1];
+  const supported = listed
+    ? REASONING_EFFORTS.filter((effort) => listed.includes(`'${effort}'`))
+    : [];
+  return supported.find((effort) => effort !== sent) ?? 'low';
 }
 
 function readableState(value: string): string {
@@ -297,24 +338,35 @@ export default class OpenAIProvider implements AltTextProvider {
     if (this.maxOutputTokens !== undefined) {
       body.max_output_tokens = this.maxOutputTokens;
     }
-    const reasoningEffort = reasoningEffortForModel(this.model);
-    if (reasoningEffort) {
-      body.reasoning = { effort: reasoningEffort };
-    }
-
-    const payload = await fetchProviderJson(
-      this.id,
-      joinApiUrl(this.baseUrl, 'responses'),
-      {
+    const reasoningEffort =
+      acceptedEffortByModel.get(this.model) ??
+      reasoningEffortForModel(this.model);
+    const request = (effort: string | undefined) =>
+      fetchProviderJson(this.id, joinApiUrl(this.baseUrl, 'responses'), {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${this.apiKey}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(body),
+        body: JSON.stringify(
+          effort ? { ...body, reasoning: { effort } } : body,
+        ),
         signal: prepared.signal,
-      },
-    );
+      });
+
+    let payload: unknown;
+    try {
+      payload = await request(reasoningEffort);
+    } catch (error) {
+      const supported = reasoningEffort
+        ? supportedEffortAfterRejection(error, reasoningEffort)
+        : undefined;
+      if (!supported) {
+        throw error;
+      }
+      payload = await request(supported);
+      acceptedEffortByModel.set(this.model, supported);
+    }
 
     validateOpenAIResponse(payload);
     return finalizeAltText(this.id, extractOpenAIAltText(payload));
