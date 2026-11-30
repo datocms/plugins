@@ -37,13 +37,13 @@ The key is stored in the plugin settings and sent only to the provider you chose
 
 ![The prompt, the Square, Portrait and Landscape options, and the open image count menu with 1 to 4 images, next to the Generate button](docs/image-options.png)
 
-The dialog shows **Creating 4 images** with a running timer while the provider works. It can take a few minutes; click **Cancel** to stop waiting. After 10 minutes the plugin gives up and says so.
+While the provider works, each image waits in the grid as a **Creating…** card, and the line above the grid shows a running timer. It can take a few minutes; click **Cancel**, next to **Generate**, to stop waiting. After 10 minutes the plugin gives up and says so.
 
 Not happy with the result? Change the description and generate again. The images of your last five generations stay in the grid, newest first, until you close the dialog.
 
 ## Add images to the Media Area
 
-Click the images you want (their checkboxes fill in), then click **Add to the Media Area**. The dialog closes and the images are uploaded like any other asset.
+Click the images you want (their checkboxes fill in). As soon as one is selected, **Add to the Media Area** shows above the grid, under **Generate**: click it. The dialog closes and the images are uploaded like any other asset.
 
 ![The details of an uploaded image: the prompt as Alternate text, the generated-image manual tag, and Notes listing the provider, prompt, model, aspect ratio, image size, variations, quality, output format and compression](docs/asset-details.png)
 

@@ -1,5 +1,6 @@
 import type { RenderAssetSourceCtx } from 'datocms-plugin-sdk';
 import type { ReactNode } from 'react';
+
 type Message = ReactNode | { id: string; values?: Record<string, unknown> };
 // A text key of the plugin shows as its id, with its values
 function text(message: Message): ReactNode {
@@ -130,6 +131,10 @@ export function BlankSlate({
     </div>
   );
 }
+export function Spinner() {
+  return null;
+}
+
 export function MediaCard({
   caption,
   children,

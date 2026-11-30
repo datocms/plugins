@@ -8,8 +8,10 @@ import { Dropdown } from 'datocms-react-ui/Dropdown';
 import ButtonTrigger from 'datocms-react-ui/Dropdown/triggers/ButtonTrigger';
 import FieldWrapper from 'datocms-react-ui/FieldWrapper';
 import Link from 'datocms-react-ui/Link';
+import MediaCard from 'datocms-react-ui/MediaCard';
 import type { Message } from 'datocms-react-ui/Message';
 import SegmentedControl from 'datocms-react-ui/SegmentedControl';
+import Spinner from 'datocms-react-ui/Spinner';
 import TextareaInput from 'datocms-react-ui/TextareaInput';
 import {
   type FormEvent,
@@ -18,8 +20,8 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useReducer,
+  useRef,
   useState,
 } from 'react';
 import Cell from '../components/Cell';
@@ -30,12 +32,20 @@ import {
   SquareRatioIcon,
 } from '../icons';
 import type { ConfigParameters } from '../types';
+import { abortable } from '../utils/abortable';
+import { selectImages } from '../utils/assetSelection';
 import {
   getDefaultModelForProvider,
   getInitialProvider,
   getProviderApiKey,
   normalizeConfigParameters,
 } from '../utils/config';
+import {
+  getSelectedImages,
+  imageBrowserReducer,
+  initialImageBrowserState,
+  MAX_REQUESTS,
+} from '../utils/imageBrowserState';
 import {
   generateImages,
   getProviderCapabilities,
@@ -58,14 +68,6 @@ import type {
   NormalizedGenerationBatch,
   VariationCount,
 } from '../utils/imageService/types';
-import { abortable } from '../utils/abortable';
-import { selectImages } from '../utils/assetSelection';
-import {
-  getSelectedImages,
-  imageBrowserReducer,
-  initialImageBrowserState,
-  MAX_REQUESTS,
-} from '../utils/imageBrowserState';
 import s from './styles.module.css';
 
 const MISSING_PROVIDER_KEY_MESSAGE =
@@ -643,6 +645,9 @@ const AssetBrowser = () => {
     );
   }
 
+  const hasGrid = hasRequests || Boolean(activeRequest);
+  const showsResultsBar = Boolean(activeRequest) || hasSelectableImages;
+
   return (
     <div className={s.page}>
       <form onSubmit={handleSubmit}>
@@ -658,7 +663,7 @@ const AssetBrowser = () => {
           />
         </FieldWrapper>
 
-        {/* The options of the image, in one row with Generate */}
+        {/* The options of the image at the left, the actions at the right */}
         <div className={s.options}>
           <SegmentedControl
             ariaLabel="Image ratio"
@@ -689,32 +694,29 @@ const AssetBrowser = () => {
               </Dropdown.Menu>
             </Dropdown>
           )}
-          <Button
-            className={s.generate}
-            submit
-            tone={totalSelectedCount > 0 ? 'soft' : 'primary'}
-            label="Generate"
-            disabled={getGenerateDisabled(isSubmitting, submitValidationError)}
-            tooltip={{ action: GENERATE_ACTION_ID }}
-          />
+          <div className={s.actions}>
+            {activeRequest && (
+              <Button
+                tone="ghost"
+                label="Cancel"
+                onClick={handleCancelRequest}
+              />
+            )}
+            {/* With a selection, adding it is the main action */}
+            <Button
+              submit
+              tone={totalSelectedCount > 0 ? 'soft' : 'primary'}
+              label="Generate"
+              busy={isSubmitting}
+              disabled={getGenerateDisabled(
+                isSubmitting,
+                submitValidationError,
+              )}
+              tooltip={{ action: GENERATE_ACTION_ID }}
+            />
+          </div>
         </div>
       </form>
-
-      {activeRequest && (
-        <BlankSlate
-          placement="section"
-          loading
-          title={{
-            id: 'aiAssetSource.creating',
-            values: { count: activeRequest.imageCount },
-          }}
-          description="This can take a few minutes."
-          caption={`${formatDuration(activeRequest.elapsedSeconds)} so far`}
-          actions={
-            <Button tone="ghost" label="Cancel" onClick={handleCancelRequest} />
-          }
-        />
-      )}
 
       {feedbackMessage && (
         <Callout
@@ -726,57 +728,52 @@ const AssetBrowser = () => {
         </Callout>
       )}
 
-      {!hasRequests && !isSubmitting && !feedbackMessage && (
-        // As tall as a row of images, so the dialog keeps its size
-        <div className={s.empty}>
-          <BlankSlate
-            placement="section"
-            icon={<ImageIcon />}
-            title="No images yet"
-            description="The images you generate show here."
-          />
-        </div>
-      )}
-
-      {hasSelectableImages && (
-        <div className={s.selection}>
-          <span>{getSelectionStatus(totalSelectedCount)}</span>
-          <Button
-            tone="primary"
-            label="Add to the Media Area"
-            onClick={handleUploadSelected}
-            disabled={
-              totalSelectedCount === 0
-                ? { reason: 'Select at least one image.' }
-                : undefined
-            }
-          />
-        </div>
-      )}
-
-      {hasRequests && (
-        // One grid for all the requests, the newest first, with only the
-        // images that were created
-        <div className={s.grid}>
-          {requests.flatMap((request) =>
-            request.images
-              .filter((image) => image.kind === 'success')
-              .map((image) => (
-                <Cell
-                  key={image.id}
-                  image={image}
-                  caption={request.request.prompt}
-                  selected={selectedImageIdSet.has(image.id)}
-                  anySelected={totalSelectedCount > 0}
-                  sent={browserState.sentIds.has(image.id)}
-                  onPreviewFailed={() =>
-                    dispatch({ type: 'unavailable', id: image.id })
-                  }
-                  onToggleSelected={() => toggleImageSelected(image.id)}
-                />
-              )),
+      {hasGrid ? (
+        <div className={s.results}>
+          {showsResultsBar && (
+            <ResultsBar
+              activeRequest={activeRequest}
+              selectedCount={totalSelectedCount}
+              onAdd={handleUploadSelected}
+            />
           )}
+          {/* One grid for all the requests, the newest first, with only the
+              images that were created */}
+          <div className={s.grid}>
+            {activeRequest && <CreatingCards request={activeRequest} />}
+            {requests.flatMap((request) =>
+              request.images
+                .filter((image) => image.kind === 'success')
+                .map((image) => (
+                  <Cell
+                    key={image.id}
+                    image={image}
+                    caption={request.request.prompt}
+                    selected={selectedImageIdSet.has(image.id)}
+                    anySelected={totalSelectedCount > 0}
+                    sent={browserState.sentIds.has(image.id)}
+                    onPreviewFailed={() =>
+                      dispatch({ type: 'unavailable', id: image.id })
+                    }
+                    onToggleSelected={() => toggleImageSelected(image.id)}
+                  />
+                )),
+            )}
+          </div>
         </div>
+      ) : (
+        // As tall as a row of images, so the dialog keeps its size. A
+        // message takes its place.
+        !feedbackMessage && (
+          <div className={s.empty}>
+            <BlankSlate
+              placement="section"
+              icon={<ImageIcon />}
+              title="No images yet"
+              description="The images you generate show here."
+            />
+          </div>
+        )
       )}
     </div>
   );
@@ -784,15 +781,65 @@ const AssetBrowser = () => {
 
 export default AssetBrowser;
 
+/** Above the grid: the state of the images at the left, Add at the right */
+function ResultsBar({
+  activeRequest,
+  selectedCount,
+  onAdd,
+}: {
+  activeRequest: ActiveGenerationRequest | null;
+  selectedCount: number;
+  onAdd: () => void;
+}) {
+  return (
+    <div className={s.resultsBar}>
+      <span className={s.status}>
+        {activeRequest
+          ? getCreatingStatus(
+              activeRequest.imageCount,
+              activeRequest.elapsedSeconds,
+            )
+          : getSelectionStatus(selectedCount)}
+      </span>
+      {selectedCount > 0 && (
+        <Button tone="primary" label="Add to the Media Area" onClick={onAdd} />
+      )}
+    </div>
+  );
+}
+
+/** While a request runs, its images keep their place at the head of the grid */
+function CreatingCards({ request }: { request: ActiveGenerationRequest }) {
+  const ids = Array.from(
+    { length: request.imageCount },
+    (_, position) => `${request.requestId}-${position}`,
+  );
+
+  return ids.map((id) => (
+    <MediaCard key={id} caption={{ text: 'Creating…', muted: true }}>
+      <div className={s.placeholder}>
+        <Spinner label={false} />
+      </div>
+    </MediaCard>
+  ));
+}
+
+// While the images are created, Generate is busy, which disables it
 function getGenerateDisabled(
   isSubmitting: boolean,
   validationError: string | null,
 ): { reason: string } | undefined {
-  if (isSubmitting) {
-    return { reason: 'The images are being created.' };
+  if (isSubmitting || !validationError) {
+    return undefined;
   }
 
-  return validationError ? { reason: validationError } : undefined;
+  return { reason: validationError };
+}
+
+function getCreatingStatus(imageCount: number, elapsedSeconds: number) {
+  const images = imageCount === 1 ? '1 image' : `${imageCount} images`;
+
+  return `Creating ${images}, ${formatDuration(elapsedSeconds)} so far. This can take a few minutes.`;
 }
 
 function getSelectionStatus(count: number): string {

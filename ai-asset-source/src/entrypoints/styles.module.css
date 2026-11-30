@@ -4,16 +4,46 @@
   gap: var(--spacing-l);
 }
 
-/* The ratio, the number of images and Generate, in one row under the prompt */
+/* Under the prompt: the ratio and the number of images at the left, Cancel
+   and Generate at the right edge of the field */
 .options {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--spacing-s);
+  gap: var(--spacing-m);
 }
 
-.generate {
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-s);
   margin-left: auto;
+}
+
+/* The page gap spaces the callouts, in place of their own margin */
+.callout {
+  margin: 0;
+}
+
+/* The bar of the images sits closer to them than to the form */
+.results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-m);
+}
+
+/* Above the grid: the state of the images at the left, Add at the right. As
+   tall as a button, so it doesn't move when Add shows */
+.resultsBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-m);
+  min-height: var(--control-height);
+}
+
+.status {
+  color: var(--color--ink-subtle);
 }
 
 /* The empty area takes the room of the images to come */
@@ -22,21 +52,18 @@
   min-height: 360px;
 }
 
-/* The page gap spaces the callouts, in place of their own margin */
-.callout {
-  margin: 0;
-}
-
-.selection {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--spacing-m);
-}
-
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   align-items: start;
   gap: var(--spacing-m);
+}
+
+/* The box of an image that is being created, with its spinner at the center */
+.placeholder {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  background: var(--color--surface-muted);
 }

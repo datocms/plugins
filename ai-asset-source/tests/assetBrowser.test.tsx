@@ -120,6 +120,26 @@ test('double submission before React rerender starts only one billable request',
   assert.equal(renderer.root.findAllByType('img').length, 1);
 });
 
+test('a running request keeps a card per image at the head of the grid', async () => {
+  await renderPrompt();
+  let operation: Promise<void> = Promise.resolve();
+  await act(async () => {
+    operation = renderer.root.findByType('form').props.onSubmit();
+  });
+  const placeholders = () =>
+    renderer.root
+      .findAllByType(MediaCard)
+      .filter((card) => card.props.caption?.text === 'Creating…');
+  assert.equal(placeholders().length, 1);
+  assert.ok(JSON.stringify(renderer.toJSON()).includes('Creating 1 image'));
+  await act(async () => {
+    complete();
+    await operation;
+  });
+  assert.equal(placeholders().length, 0);
+  assert.equal(renderer.root.findAllByType('img').length, 1);
+});
+
 test('unmount cancels the provider and a late response cannot change state', async () => {
   await renderPrompt();
   let operation: Promise<void> = Promise.resolve();
@@ -179,22 +199,22 @@ test('preview failure removes a selected image before import', async () => {
     await operation;
   });
   const image = renderer.root.findByType('img');
-  const uploadDisabled = () =>
+  // Add shows only while an image is selected
+  const upload = () =>
     renderer.root
       .findAllByType('button')
-      .find((button) => button.children.includes('Add to the Media Area'))
-      ?.props.disabled;
-  assert.equal(uploadDisabled(), true);
+      .find((button) => button.children.includes('Add to the Media Area'));
+  assert.equal(upload(), undefined);
   await act(async () => {
     renderer.root.findByType(MediaCard).props.selection.onSelect();
   });
-  assert.equal(uploadDisabled(), false);
+  assert.equal(upload()?.props.disabled, false);
   await act(async () => {
     image.props.onError();
   });
   // The image leaves the grid, and nothing is left to add
   assert.equal(renderer.root.findAllByType('img').length, 0);
-  assert.equal(uploadDisabled(), undefined);
+  assert.equal(upload(), undefined);
   assert.equal(selections.length, 0);
 });
 
