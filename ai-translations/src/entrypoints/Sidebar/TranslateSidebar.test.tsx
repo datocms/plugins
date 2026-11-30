@@ -114,15 +114,15 @@ describe('TranslateSidebar', () => {
     expect(
       screen.getByRole('combobox', { name: 'Translate into' }),
     ).toBeInTheDocument();
-    expect(screen.getByText('English [en]')).toBeInTheDocument();
-    expect(screen.getByText('Italian [it]')).toBeInTheDocument();
+    expect(screen.getByText('English')).toBeInTheDocument();
+    expect(screen.getByText('Italian')).toBeInTheDocument();
     expect(translateButton()).not.toHaveAttribute('aria-disabled', 'true');
   });
 
   it('explains why it cannot translate without a target locale', async () => {
     renderSidebar();
 
-    fireEvent.click(getChipRemoveButton('Italian [it]'));
+    fireEvent.click(getChipRemoveButton('Italian'));
 
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Pick at least one locale',

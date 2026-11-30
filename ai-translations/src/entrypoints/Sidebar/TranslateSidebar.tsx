@@ -37,7 +37,11 @@ import {
 } from 'react';
 import { PICK_LOCALE_ERROR } from '../../components/BulkTranslations/bulkCopy';
 import { buildPluginSettingsPath } from '../../utils/dashboardPaths';
-import { formatList, formatLocaleWithCode } from '../../utils/localeUtils';
+import {
+  formatList,
+  formatLocaleLabel,
+  formatLocaleWithCode,
+} from '../../utils/localeUtils';
 import { translateRecordFields } from '../../utils/translateRecordFields';
 import { handleUIError } from '../../utils/translation/ProviderErrors';
 import { isProviderConfigured } from '../../utils/translation/ProviderFactory';
@@ -230,7 +234,7 @@ function RecordTranslator({
     () =>
       internalLocales.map((locale) => ({
         value: locale,
-        label: formatLocaleWithCode(locale),
+        label: formatLocaleLabel(locale),
       })),
     [internalLocales],
   );

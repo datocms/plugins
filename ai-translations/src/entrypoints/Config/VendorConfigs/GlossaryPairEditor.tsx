@@ -16,10 +16,7 @@ import TableList, {
 } from 'datocms-react-ui/TableList';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatCount } from '../../../components/BulkTranslations/bulkCopy';
-import {
-  formatLocaleLabel,
-  formatLocaleWithCode,
-} from '../../../utils/localeUtils';
+import { formatLocaleLabel } from '../../../utils/localeUtils';
 import {
   GLOSSARY_ERROR_ID,
   GLOSSARY_LOCALE_ERROR_ID,
@@ -219,7 +216,7 @@ export default function GlossaryPairEditor({
     () => [
       { label: ANY_LOCALE_LABEL, value: ANY_LOCALE },
       ...siteLocales.map((locale) => ({
-        label: formatLocaleWithCode(locale),
+        label: formatLocaleLabel(locale),
         value: locale,
       })),
     ],
@@ -231,9 +228,8 @@ export default function GlossaryPairEditor({
     [glossaries, uiLocale],
   );
 
-  // A cell is narrow: it shows the name of the locale (the menu adds its
-  // code) and the name of the glossary (the menu adds its languages and
-  // size).
+  // A cell is narrow: it shows the name of the glossary (the menu adds its
+  // languages and size).
   const glossaryNames = useMemo(
     () => new Map(glossaries.map((g) => [g.glossary_id, g.name])),
     [glossaries],
@@ -268,14 +264,6 @@ export default function GlossaryPairEditor({
           onBlur={onBlur}
           options={localeOptions}
           acceptValueNotIncludedInOptions={rawOption}
-          formatOptionLabel={(
-            option: SelectOption,
-            { context }: { context: 'menu' | 'value' },
-          ) =>
-            context === 'value' && siteLocales.includes(option.value)
-              ? formatLocaleLabel(option.value)
-              : option.label
-          }
           clearable={false}
           placeholder="Locale"
           variant="embedded"
@@ -329,7 +317,7 @@ export default function GlossaryPairEditor({
         ),
       },
     ];
-  }, [localeOptions, siteLocales, glossaryOptions, glossaryNames, fetchStatus]);
+  }, [localeOptions, glossaryOptions, glossaryNames, fetchStatus]);
 
   const errors = useMemo(
     () => glossaryPairErrors(rows, siteLocales, glossaries, fetchStatus),

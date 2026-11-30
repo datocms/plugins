@@ -49,7 +49,7 @@ import {
   buildLocaleSettingsPath,
   buildPluginSettingsPath,
 } from '../utils/dashboardPaths';
-import { formatList, formatLocaleWithCode } from '../utils/localeUtils';
+import { formatList, formatLocaleLabel } from '../utils/localeUtils';
 import {
   getTranslationReadiness,
   resolveTargetLocales,
@@ -399,7 +399,7 @@ export default function AITranslationsPickerModal({ ctx, parameters }: Props) {
   const locales = useMemo<LocaleOption[]>(
     () =>
       ctx.site.attributes.locales.map((locale: string) => ({
-        label: formatLocaleWithCode(locale),
+        label: formatLocaleLabel(locale),
         value: locale,
       })),
     [ctx.site.attributes.locales],

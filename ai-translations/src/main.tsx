@@ -57,7 +57,11 @@ import {
   buildLocaleSettingsPath,
   buildPluginSettingsPath,
 } from './utils/dashboardPaths';
-import { formatList, formatLocaleWithCode } from './utils/localeUtils';
+import {
+  formatList,
+  formatLocaleLabel,
+  formatLocaleWithCode,
+} from './utils/localeUtils';
 import { createLogger } from './utils/logging/Logger';
 import { renderFrame } from './utils/render';
 // Import refactored utility functions and types
@@ -758,7 +762,7 @@ connect({
             .filter((locale) => locale !== ctx.locale)
             .map((locale) => ({
               id: `translateTo.${locale}`,
-              label: formatLocaleWithCode(locale),
+              label: formatLocaleLabel(locale),
               icon: 'globe',
             })),
         ],
@@ -781,7 +785,7 @@ connect({
         icon: 'languages',
         actions: sourceLocales.map((locale) => ({
           id: `translateFrom.${locale}`,
-          label: formatLocaleWithCode(locale),
+          label: formatLocaleLabel(locale),
           icon: 'globe',
         })),
       } as DropdownActionGroup);

@@ -3,8 +3,8 @@
  * --------------
  * The option shape of the bulk translation selects (locales, models, fields)
  * and the one label renderer that shows a model or a field with its API key.
- * Locale options need no renderer: their label is the canonical
- * `formatLocaleWithCode` text ("English [en]").
+ * Locale options need no renderer: their label is the locale's name
+ * (`formatLocaleLabel`, "English").
  */
 import ApiKey from 'datocms-react-ui/ApiKey';
 import type { ReactNode } from 'react';

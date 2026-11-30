@@ -143,8 +143,8 @@ describe('GlossaryPairEditor', () => {
     renderWithCanvas(<StatefulEditor onChange={onChange} />);
 
     fireEvent.click(screen.getByRole('button', { name: /Add language pair$/ }));
-    pick('From', 'English [en]');
-    pick('To', 'Italian [it]');
+    pick('From', 'English');
+    pick('To', 'Italian');
 
     // Not saved yet, but still in the editor
     expect(onChange).toHaveBeenLastCalledWith('');
