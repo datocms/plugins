@@ -31,3 +31,24 @@
   margin-inline-start: var(--spacing-s);
   vertical-align: baseline;
 }
+
+/* One line: the URL ends with "…" when the space is shorter, and the mark
+   keeps its place after it. Inline, so the value keeps the alignment of its
+   row. */
+.singleLine {
+  display: inline-flex;
+  align-items: baseline;
+  max-inline-size: 100%;
+  vertical-align: top;
+}
+
+.truncated {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.singleLine .icon {
+  flex: none;
+}

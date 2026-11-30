@@ -19,13 +19,44 @@ type ExternalLinkProps = {
    * it, underlined. Without it, a URL on its own takes the link ink.
    */
   inText?: boolean;
+  /**
+   * The URL keeps to one line and ends with "…" when it is longer than the
+   * space; the new-tab mark stays visible after it. Its full text is in the
+   * tooltip of the browser.
+   */
+  singleLine?: boolean;
 };
 
 /**
  * A URL from the content, opened in a new tab. Anything that isn't an
  * absolute http(s) address stays plain text.
  */
-export function ExternalLink({ url, inText = false }: ExternalLinkProps) {
+export function ExternalLink({
+  url,
+  inText = false,
+  singleLine = false,
+}: ExternalLinkProps) {
+  if (singleLine) {
+    if (!isOpenableUrl(url))
+      return (
+        <span className={styles.singleLine} title={url}>
+          <span className={styles.truncated}>{url}</span>
+        </span>
+      );
+    return (
+      <a
+        className={`${styles.link} ${styles.singleLine}`}
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={url}
+        aria-label={`${url} (opens in a new tab)`}
+      >
+        <span className={styles.truncated}>{url}</span>
+        <ExternalLinkIcon className={styles.icon} />
+      </a>
+    );
+  }
   if (!isOpenableUrl(url)) return <BreakableUrl url={url} />;
   return (
     <a

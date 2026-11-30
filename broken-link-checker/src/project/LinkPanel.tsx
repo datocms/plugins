@@ -27,7 +27,7 @@ export function LinkPanel({ group, collapse }: LinkPanelProps) {
     <SidebarPanel title="Result" collapse={collapse}>
       <InfoList>
         <InfoList.Row title="Address">
-          <ExternalLink url={prepared.url} />
+          <ExternalLink url={prepared.url} singleLine />
           {hasFragment(group) && (
             <div className={styles.note}>
               Some records link to a #fragment of this page. The anchor itself
