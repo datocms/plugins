@@ -139,8 +139,8 @@ function graphPaneExtras({
 }
 
 /**
- * The secondary button of the toolbar. "Remove what was added" undoes "Add
- * what it uses", thus it shows only when that added something; with
+ * The secondary button of the toolbar. "Remove dependencies" undoes "Add
+ * what it uses" (the boxes it added read "Included as dependency"), thus it shows only when that added something; with
  * all of it in the file otherwise, the add has nothing to do.
  */
 function dependencyButton({
@@ -170,7 +170,7 @@ function dependencyButton({
     };
   }
   if (allSelected && addedByButton) {
-    return { remove: true, label: 'Remove what was added' };
+    return { remove: true, label: 'Remove dependencies' };
   }
   return {
     remove: false,

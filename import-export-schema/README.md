@@ -33,7 +33,7 @@ The next step shows a graph of the starting models and everything they link to: 
 - **Dashed boxes** say **Not exported**.
 - **Solid links** connect two exported boxes. **Dashed links** go to or from a box that's left out.
 
-Click a box, or press Enter on it, to include or exclude it. The switches in the **Schema overview** on the right do the same. **Add what it uses** includes everything the selection links to, and **Remove what was added** takes it out again. The toolbar sums up the file, for example "3 models, 2 blocks will be exported · 1 not exported".
+Click a box, or press Enter on it, to include or exclude it. The switches in the **Schema overview** on the right do the same. **Add what it uses** includes everything the selection links to, and **Remove dependencies** takes it out again. The toolbar sums up the file, for example "3 models, 2 blocks will be exported · 1 not exported".
 
 Click **Export as JSON** and the file downloads as `export.json`.
 
