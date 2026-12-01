@@ -24,7 +24,9 @@ type Props = {
 
 /**
  * A product, variant or collection thumbnail. Without an image it is a plain
- * muted swatch (with the `fallback`, if any). Images load lazily and fade in,
+ * muted swatch (with the `fallback`, if any). A contained image sits in the
+ * box with space around it, on the card's surface, as an asset in the Media
+ * Area. Images load lazily and fade in,
  * except with reduced motion. Decorative unless given an `alt` (Shopify's
  * `altText` is ignored). Its place gives its size and its corners: the image
  * slot of an `EntityRow`, or the `className` of a card's media.
@@ -43,7 +45,15 @@ export default function Thumbnail({
   const showImage = url !== null && failedUrl !== url;
 
   return (
-    <span className={[styles.frame, className].filter(Boolean).join(' ')}>
+    <span
+      className={[
+        styles.frame,
+        fit === 'contain' ? styles.framed : '',
+        className,
+      ]
+        .filter(Boolean)
+        .join(' ')}
+    >
       {showImage ? (
         <img
           key={url}

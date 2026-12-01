@@ -10,11 +10,19 @@ import type {
   TableFirstCell,
 } from 'datocms-react-ui/Table';
 import StatusCell from 'datocms-react-ui/Table/cells/StatusCell';
-import { type ReactNode, type RefObject, useLayoutEffect, useRef } from 'react';
+import {
+  Fragment,
+  type ReactNode,
+  type RefObject,
+  useId,
+  useLayoutEffect,
+  useRef,
+} from 'react';
 import { KindIcon } from '../../icons';
 import {
   availability,
   formatCount,
+  isUntitled,
   nodeImage,
   nodeKind,
   nodeTitle,
@@ -128,6 +136,9 @@ export const ITEM_PROPS = { [ITEM_ATTRIBUTE]: '' };
 /** The pill of an item already in the field (Replace). */
 const IN_FIELD_LABEL = 'In this field';
 
+/** The name of a card whose node has no title. */
+const UNTITLED_LABEL = 'Untitled';
+
 // ---------------------------------------------------------------------------
 // Text
 // ---------------------------------------------------------------------------
@@ -217,20 +228,50 @@ type CardProps = {
 };
 
 /**
- * The card around an item's media. Multiple fields: a checkbox in the
- * caption, except on the cards a full selection blocks. Single fields: a
+ * The kit names a card's button and checkbox by its caption, which holds
+ * the handle here: they are named by the name in the body instead (and by
+ * the handle too, for a node without a title), after each render.
+ */
+function useCardLabel(card: RefObject<HTMLElement | null>, labelledBy: string) {
+  useLayoutEffect(() => {
+    const controls = card.current?.querySelectorAll(
+      'button[aria-labelledby], input[aria-labelledby]',
+    );
+    for (const control of controls ?? []) {
+      control.setAttribute('aria-labelledby', labelledBy);
+    }
+  });
+}
+
+/**
+ * The caption of a card: the handle, in the subtle ink, under the name in the
+ * card's body. Its own block keeps it on the left, under the body, also when
+ * the caption has nothing else (single fields).
+ */
+function HandleCaption({ id, handle }: { id: string; handle: string }) {
+  return (
+    <span id={id} className={styles.caption}>
+      <IdText id={handle} />
+    </span>
+  );
+}
+
+/**
+ * The card around an item's media and body. Multiple fields: a checkbox in
+ * the caption, except on the cards a full selection blocks. Single fields: a
  * click on the card resolves the picker. Items that can't be picked show
  * their state only, with the subtle caption; items already in the field
  * (Replace) are disabled cards, never selected, so only the current choice
  * has the selected border. `onOpen` (a product that opens its variants)
  * replaces the selection: the product itself is never picked, so its card
- * isn't selectable, and it tells it's open through `aria-expanded` and the
- * panel under its row (its pill counts the selected variants). While the
- * results are stale, only an open product's card still acts: it closes.
+ * isn't selectable, and it tells it's open through `aria-expanded`, the
+ * chevron in its caption and the panel under its row. While the results are
+ * stale, only an open product's card still acts: it closes.
  */
 function PickCard({
   cardRef,
-  caption,
+  ids,
+  handle,
   state,
   hasSelection,
   onActivate,
@@ -238,20 +279,28 @@ function PickCard({
   children,
 }: CardProps & {
   cardRef: RefObject<HTMLDivElement | null>;
-  caption: string;
+  ids: CardIds;
+  handle: string;
   open?: { onOpen: () => void; expanded: boolean };
   children: ReactNode;
 }) {
+  const text = <HandleCaption id={ids.handle} handle={handle} />;
   if (open) {
     const waits = state.stale === true && !open.expanded;
+    const chevron = <DisclosureChevron open={open.expanded} />;
     return waits ? (
-      <MediaCard ref={cardRef} caption={{ text: caption, muted: true }}>
+      <MediaCard
+        ref={cardRef}
+        caption={{ text, muted: true }}
+        captionAction={chevron}
+      >
         {children}
       </MediaCard>
     ) : (
       <MediaCard
         ref={cardRef}
-        caption={{ text: caption }}
+        caption={{ text, muted: true }}
+        captionAction={chevron}
         onClick={open.onOpen}
       >
         {children}
@@ -260,17 +309,13 @@ function PickCard({
   }
   if (state.locked) {
     return (
-      <MediaCard
-        ref={cardRef}
-        caption={{ text: caption, muted: true }}
-        disabled
-      >
+      <MediaCard ref={cardRef} caption={{ text, muted: true }} disabled>
         {children}
       </MediaCard>
     );
   }
   const disabled = isItemDisabled(state);
-  const common = { ref: cardRef, caption: { text: caption, muted: disabled } };
+  const common = { ref: cardRef, caption: { text, muted: true } };
   const onSelect = disabled ? undefined : onActivate;
   // The selection is full: the cards it blocks show no empty checkbox.
   const full = !state.selected && state.disabledReason !== null;
@@ -295,6 +340,83 @@ function PickCard({
   );
 }
 
+/** The ids of a card's name and handle, which name its controls. */
+type CardIds = { title: string; handle: string };
+
+/** The ids of a card, with its controls named after them. */
+function useCardIds(
+  card: RefObject<HTMLElement | null>,
+  node: ProductSummary | CollectionSummary,
+): CardIds {
+  const title = useId();
+  const handle = useId();
+  useCardLabel(card, isUntitled(node) ? `${title} ${handle}` : title);
+  return { title, handle };
+}
+
+/** Whether the card can't act now: its name shows in the subtle ink. */
+function isCardInactive(
+  state: ItemSelectionState,
+  expandable: Expandable | null = null,
+): boolean {
+  if (expandable) return state.stale === true && !expandable.expanded;
+  return state.locked === true || isItemDisabled(state);
+}
+
+/**
+ * The body of a card, under its media: the name, then one line of details,
+ * as an `EntityRow` in a card. A node without a title says so here, and its
+ * handle is in the caption. The name of a card that can't act is subtle.
+ */
+function CardBody({
+  node,
+  ids,
+  inactive,
+  afterTitle,
+  children,
+}: {
+  node: ProductSummary | CollectionSummary;
+  ids: CardIds;
+  inactive: boolean;
+  afterTitle?: ReactNode;
+  children?: ReactNode;
+}) {
+  const untitled = isUntitled(node);
+  const name = untitled ? UNTITLED_LABEL : node.title;
+  const title = (
+    <span
+      id={ids.title}
+      className={untitled || inactive ? styles.subtle : undefined}
+    >
+      {name}
+    </span>
+  );
+  return (
+    <div className={styles.body}>
+      <EntityRow layout="row" title={title} afterTitle={afterTitle}>
+        {children}
+      </EntityRow>
+    </div>
+  );
+}
+
+/** Parts of a line of details, with a middle dot between them. */
+function Facts({ children }: { children: ReactNode[] }) {
+  const parts = children.filter(Boolean);
+  return (
+    <>
+      {parts.map((part, index) => (
+        // The parts never move: their place is their key.
+        // biome-ignore lint/suspicious/noArrayIndexKey: fixed order
+        <Fragment key={index}>
+          {index > 0 && ' · '}
+          {part}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
 /** Variant mode: a product with several variants opens them in a panel. */
 export type Expandable = { expanded: boolean; panelId: string };
 
@@ -312,17 +434,15 @@ export type ProductCardProps = CardProps & {
 };
 
 /**
- * A product in the grid. An accepted deviation from MediaCard, whose
- * children are only the media (the redesign brief keeps it on purpose): a
- * strip under the picture keeps what the editor compares before picking
- * (the matched code, price, availability, the variant count) and the states
- * the card can't show itself ("2 selected", "In this field"). The grid is
+ * A product in the grid: its picture, then its name and what the editor
+ * compares before picking (the price, the availability when it isn't plain
+ * "Available", the variants a product opens), and its handle as the
+ * caption. The body is an accepted deviation from MediaCard, whose children
+ * are only the media (the redesign brief keeps it on purpose): the grid is
  * the picker's default view, and its cards showed these before the
- * redesign: with the media alone, they would only be in the list view. The
- * vendor and type stay in the list view and the filters. The name is the
- * caption alone, and the cards are wide enough for long names. A product
- * that opens its variants says so with its count after a disclosure
- * chevron.
+ * redesign. The states the card can't show itself ("2 selected", "In this
+ * field") follow the name. The vendor, the type and the stock stay in the
+ * list view and the filters.
  */
 export function ProductCard(props: ProductCardProps) {
   const { product, state, expandable, busy } = props;
@@ -334,15 +454,28 @@ export function ProductCard(props: ProductCardProps) {
       !state.multiple && state.selected && !state.locked ? 'true' : undefined,
     'aria-busy': busy ? 'true' : undefined,
   });
+  const ids = useCardIds(cardRef, product);
+  const name = nodeTitle(product);
   const price = nodePrice(product);
-  const variants = variantsLabel(product, props.locale);
+  const status = availability(product, { inventory: props.inventory });
+  const pills =
+    props.selectedVariants > 0 || state.locked ? (
+      <>
+        <SelectedVariantsPill
+          count={props.selectedVariants}
+          locale={props.locale}
+        />
+        {state.locked && <Pill>{IN_FIELD_LABEL}</Pill>}
+      </>
+    ) : undefined;
 
   return (
     <div className={styles.item} {...ITEM_PROPS}>
       <PickCard
         {...props}
         cardRef={cardRef}
-        caption={product.title}
+        ids={ids}
+        handle={product.handle}
         open={
           expandable
             ? { onOpen: props.onActivate, expanded: expandable.expanded }
@@ -352,49 +485,39 @@ export function ProductCard(props: ProductCardProps) {
         <Thumbnail
           image={product.featuredImage}
           fit="contain"
+          fallback={<KindIcon kind="product" />}
           className={styles.media}
         />
-        <div className={styles.details}>
-          {props.note && (
-            <span className={styles.subtle}>
-              <Note note={props.note} />
-            </span>
-          )}
-          {price && (
-            <PriceTag price={price} locale={props.locale} align="start" />
-          )}
-          <span className={styles.line}>
-            <AvailabilityBadge
-              node={product}
-              locale={props.locale}
-              inventory={props.inventory}
-            />
-            {variants && !expandable && (
-              <span className={styles.subtle}> · {variants}</span>
-            )}
-          </span>
-          {variants && expandable && (
-            <span className={styles.line}>
-              <DisclosureChevron open={expandable.expanded} />
-              {variants}
-            </span>
-          )}
-          {(props.selectedVariants > 0 || state.locked) && (
-            <span className={styles.pills}>
-              <SelectedVariantsPill
-                count={props.selectedVariants}
-                locale={props.locale}
-              />
-              {state.locked && <Pill>{IN_FIELD_LABEL}</Pill>}
-            </span>
-          )}
-        </div>
-        {busy && (
-          <ProgressBar
-            placement="edge"
-            ariaLabel={`Loading ${product.title}`}
-          />
-        )}
+        <CardBody
+          node={product}
+          ids={ids}
+          inactive={isCardInactive(state, expandable)}
+          afterTitle={pills}
+        >
+          <Facts>
+            {[
+              props.note && <Note key="note" note={props.note} />,
+              price && (
+                <PriceTag
+                  key="price"
+                  price={price}
+                  locale={props.locale}
+                  align="start"
+                />
+              ),
+              status.tone !== 'success' && (
+                <AvailabilityBadge
+                  key="availability"
+                  node={product}
+                  locale={props.locale}
+                  inventory={props.inventory}
+                />
+              ),
+              expandable && variantsLabel(product, props.locale),
+            ]}
+          </Facts>
+        </CardBody>
+        {busy && <ProgressBar placement="edge" ariaLabel={`Loading ${name}`} />}
       </PickCard>
     </div>
   );
@@ -407,35 +530,37 @@ export type CollectionCardProps = CardProps & {
    * cards aren't mostly empty swatches.
    */
   withMedia: boolean;
-  /** Another collection has the same title: the handle tells them apart. */
-  showHandle: boolean;
 };
 
 export function CollectionCard(props: CollectionCardProps) {
   const { collection, state } = props;
   const cardRef = useRef<HTMLDivElement>(null);
+  const ids = useCardIds(cardRef, collection);
   useCardButtonState(cardRef, {
     'aria-current':
       !state.multiple && state.selected && !state.locked ? 'true' : undefined,
   });
   return (
     <div className={styles.item} {...ITEM_PROPS}>
-      <PickCard {...props} cardRef={cardRef} caption={collection.title}>
+      <PickCard
+        {...props}
+        cardRef={cardRef}
+        ids={ids}
+        handle={collection.handle}
+      >
         {props.withMedia && (
-          <Thumbnail image={collection.image} className={styles.mediaWide} />
+          <Thumbnail
+            image={collection.image}
+            fallback={<KindIcon kind="collection" />}
+            className={styles.mediaWide}
+          />
         )}
-        {(props.showHandle || state.locked) && (
-          <div className={styles.details}>
-            {props.showHandle && (
-              <span className={styles.subtle}>{collection.handle}</span>
-            )}
-            {state.locked && (
-              <span className={styles.pills}>
-                <Pill>{IN_FIELD_LABEL}</Pill>
-              </span>
-            )}
-          </div>
-        )}
+        <CardBody
+          node={collection}
+          ids={ids}
+          inactive={isCardInactive(state)}
+          afterTitle={state.locked ? <Pill>{IN_FIELD_LABEL}</Pill> : undefined}
+        />
       </PickCard>
     </div>
   );
@@ -470,7 +595,7 @@ export type ResultRow = {
 
 function rowTitle(row: ResultRow): string {
   const { node } = row;
-  if (node.__typename !== 'ProductVariant') return node.title;
+  if (node.__typename !== 'ProductVariant') return nodeTitle(node);
   return row.showProduct ? nodeTitle(node) : variantLabel(node);
 }
 

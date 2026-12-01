@@ -250,7 +250,6 @@ export function CollectionList({
     return <CollectionTable env={env} collections={collections} />;
   }
   const withMedia = collections.some((collection) => collection.image);
-  const shared = sharedTitles(collections);
   return (
     <ItemGrid
       items={collections}
@@ -261,7 +260,6 @@ export function CollectionList({
           state={selectionState(env, collection)}
           hasSelection={env.hasSelection}
           withMedia={withMedia}
-          showHandle={shared.has(collection.title)}
           onActivate={() => env.pick(collection)}
         />
       )}

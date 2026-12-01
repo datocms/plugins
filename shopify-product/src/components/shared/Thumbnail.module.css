@@ -7,6 +7,21 @@
   background-color: var(--color--surface-muted);
 }
 
+/* A whole product shot (contain): on the card's surface, with the space of
+   an asset preview around it, so its own background never shows as bars.
+   Without an image, the swatch keeps the same space. */
+.framed {
+  box-sizing: border-box;
+  padding: var(--spacing-m);
+  background-color: var(--color--surface-raised);
+}
+
+.framed > .fallback {
+  inset: var(--spacing-m);
+  background-color: var(--color--surface-muted);
+  border-radius: var(--radius-s);
+}
+
 .image {
   display: block;
   width: 100%;

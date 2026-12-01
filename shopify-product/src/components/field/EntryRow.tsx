@@ -8,7 +8,12 @@ import ProgressBar from 'datocms-react-ui/ProgressBar';
 import type { ReactNode } from 'react';
 import { EyeSlashIcon, KindIcon } from '../../icons';
 import { kindNoun, type RowModel, rowMeta } from '../../lib/fieldValue';
-import { availability, nodeImage, nodeTitle } from '../../lib/format';
+import {
+  availability,
+  isUntitled,
+  nodeImage,
+  nodeTitle,
+} from '../../lib/format';
 import type { ShopifyImage } from '../../types';
 import AvailabilityBadge from '../shared/AvailabilityBadge';
 import PriceTag, { nodePrice } from '../shared/PriceTag';
@@ -49,13 +54,14 @@ function rowImage(row: RowModel): ShopifyImage | null {
 
 /**
  * The title, linking to the storefront (in a new tab) when there is one. A
- * fallback label that is a handle or an ID is monospaced. The link isn't
- * draggable: a drag in the row only starts from its handle.
+ * title that is a handle or an ID (a fallback label, or an item Shopify gives
+ * no title) is monospaced. The link isn't draggable: a drag in the row only
+ * starts from its handle.
  */
 function RowTitle({ row }: { row: RowModel }) {
   const title = rowTitle(row);
-  const text =
-    !row.node && row.fallback.labelIsCode ? <IdText id={title} /> : title;
+  const isCode = row.node ? isUntitled(row.node) : row.fallback.labelIsCode;
+  const text = isCode ? <IdText id={title} /> : title;
   if (!row.storefrontUrl) return <>{text}</>;
   return (
     <a

@@ -6,6 +6,7 @@ import {
   formatMoney,
   formatPriceRange,
   hasCompareAtPrice,
+  isUntitled,
   nodeImage,
   nodeKind,
   nodeMeta,
@@ -433,6 +434,16 @@ describe('nodeTitle', () => {
     expect(nodeTitle({ ...variant, title: 'Default Title' })).toBe(
       'The Complete Snowboard',
     );
+  });
+
+  it('falls back to the handle without a title', () => {
+    const untitled = { ...product, title: '  ' };
+    expect(nodeTitle(untitled)).toBe(product.handle);
+    expect(isUntitled(untitled)).toBe(true);
+    expect(isUntitled(product)).toBe(false);
+    const orphan = { ...variant, product: { ...variant.product, title: '' } };
+    expect(nodeTitle(orphan)).toBe(`${variant.product.handle} — Ice`);
+    expect(isUntitled(orphan)).toBe(true);
   });
 });
 

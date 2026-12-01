@@ -22,11 +22,11 @@
 
 /* ---- Grid ---------------------------------------------------------------- */
 
-/* Wide cards: the caption is the only place of the name, and similar
-   products differ at its end. */
+/* Cards about as wide as the Media Area's: the caption is the only place of
+   the name, and similar products differ at its end. */
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: var(--spacing-l);
 }
 
@@ -35,11 +35,12 @@
   min-width: 0;
 }
 
-/* The picture of a product: the whole shot, on the muted swatch. The card's
-   top corners round it. */
+/* The picture of a product: the whole shot, in a box as high as the preview
+   of an asset in the Media Area, so every card of a row has the same. The
+   card's top corners round it. */
 .media {
   width: 100%;
-  aspect-ratio: 1;
+  height: 200px;
   border-radius: var(--radius-s) var(--radius-s) 0 0;
 }
 
@@ -49,39 +50,27 @@
   border-radius: var(--radius-s) var(--radius-s) 0 0;
 }
 
-/* What the editor compares before picking: vendor and type, price,
-   availability, variants. It is the body of the card, on the surface of a
-   card like the caption. */
-.details {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-s);
-  min-width: 0;
-  padding: var(--spacing-m) var(--spacing-m) var(--spacing-s);
-  font-size: var(--font-size-xs);
+/* The body of a card, under its media: the name and its details (an
+   EntityRow), on the surface of a card like the caption, with the caption's
+   inset. */
+.body {
+  padding: 0 var(--spacing-m) var(--spacing-m);
   background-color: var(--color--surface-raised);
 }
 
 /* Without a picture, it is the top of the card: the card's corners round it. */
-.details:first-child {
+.body:first-child {
+  padding-top: var(--spacing-m);
   border-radius: var(--radius-s) var(--radius-s) 0 0;
 }
 
-.details > * {
-  min-width: 0;
-}
-
-.line {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--spacing-s);
-  align-items: center;
-}
-
-.details > .subtle,
-.details > .line {
+/* The handle in a card's caption: on the left, under the body, ending with
+   an ellipsis. */
+.caption {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
+  text-align: left;
   white-space: nowrap;
 }
 
@@ -99,12 +88,6 @@
   flex-direction: column;
   gap: var(--spacing-s);
   align-items: flex-start;
-}
-
-.pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-s);
 }
 
 .subtle {

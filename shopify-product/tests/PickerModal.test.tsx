@@ -544,6 +544,10 @@ describe('PickerModal: frame and setup', () => {
       expect(setHeight).toHaveBeenCalledWith(PICKER_MODAL_HEIGHT),
     );
     expect(await screen.findByText('Alpha board')).toBeInTheDocument();
+    // A card shows the name above the price, and the handle as its caption;
+    // its checkbox is named by the name alone.
+    expect(within(item('Alpha board')).getByText('product-1')).toBeVisible();
+    expect(card('Alpha board')).toHaveAccessibleName('Alpha board');
     expect(searchField()).toHaveFocus();
     // The placeholder, also the field's name, shows what the search finds.
     expect(searchField()).toHaveAttribute(

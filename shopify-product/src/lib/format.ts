@@ -255,12 +255,26 @@ export function storefrontUrl(node: ShopifyNode): string | null {
 // Row display
 // ---------------------------------------------------------------------------
 
-/** Variants read `"Classic Tee — Black / M"`. */
+/**
+ * Variants read `"Classic Tee — Black / M"`. A node without a title reads as
+ * its handle.
+ */
 export function nodeTitle(node: ShopifyNode): string {
   if (node.__typename === 'ProductVariant') {
-    return variantDisplayTitle(node.product.title, node.title);
+    const product = node.product.title.trim() || node.product.handle;
+    return variantDisplayTitle(product, node.title);
   }
-  return node.title;
+  return node.title.trim() || node.handle;
+}
+
+/**
+ * Shopify gave the node no title (in the market's language, or at all):
+ * `nodeTitle` falls back to its handle, which shows in the subtle ink.
+ */
+export function isUntitled(node: ShopifyNode): boolean {
+  const title =
+    node.__typename === 'ProductVariant' ? node.product.title : node.title;
+  return title.trim() === '';
 }
 
 /** The variant's own image, else its product's featured image. */
