@@ -149,6 +149,9 @@ export default function ConfigScreen({ ctx }: Props) {
             clearable={false}
             variant="embedded"
             classNamePrefix="TableList__select"
+            // The frame ends under the list: the menu of a low row opens
+            // upward, or its options would be cut off
+            menuPlacement="auto"
             // A custom ratio, like 2.35:1, that the user typed
             acceptValueNotIncludedInOptions={(custom: string) => ({
               value: custom,
