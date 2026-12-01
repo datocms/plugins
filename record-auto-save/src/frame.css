@@ -10,3 +10,8 @@ html,
 body {
   height: auto;
 }
+
+/* The Interval field holds a few digits and their unit */
+.interval {
+  max-width: 11em;
+}

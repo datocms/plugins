@@ -120,15 +120,19 @@ function ConfigScreen({ ctx }: PropTypes) {
               : undefined
           }
         >
-          <InputGroup
-            value={autoSaveInterval}
-            onChange={(value) => {
-              setAutoSaveInterval(value);
-              setIsFormDirty(true);
-              setHasAValidationError(false);
-            }}
-            post="seconds"
-          />
+          {/* A few digits and their unit: the field is only as wide as them */}
+          <div className="interval">
+            <InputGroup
+              inputMode="numeric"
+              value={autoSaveInterval}
+              onChange={(value) => {
+                setAutoSaveInterval(value);
+                setIsFormDirty(true);
+                setHasAValidationError(false);
+              }}
+              post="seconds"
+            />
+          </div>
         </FieldWrapper>
         <FieldWrapper hint="Each change starts the interval again, so the record saves only after a pause in editing.">
           <SwitchInput
