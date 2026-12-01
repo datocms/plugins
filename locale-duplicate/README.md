@@ -8,7 +8,7 @@ Copy the content of one locale into another, across every record of the models y
 - **Drafts or published content**: copy the latest drafts, or only what's published.
 - **Publish as you go**: optionally publish each record once its copy is saved.
 - **Copy buttons on fields**: a button under the fields you choose copies their value to the other locales.
-- **Clear results**: follow each record as it's copied, then see a summary per model and every error.
+- **Clear results**: follow the progress as it runs, then see a summary per model and every error.
 
 ## Installation
 
@@ -29,7 +29,7 @@ Every localized field of each record gets the source locale's value in the targe
 
 ### Follow the progress
 
-The page shows each record as it's copied. Keep it open until the run finishes: leaving it stops the duplication after the operations in progress. **Stop** does the same, and the records already updated keep the new content.
+The page shows a progress bar and the latest step of the run. Keep it open until the run finishes: leaving it stops the duplication after the operations in progress. **Stop** does the same, and the records already updated keep the new content.
 
 ![The summary after copying English into English (Australia): Duplication complete, 81 records processed across 11 models, with the breakdown per model](docs/duplication-summary.png)
 
