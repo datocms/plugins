@@ -1,3 +1,10 @@
+/* A note is a field, but the notes are one list: they keep the space
+   between two parts of a panel, not the larger gap between two fields of a
+   form. The doubled class outranks the kit's .form__field gap. */
+.note.note {
+  margin-bottom: var(--spacing-m);
+}
+
 /* Under the textarea: when the note was written, in the subtle ink of a hint,
    and its trash at the end */
 .footer {

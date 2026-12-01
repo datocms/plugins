@@ -23,6 +23,7 @@ const Note: React.FC<noteProps> = (props) => {
       label="Note"
       labelExtras={{ hidden: true }}
       container={{
+        className: styles.note,
         trailing: (
           <div className={styles.footer}>
             <SmartDate value={noteDate} />
