@@ -28,13 +28,13 @@ If you'd rather not use a token, turn **Real-time updates** off and save. Commen
 1. Open a record and click **Comments** at the top of the sidebar.
 2. Type in **Add a comment…** and press **Enter**, or click **Send**. **Shift + Enter** starts a new line.
 
-New comments appear at the top. To answer one, click **Reply** under it: replies stay grouped under the comment, and **N replies** shows or hides them. Click the thumbs-up to upvote; hover over the count to see who upvoted.
+New comments appear at the top. Hover over a comment to see its actions: the arrow replies, and the thumbs-up upvotes. Replies stay grouped under the comment, and **N replies** shows or hides them. Once a comment has upvotes, their count shows under it: click it to add or remove yours, and hover over it to see who upvoted.
 
-Use the **⋮** menu of your own comments to **Edit** or **Delete** them. A new record needs to be saved once before it can be commented on.
+Your own comments also get a **⋮** menu, to **Edit** or **Delete** them. A new record needs to be saved once before it can be commented on.
 
 ## Mention fields, records and assets
 
-Type `/` in a comment, or open the **Mention** menu above it, and pick what to mention.
+Type `/` in a comment, or click **@** under it, and pick what to mention.
 
 ![The mention menu of a comment, listing Collaborator, Field, Record, Asset and Model with their slash commands](docs/mention-menu.png)
 
