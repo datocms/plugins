@@ -2,7 +2,7 @@
 
 Lets editors pick Shopify products, variants or collections in a DatoCMS field. The field saves a stable reference, and your frontend loads live prices, stock and images from Shopify.
 
-![The Choose products picker searching "snowboard" with the Premium tag filter on: four snowboards in a grid, three of them selected and listed in the footer next to Apply selection](docs/picker.png)
+![The Choose products picker searching "snowboard": a grid of products, each card with its name, price and handle, three of them selected and listed in the footer next to Apply selection](docs/picker.png)
 
 - **Products, variants or collections**: one item per field, or an ordered list.
 - **A picker built for catalogs**: search by title, SKU or barcode, filter by collection, product type, tag, vendor or availability, and switch between grid and list.
