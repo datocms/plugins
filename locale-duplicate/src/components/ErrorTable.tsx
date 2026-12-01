@@ -3,50 +3,29 @@ import {
   type TableColumn,
   useInMemoryTableLayout,
 } from 'datocms-react-ui/Table';
-import StatusCell from 'datocms-react-ui/Table/cells/StatusCell';
 import type { DuplicationProgress } from '../services/duplicationTypes';
-import { progressUpdateKey } from '../utils/progressLog';
-
-const STATUS = {
-  success: { tone: 'success', label: 'Done' },
-  error: { tone: 'danger', label: 'Failed' },
-  info: { tone: 'neutral', label: 'Info' },
-} as const;
+import { progressUpdateKey } from '../utils/runProgress';
 
 const COLUMNS: TableColumn<DuplicationProgress>[] = [
   {
-    name: 'status',
-    label: 'Status',
-    renderCell: (entry) => (
-      <StatusCell tone={STATUS[entry.type].tone}>
-        {STATUS[entry.type].label}
-      </StatusCell>
-    ),
-  },
-  {
     name: 'message',
-    label: 'Message',
+    label: 'Error',
     truncate: false,
     renderCell: (entry) => entry.message,
   },
 ];
 
-const DEFAULT_LAYOUT = {
-  columns: [
-    { name: 'status', width: 1 },
-    { name: 'message', width: 5 },
-  ],
-};
+const DEFAULT_LAYOUT = { columns: [{ name: 'message', width: 1 }] };
 
-/** The entries of the duplication log, one row each */
-export function LogTable({ entries }: { entries: DuplicationProgress[] }) {
+/** The errors of a duplication, one row each */
+export function ErrorTable({ errors }: { errors: DuplicationProgress[] }) {
   const [layout, setLayout] = useInMemoryTableLayout(DEFAULT_LAYOUT);
 
   return (
     <Table columns={COLUMNS} layout={layout} onLayoutChange={setLayout}>
       <Table.Header />
       <Table.Body>
-        {entries.map((entry) => (
+        {errors.map((entry) => (
           <Table.Row key={progressUpdateKey(entry)} row={entry} />
         ))}
       </Table.Body>

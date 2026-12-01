@@ -29,7 +29,7 @@ import { LocaleDuplicationService } from '../services/LocaleDuplicationService';
 import { getErrorMessage, type ModelOption } from '../types';
 import { formatters } from '../utils/format';
 import { getLocaleLabel } from '../utils/localeHelpers';
-import { ProgressLog } from '../utils/progressLog';
+import { RunProgress } from '../utils/runProgress';
 import s from './SettingsAreaSidebar.module.css';
 
 function completionNotice(ctx: RenderPageCtx, stats: DuplicationStats) {
@@ -56,7 +56,7 @@ export default function SettingsAreaSidebar({ ctx }: { ctx: RenderPageCtx }) {
     currentSiteLocales[1] ?? currentSiteLocales[0] ?? '',
   );
   const [isProcessing, setIsProcessing] = useState(false);
-  const [progressUpdates, setProgressUpdates] = useState<ProgressUpdate[]>([]);
+  const [latestUpdate, setLatestUpdate] = useState<ProgressUpdate>();
   const [progressPercentage, setProgressPercentage] = useState(0);
   const [isAborting, setIsAborting] = useState(false);
   const [showSummary, setShowSummary] = useState(false);
@@ -69,7 +69,7 @@ export default function SettingsAreaSidebar({ ctx }: { ctx: RenderPageCtx }) {
   const runningRef = useRef(false);
   const mountedRef = useRef(true);
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const logRef = useRef(new ProgressLog());
+  const runRef = useRef(new RunProgress());
   const pendingStatsRef = useRef<DuplicationStats | undefined>(undefined);
   const progressRef = useRef(0);
   const [availableModels, setAvailableModels] = useState<ModelOption[]>([]);
@@ -123,14 +123,14 @@ export default function SettingsAreaSidebar({ ctx }: { ctx: RenderPageCtx }) {
     clearTimeout(timerRef.current);
     timerRef.current = undefined;
     if (!mountedRef.current) return;
-    setProgressUpdates(logRef.current.entries());
+    setLatestUpdate(runRef.current.latest);
     setProgressPercentage(progressRef.current);
     if (pendingStatsRef.current) updateStats(pendingStatsRef.current);
   }, [updateStats]);
 
   const handleProgress = useCallback(
     (update: ProgressUpdate) => {
-      logRef.current.add(update);
+      runRef.current.add(update);
       if (update.stats) pendingStatsRef.current = update.stats;
       if (update.progress !== undefined) progressRef.current = update.progress;
       if (!timerRef.current && mountedRef.current)
@@ -164,11 +164,11 @@ export default function SettingsAreaSidebar({ ctx }: { ctx: RenderPageCtx }) {
     if (runningRef.current || !mountedRef.current) return;
     runningRef.current = true;
     abortProcessRef.current = false;
-    logRef.current = new ProgressLog();
+    runRef.current = new RunProgress();
     pendingStatsRef.current = undefined;
     progressRef.current = 0;
     setIsProcessing(true);
-    setProgressUpdates([]);
+    setLatestUpdate(undefined);
     setProgressPercentage(0);
     setShowSummary(false);
     resetStats();
@@ -262,8 +262,8 @@ export default function SettingsAreaSidebar({ ctx }: { ctx: RenderPageCtx }) {
 
   const handleReset = useCallback(() => {
     setShowSummary(false);
-    setProgressUpdates([]);
-    logRef.current = new ProgressLog();
+    setLatestUpdate(undefined);
+    runRef.current = new RunProgress();
     resetStats();
   }, [resetStats]);
 
@@ -283,9 +283,8 @@ export default function SettingsAreaSidebar({ ctx }: { ctx: RenderPageCtx }) {
   } else if (isProcessing) {
     phase = (
       <ProgressView
-        progressUpdates={progressUpdates}
+        latestUpdate={latestUpdate}
         progressPercentage={progressPercentage}
-        operationCount={logRef.current.total}
         isAborting={isAborting}
         sourceLocale={sourceLocale}
         targetLocale={targetLocale}
@@ -298,10 +297,8 @@ export default function SettingsAreaSidebar({ ctx }: { ctx: RenderPageCtx }) {
     phase = (
       <SummaryView
         duplicationStats={duplicationStats}
-        progressUpdates={progressUpdates}
-        errorUpdates={logRef.current.errors}
-        errorCount={logRef.current.totalErrors}
-        operationCount={logRef.current.total}
+        errorUpdates={runRef.current.errors}
+        errorCount={runRef.current.totalErrors}
         format={format}
         onReturn={handleReset}
       />

@@ -14,7 +14,7 @@ import type {
   ModelStats,
 } from '../../services/duplicationTypes';
 import type { Formatters } from '../../utils/format';
-import { LogTable } from '../LogTable';
+import { ErrorTable } from '../ErrorTable';
 import type { ProgressUpdate } from '../ProgressView/ProgressView';
 import { pageTitle } from '../pageTitle';
 
@@ -44,26 +44,21 @@ const MODEL_LAYOUT = {
 
 interface SummaryViewProps {
   duplicationStats: DuplicationStats;
-  progressUpdates: ProgressUpdate[];
   errorUpdates: ProgressUpdate[];
   errorCount: number;
-  operationCount: number;
   format: Formatters;
   onReturn: () => void;
 }
 
 export function SummaryView({
   duplicationStats: stats,
-  progressUpdates,
   errorUpdates,
   errorCount,
-  operationCount,
   format,
   onReturn,
 }: SummaryViewProps) {
   const [modelsOpen, setModelsOpen] = useState(false);
   const [errorsOpen, setErrorsOpen] = useState(true);
-  const [logOpen, setLogOpen] = useState(false);
   const [modelPage, setModelPage] = useState(0);
   const [modelLayout, setModelLayout] = useInMemoryTableLayout(MODEL_LAYOUT);
   const modelEntries = useMemo(
@@ -72,7 +67,6 @@ export function SummaryView({
   );
   const summaryErrorCount = Math.max(errorCount, errorUpdates.length);
   const visibleErrors = errorUpdates.slice(0, 100);
-  const visibleOperations = progressUpdates.slice(-500);
   const publications =
     stats.publishedRecords +
     stats.failedPublications +
@@ -201,21 +195,7 @@ export function SummaryView({
                   : format.errors(summaryErrorCount)
               }
             >
-              <LogTable entries={visibleErrors} />
-            </Page.Group>
-          )}
-          {operationCount > 0 && (
-            <Page.Group
-              title="Log"
-              flush
-              collapse={{ open: logOpen, onToggle: () => setLogOpen(!logOpen) }}
-              footer={
-                operationCount > visibleOperations.length
-                  ? `Showing the latest ${format.count(visibleOperations.length)} of ${format.operations(operationCount)}`
-                  : format.operations(operationCount)
-              }
-            >
-              <LogTable entries={visibleOperations} />
+              <ErrorTable errors={visibleErrors} />
             </Page.Group>
           )}
         </Page.Content>

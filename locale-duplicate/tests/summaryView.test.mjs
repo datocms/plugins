@@ -9,7 +9,7 @@ import { resetReactUi, uiProps } from './reactUiStub.mjs';
 const { completedWithoutErrors, SummaryView } = await import(
   '../src/components/SummaryView/SummaryView.tsx'
 );
-const { progressUpdateKey } = await import('../src/utils/progressLog.ts');
+const { progressUpdateKey } = await import('../src/utils/runProgress.ts');
 const { formatters } = await import('../src/utils/format.ts');
 
 function renderSummary(overrides = {}) {
@@ -17,10 +17,8 @@ function renderSummary(overrides = {}) {
   return renderToStaticMarkup(
     createElement(SummaryView, {
       duplicationStats: initialDuplicationStats(),
-      progressUpdates: [],
       errorUpdates: [],
       errorCount: 0,
-      operationCount: 0,
       format: formatters('en'),
       onReturn() {},
       ...overrides,
@@ -97,7 +95,7 @@ test('the results show the publication and not processed counts', () => {
   assert.equal(outcome().title, 'Duplication stopped');
 });
 
-test('distinct log events with identical timestamps and messages have stable unique keys', () => {
+test('distinct progress updates with identical timestamps and messages have stable unique keys', () => {
   const first = { message: 'Repeated status', type: 'info', timestamp: 1 };
   const second = { ...first };
   assert.notEqual(progressUpdateKey(first), progressUpdateKey(second));

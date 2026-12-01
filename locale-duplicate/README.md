@@ -33,7 +33,7 @@ The page shows each record as it's copied. Keep it open until the run finishes: 
 
 ![The summary after copying English into English (Australia): Duplication complete, 81 records processed across 11 models, with the breakdown per model](docs/duplication-summary.png)
 
-When it ends, the summary shows how many records were processed, succeeded and failed, the result for each model, the errors and the full log. **No changes needed** counts records whose target locale already matched, or that have no localized fields. **New duplication** takes you back to the form.
+When it ends, the summary shows how many records were processed, succeeded and failed, the result for each model and the errors. **No changes needed** counts records whose target locale already matched, or that have no localized fields. **New duplication** takes you back to the form.
 
 A record fails when the copied content doesn't pass the model's validations (for example a required field that is empty in the source locale), or when it goes over the [record size and block limits](https://www.datocms.com/docs/content-management-api/technical-limits). Fix it and run the duplication again: records that already match are skipped.
 

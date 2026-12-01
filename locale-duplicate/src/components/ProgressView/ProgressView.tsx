@@ -7,7 +7,6 @@ import Spinner from 'datocms-react-ui/Spinner';
 import Toolbar from 'datocms-react-ui/Toolbar';
 import type { DuplicationProgress } from '../../services/duplicationTypes';
 import type { Formatters } from '../../utils/format';
-import { LogTable } from '../LogTable';
 import { pageTitle } from '../pageTitle';
 import s from './ProgressView.module.css';
 
@@ -17,9 +16,8 @@ import s from './ProgressView.module.css';
 export type ProgressUpdate = DuplicationProgress;
 
 interface ProgressViewProps {
-  progressUpdates: ProgressUpdate[];
+  latestUpdate: ProgressUpdate | undefined;
   progressPercentage: number;
-  operationCount: number;
   isAborting: boolean;
   sourceLocale: string;
   targetLocale: string;
@@ -29,9 +27,8 @@ interface ProgressViewProps {
 }
 
 export function ProgressView({
-  progressUpdates,
+  latestUpdate,
   progressPercentage,
-  operationCount,
   isAborting,
   sourceLocale,
   targetLocale,
@@ -39,8 +36,6 @@ export function ProgressView({
   getLocaleLabel,
   onAbort,
 }: ProgressViewProps) {
-  const visibleUpdates = progressUpdates.slice(-500);
-  const latestUpdate = progressUpdates[progressUpdates.length - 1];
   const completion = Number.isFinite(progressPercentage)
     ? Math.max(0, Math.min(100, progressPercentage))
     : 0;
@@ -86,19 +81,6 @@ export function ProgressView({
               loading
               title="Starting the duplication"
             />
-          )}
-          {latestUpdate && (
-            <Page.Group
-              title="Log"
-              flush
-              footer={
-                operationCount > visibleUpdates.length
-                  ? `Showing the latest ${format.count(visibleUpdates.length)} of ${format.operations(operationCount)}`
-                  : format.operations(operationCount)
-              }
-            >
-              <LogTable entries={visibleUpdates} />
-            </Page.Group>
           )}
         </Page.Content>
       </Page>

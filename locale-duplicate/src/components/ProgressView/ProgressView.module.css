@@ -13,7 +13,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The latest entry of the log, under the bar */
+/* The latest update of the run, under the bar */
 .message {
   margin: var(--spacing-s) 0 0;
   color: var(--color--ink-subtle);
