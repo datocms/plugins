@@ -5,7 +5,7 @@ Store a date and time together with the time zone it belongs to. Editors pick a 
 ![An Event record whose Starts at field shows 18/03/2027 10:00 next to the America/Los_Angeles (UTC-8, Pacific Time) time zone](docs/record-editor.png)
 
 - **Keeps the original time zone**: the zone and offset you pick stay as entered, for every editor and every API.
-- **Every IANA time zone**: grouped by region, with flags, current offsets and local names, and a search box.
+- **Every IANA time zone**: grouped by region, with current offsets and local names, and a search box.
 - **Daylight saving time handled**: the stored offset is the one in force on the chosen date.
 - **Ready-to-use JSON**: an [RFC 9557](https://datatracker.ietf.org/doc/rfc9557/) (IXDTF) string, an ISO 8601 string, the zone, the offset, the date, the time and a Unix timestamp.
 - **No configuration**: add it to any JSON field.

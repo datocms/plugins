@@ -2,10 +2,8 @@ import type { RenderFieldExtensionCtx } from 'datocms-plugin-sdk';
 import FieldWrapper from 'datocms-react-ui/FieldWrapper';
 import SelectInput from 'datocms-react-ui/SelectInput';
 import { useMemo, useState } from 'react';
-import { parseZones } from '../i18n/parseZones';
 import { getUiLabels } from '../i18n/uiLabels';
 import { buildDatoOutput, type ZonedValue } from '../utils/datetime';
-import { toFlagEmoji } from '../utils/flags';
 import { getSupportedTimeZones } from '../utils/timezones';
 import {
   buildZoneOptions,
@@ -78,9 +76,6 @@ export const ZonedDateTimeEditor = ({
     [siteTimeZone, browserTimeZone],
   );
 
-  // Pre-load TZ -> country code map from IANA zone.tab
-  const zoneToCountry = useMemo(() => parseZones(), []);
-
   const options: ZoneOption[] = useMemo(
     () =>
       buildZoneOptions({
@@ -91,8 +86,6 @@ export const ZonedDateTimeEditor = ({
         browserTimeZone,
         siteTimeZone: siteTimeZone,
         locale: userPreferredLocale,
-        zoneToCountry,
-        toFlagEmoji,
         labels: { browser: labels.browser, site: labels.site },
       }),
     [
@@ -103,7 +96,6 @@ export const ZonedDateTimeEditor = ({
       browserTimeZone,
       siteTimeZone,
       userPreferredLocale,
-      zoneToCountry,
       labels.browser,
       labels.site,
     ],

@@ -7,8 +7,8 @@
   - `ZonedDateTimeEditor.tsx` is the interactive MUI editor (date-time picker + timezone autocomplete).
   - `DebugModal.tsx` / `FieldParseError.tsx` are `<Canvas>`-wrapped helper screens.
 - `src/ui/` is presentation glue: `theme.ts` (DatoCMS → MUI theme mapping), `timePicker.ts` (clock view renderers), `timeZoneAutocomplete.tsx` (option renderer + search filter).
-- `src/utils/` holds framework-agnostic logic: `datetime.ts` (`buildDatoOutput`, `parseStoredFieldValue`, zone/offset helpers), `timezones.ts`, `zoneOptions.ts`, `flags.ts`, `search.ts`, and `render.tsx` (the React root).
-- `src/i18n/` holds localization: `uiLabels.ts` (`getUiLabels`, English fallback), `parseZones.ts`, and the IANA `zone.tab` data.
+- `src/utils/` holds framework-agnostic logic: `datetime.ts` (`buildDatoOutput`, `parseStoredFieldValue`, zone/offset helpers), `timezones.ts`, `zoneOptions.ts`, `search.ts`, and `render.tsx` (the React root).
+- `src/i18n/` holds localization: `uiLabels.ts` (`getUiLabels`, English fallback).
 - `docs/` stores marketing assets; `public/` holds static files; `dist/` is the build output and is gitignored.
 
 ## Build, Test, and Development Commands

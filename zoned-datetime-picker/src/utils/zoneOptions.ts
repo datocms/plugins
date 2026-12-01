@@ -27,20 +27,18 @@ export type ZoneOption = {
  *
  * @param tz - IANA time zone identifier
  * @param kind - Whether the option is in the "suggested" block or regular list
- * @param cfg - Rendering context (locale, now, site/browser zones, maps, flags)
+ * @param cfg - Rendering context (locale, now, site/browser zones, labels)
  * @returns User-facing label
  * @example
  * ```ts
  * makeZoneLabel('Europe/Rome', 'regular', {
  *   now: new Date(),
  *   locale: 'en',
- *   zoneToCountry: new Map([['Europe/Rome','IT']]),
  *   labels: { browser: 'Your browser', site: 'This project' },
  *   browserTimeZone: 'Europe/Rome',
  *   siteTimeZone: 'UTC',
- *   toFlagEmoji: () => '🇮🇹',
  * });
- * // => "🇮🇹 Europe/Rome (UTC+2, Central European Summer Time)"
+ * // => "Europe/Rome (UTC+2, Central European Summer Time)"
  * ```
  */
 export function makeZoneLabel(
@@ -49,35 +47,20 @@ export function makeZoneLabel(
   cfg: {
     now: Date;
     locale?: string;
-    zoneToCountry: Map<string, string>;
     labels: { browser: string; site: string };
     browserTimeZone: string;
     siteTimeZone?: string | null;
-    toFlagEmoji: (cc: string) => string;
   },
 ): string {
-  const {
-    now,
-    locale,
-    zoneToCountry,
-    labels,
-    browserTimeZone,
-    siteTimeZone,
-    toFlagEmoji,
-  } = cfg;
+  const { now, locale, labels, browserTimeZone, siteTimeZone } = cfg;
   const offset = utcOffsetStringForZone(tz, now);
   const localized = getZoneLongName(locale, tz, now) ?? tz;
-  const cc = zoneToCountry.get(tz) ?? null;
-  const flag = cc ? `${toFlagEmoji(cc)} ` : '';
   const base = `${tz} (${offset}${localized && localized !== tz ? `, ${localized}` : ''})`;
-  if (tz === 'UTC') return `🌍 ${base}`;
-  if (kind === 'suggested') {
-    if (tz === browserTimeZone) return `${flag}${labels.browser}: ${base}`;
-    if (siteTimeZone && tz === siteTimeZone)
-      return `${flag}${labels.site}: ${base}`;
-    return `${flag}${base}`;
+  if (kind === 'suggested' && tz !== 'UTC') {
+    if (tz === browserTimeZone) return `${labels.browser}: ${base}`;
+    if (siteTimeZone && tz === siteTimeZone) return `${labels.site}: ${base}`;
   }
-  return `${flag}${base}`;
+  return base;
 }
 
 /**
@@ -99,8 +82,6 @@ export function makeZoneLabel(
  *   browserTimeZone: 'Europe/Rome',
  *   siteTimeZone: 'UTC',
  *   locale: 'en',
- *   zoneToCountry: new Map([['Europe/Rome','IT']]),
- *   toFlagEmoji: () => '🇮🇹',
  *   labels: { browser: 'Your browser', site: 'This project' },
  * });
  * ```
@@ -113,8 +94,6 @@ export function buildZoneOptions(params: {
   browserTimeZone: string;
   siteTimeZone?: string | null;
   locale?: string;
-  zoneToCountry: Map<string, string>;
-  toFlagEmoji: (cc: string) => string;
   labels: { browser: string; site: string };
 }): ZoneOption[] {
   const {
@@ -125,8 +104,6 @@ export function buildZoneOptions(params: {
     browserTimeZone,
     siteTimeZone,
     locale,
-    zoneToCountry,
-    toFlagEmoji,
     labels,
   } = params;
 
@@ -145,11 +122,9 @@ export function buildZoneOptions(params: {
     const label = makeZoneLabel(tz, 'suggested', {
       now,
       locale,
-      zoneToCountry,
       labels,
       browserTimeZone,
       siteTimeZone,
-      toFlagEmoji,
     });
     return {
       value: tz,
@@ -174,11 +149,9 @@ export function buildZoneOptions(params: {
     const label = makeZoneLabel(tz, 'regular', {
       now,
       locale,
-      zoneToCountry,
       labels,
       browserTimeZone,
       siteTimeZone,
-      toFlagEmoji,
     });
     return {
       value: tz,
