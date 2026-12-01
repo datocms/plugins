@@ -67,7 +67,24 @@ export default function ConfigScreen({ ctx }: PropTypes) {
   const columns = useMemo<TableListColumn<CustomHeader>[]>(
     () => [
       { id: 'name', field: 'name', label: 'Header', code: true },
-      { id: 'value', field: 'value', label: 'Value' },
+      {
+        id: 'value',
+        field: 'value',
+        label: 'Value',
+        // Header values are often secrets (an Authorization token), so the
+        // cell hides them like a password, with the look of a text cell
+        render: ({ value, onChange, onBlur, inputProps }) => (
+          <input
+            {...inputProps}
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            value={(value as string | undefined) ?? ''}
+            onChange={(event) => onChange(event.target.value)}
+            onBlur={onBlur}
+          />
+        ),
+      },
     ],
     [],
   );
