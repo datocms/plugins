@@ -2,6 +2,8 @@
 
 Pick images together with the crop and the size your website shows them at. You set up a few named formats, like *Hero* or *Card*, and editors pick one for each image, right in the record. Your frontend gets everything it needs to render the image in one JSON value.
 
+![A blog post with a Cover image field showing an office photo at the Hero crop, and a Photo gallery of three photos, each with its format on the right of its caption. The format menu of the portrait is open on Card, Square and Portrait, each with its crop and size](docs/record-formats.png)
+
 - **Named formats**: each format is a name, a crop and an output width, set once in the plugin settings.
 - **One image or several**: a field takes a single image or a gallery, and offers all the formats or only some.
 - **See the crop**: each image shows at its crop, centred on its focal point.
@@ -25,6 +27,8 @@ Each format has:
 
 Click **Add format** to add one, and the trash of a row to remove it. Then click **Save**.
 
+![The plugin settings: a Formats list with a name, a crop and a width in pixels for Wide, Hero, Card, Square, Portrait and Original](docs/plugin-settings.png)
+
 ## Set up a field
 
 1. Go to **Schema**, open the model and add a **JSON** field, or click an existing one.
@@ -32,6 +36,8 @@ Click **Add format** to add one, and the trash of a row to remove it. Then click
 3. Under **Images**, pick **One image** or **Several images**.
 4. Under **Formats**, pick the formats that editors can use in this field, or leave it empty to offer all of them. New images get the first one.
 5. Click **Save field**.
+
+![The Presentation tab of the Photo gallery field with Media layouts as the field editor, Several images picked, and Card, Square and Portrait as its formats](docs/field-settings.png)
 
 ## Add images to a record
 
