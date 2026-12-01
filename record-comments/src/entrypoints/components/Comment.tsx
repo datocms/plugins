@@ -5,7 +5,7 @@ import type { CommentSegment, StoredCommentSegment } from '@ctypes/mentions';
 import { useCommentEditor } from '@hooks/useCommentEditor';
 // Hooks
 import type { FieldInfo, ModelInfo, UserInfo } from '@hooks/useMentions';
-import { getAvatarImage, getUserRowPresentation } from '@utils/avatarImage';
+import { getUserRowPresentation } from '@utils/avatarImage';
 import {
   areRepliesEqual,
   areSegmentsEqual,
@@ -13,7 +13,6 @@ import {
 } from '@utils/comparisonHelpers';
 import { getRecordMentionModels } from '@utils/permissions';
 import type { RenderItemFormSidebarCtx } from 'datocms-plugin-sdk';
-import Avatar from 'datocms-react-ui/Avatar';
 import Button from 'datocms-react-ui/Button';
 import { DisclosureChevron } from 'datocms-react-ui/Chevron';
 import RawButton from 'datocms-react-ui/RawButton';
@@ -30,9 +29,8 @@ import {
   useRef,
   useState,
 } from 'react';
-import { TIMING, UI } from '@/constants';
+import { TIMING } from '@/constants';
 import { formatCount, formatNumber } from '@/utils/format';
-import { normalizeForComparison } from '@/utils/helpers';
 import styles from './Comment.module.css';
 import CommentActions from './CommentActions';
 // Components
@@ -158,23 +156,6 @@ function compareRemainingProps(
   );
 }
 
-type Replier = {
-  id: string;
-  name: string;
-  email: string;
-  avatarUrl: string | null;
-  removed?: boolean;
-};
-
-/**
- * The name that gives the initials of an avatar. A person who left the
- * project has none: the avatar shows a person on a neutral surface, not the
- * initials of "Removed collaborator".
- */
-function avatarName(person: { name: string; removed?: boolean }): string {
-  return person.removed ? '' : person.name;
-}
-
 /** Who upvoted, for the tooltip: "You" first, then the others */
 function formatUpvoterNames(
   upvoters: { id: string; name: string }[],
@@ -198,10 +179,58 @@ function getDeleteConfirmContent(replyCount: number, locale: string): string {
 }
 
 /**
- * The upvote of a comment. Without upvotes it is a quiet icon; with some, it
- * has the count, and who upvoted in the tooltip.
+ * The actions on a comment, at the end of its header: the upvote (while it
+ * has none; then its count under the text is the toggle), Reply (a reply has
+ * no replies of its own) and the "⋮" of the author. They show on hover and
+ * focus, and always on touch, as the actions of a row of the kit.
  */
-function CommentUpvoteButton({
+function CommentHoverActions({
+  onUpvote,
+  onReply,
+  onEdit,
+  onDelete,
+}: {
+  /** Only while the comment has no upvotes */
+  onUpvote?: () => void;
+  /** Only on a comment of the record, not on a reply */
+  onReply?: () => void;
+  /** Only for the author */
+  onEdit?: () => void;
+  onDelete?: () => void;
+}) {
+  if (!onUpvote && !onReply && !(onEdit && onDelete)) return null;
+
+  return (
+    <div className={styles.actions}>
+      {onUpvote && (
+        <Button
+          tone="ghost"
+          size="micro"
+          iconOnly
+          icon={UpvoteIcon}
+          label="Upvote"
+          onClick={onUpvote}
+        />
+      )}
+      {onReply && (
+        <Button
+          tone="ghost"
+          size="micro"
+          iconOnly
+          icon={ReplyIcon}
+          label="Reply"
+          onClick={onReply}
+        />
+      )}
+      {onEdit && onDelete && (
+        <CommentActions onEdit={onEdit} onDelete={onDelete} />
+      )}
+    </div>
+  );
+}
+
+/** The upvotes of a comment, with who gave them in the tooltip: a toggle */
+function CommentUpvoteCount({
   upvoterCount,
   userUpvoted,
   upvoterNames,
@@ -214,24 +243,11 @@ function CommentUpvoteButton({
   onUpvote: () => void;
   locale: string;
 }) {
-  if (upvoterCount === 0) {
-    return (
-      <Button
-        tone="ghost"
-        size="micro"
-        iconOnly
-        icon={UpvoteIcon}
-        label="Upvote"
-        pressed={false}
-        onClick={onUpvote}
-      />
-    );
-  }
-
   return (
     <Tooltip label={upvoterNames}>
       <Button
         tone="ghost"
+        size="micro"
         icon={UpvoteIcon}
         pressed={userUpvoted}
         label={
@@ -248,19 +264,17 @@ function CommentUpvoteButton({
   );
 }
 
-/** Opens and closes the replies, with the faces of the first repliers */
+/** Opens and closes the replies */
 function CommentReplyToggle({
   replyCount,
   repliesExpanded,
   repliesId,
-  uniqueRepliers,
   onToggle,
   locale,
 }: {
   replyCount: number;
   repliesExpanded: boolean;
   repliesId: string;
-  uniqueRepliers: Replier[];
   onToggle: () => void;
   locale: string;
 }) {
@@ -273,36 +287,23 @@ function CommentReplyToggle({
       onClick={onToggle}
     >
       <DisclosureChevron open={repliesExpanded} />
-      <span className={styles.repliers}>
-        {uniqueRepliers.map((replier) => (
-          <Avatar
-            key={replier.id}
-            size="small"
-            name={avatarName(replier)}
-            email={replier.email || null}
-            {...getAvatarImage(replier)}
-          />
-        ))}
-      </span>
       {formatCount(replyCount, 'reply', 'replies', locale)}
     </RawButton>
   );
 }
 
 /**
- * Under the text: the upvote, Reply (a reply has no replies of its own) and
- * the replies toggle, always in sight
+ * Under the text, only when there is something to show: the upvotes and the
+ * replies toggle
  */
 function CommentFooter({
   upvoterCount,
   userUpvoted,
   upvoterNames,
   onUpvote,
-  onReply,
   replyCount,
   repliesExpanded,
   repliesId,
-  uniqueRepliers,
   onToggleReplies,
   locale,
 }: {
@@ -310,33 +311,30 @@ function CommentFooter({
   userUpvoted: boolean;
   upvoterNames: string;
   onUpvote: () => void;
-  /** Only on a comment of the record, not on a reply */
-  onReply?: () => void;
   replyCount: number;
   repliesExpanded: boolean;
   repliesId: string;
-  uniqueRepliers: Replier[];
   onToggleReplies: () => void;
   /** The language of the user, for the separators of the counts */
   locale: string;
 }) {
+  if (upvoterCount === 0 && replyCount === 0) return null;
+
   return (
     <div className={styles.footer}>
-      <CommentUpvoteButton
-        upvoterCount={upvoterCount}
-        userUpvoted={userUpvoted}
-        upvoterNames={upvoterNames}
-        onUpvote={onUpvote}
-        locale={locale}
-      />
-      {onReply && (
-        <Button tone="ghost" icon={ReplyIcon} label="Reply" onClick={onReply} />
+      {upvoterCount > 0 && (
+        <CommentUpvoteCount
+          upvoterCount={upvoterCount}
+          userUpvoted={userUpvoted}
+          upvoterNames={upvoterNames}
+          onUpvote={onUpvote}
+          locale={locale}
+        />
       )}
       <CommentReplyToggle
         replyCount={replyCount}
         repliesExpanded={repliesExpanded}
         repliesId={repliesId}
-        uniqueRepliers={uniqueRepliers}
         onToggle={onToggleReplies}
         locale={locale}
       />
@@ -508,35 +506,6 @@ const Comment = memo(function Comment({
   );
 
   const isSegmentsEmpty = useMemo(() => isContentEmpty(segments), [segments]);
-
-  // Extract unique repliers for collapsed reply preview (max 3 avatars)
-  // Reply authors are pre-resolved
-  const uniqueRepliers = useMemo(() => {
-    if (!isTopLevel || replies.length === 0) return [];
-
-    const seenUsers = new Set<string>();
-    const result: Replier[] = [];
-
-    for (const reply of replies) {
-      if (isContentEmpty(reply.content)) continue;
-      const userKey = normalizeForComparison(reply.author.email) || reply.id;
-
-      if (seenUsers.has(userKey)) continue;
-      seenUsers.add(userKey);
-
-      result.push({
-        id: reply.id,
-        name: reply.author.name,
-        email: reply.author.email,
-        avatarUrl: reply.author.avatarUrl,
-        removed: reply.author.removed,
-      });
-
-      if (result.length >= UI.MAX_VISIBLE_REPLIER_AVATARS) break;
-    }
-
-    return result;
-  }, [isTopLevel, replies]);
 
   // Keep refs updated synchronously to avoid stale closures in blur handler
   isSegmentsEmptyRef.current = isSegmentsEmpty;
@@ -711,29 +680,31 @@ const Comment = memo(function Comment({
       data-comment-draft={isNewComment ? 'true' : undefined}
     >
       <div className={styles.main}>
-        <div className={styles.header}>
-          <span className={styles.author}>
-            <UserRow
-              layout="inline"
-              presentation={getUserRowPresentation(author)}
-            />
-          </span>
-          {/* A draft has no time: nothing is sent yet */}
-          {!isNewComment && (
+        {/* A draft reply is the composer alone: it has no author line yet */}
+        {!isNewComment && (
+          <div className={styles.header}>
+            <span className={styles.author}>
+              <UserRow
+                layout="inline"
+                presentation={getUserRowPresentation(author)}
+              />
+            </span>
             <RelativeTime
               className={styles.time}
               value={commentObject.dateISO}
             />
-          )}
-          {!isEditing && userIsAuthor && (
-            <div className={styles.actions}>
-              <CommentActions
-                onEdit={handleStartEditing}
-                onDelete={handleDelete}
+            {!isEditing && (
+              <CommentHoverActions
+                onUpvote={
+                  commentObject.upvoters.length === 0 ? handleUpvote : undefined
+                }
+                onReply={isTopLevel ? handleReply : undefined}
+                onEdit={userIsAuthor ? handleStartEditing : undefined}
+                onDelete={userIsAuthor ? handleDelete : undefined}
               />
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
 
         {isEditing ? (
           <CommentComposer
@@ -788,11 +759,9 @@ const Comment = memo(function Comment({
             userUpvoted={userUpvotedThisComment}
             upvoterNames={upvoterNames}
             onUpvote={handleUpvote}
-            onReply={isTopLevel ? handleReply : undefined}
             replyCount={replyCount}
             repliesExpanded={repliesExpanded}
             repliesId={repliesId}
-            uniqueRepliers={uniqueRepliers}
             onToggleReplies={toggleReplies}
             locale={ctx.ui.locale}
           />

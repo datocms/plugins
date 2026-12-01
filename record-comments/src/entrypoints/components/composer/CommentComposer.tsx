@@ -1,19 +1,22 @@
+import { isContentEmpty } from '@ctypes/comments';
 import type { SlashCommandType } from '@ctypes/slashCommands';
 import { useAfterPointerRelease } from '@hooks/useAfterPointerRelease';
 import type { ModelInfo } from '@hooks/useMentions';
 import { getRecordMentionModels } from '@utils/permissions';
 import Button from 'datocms-react-ui/Button';
 import { Dropdown } from 'datocms-react-ui/Dropdown';
-import {
-  EditorToolbar,
-  useEditorToolbarWiring,
-} from 'datocms-react-ui/EditorToolbar';
+import IconTrigger, {
+  type IconTriggerProps,
+} from 'datocms-react-ui/Dropdown/triggers/IconTrigger';
+import { useEditorToolbarWiring } from 'datocms-react-ui/EditorToolbar';
 import FieldWrapper from 'datocms-react-ui/FieldWrapper';
 import {
   type ComponentType,
+  type MouseEvent,
   type RefObject,
   type SVGProps,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
 } from 'react';
@@ -21,9 +24,9 @@ import { cn } from '@/utils/cn';
 import {
   AssetMentionIcon,
   FieldMentionIcon,
+  MentionIcon,
   ModelMentionIcon,
   RecordMentionIcon,
-  SendIcon,
   UserMentionIcon,
 } from '../Icons';
 import RecordModelSelectorDropdown from '../RecordModelSelectorDropdown';
@@ -90,9 +93,37 @@ type MentionOption = {
 };
 
 /**
- * The editor of a comment, a reply or an edit: the Mention menu on top, the
- * text, and the buttons that send or save it. The plugin draws only the
- * frame of this composite input; the mention panels open inside it.
+ * The "@" that opens the Mention menu: an IconTrigger that tells the
+ * composer when its menu opens and closes, as the trigger of an
+ * EditorToolbar.Dropdown does
+ */
+function MentionMenuTrigger({
+  onToggle,
+  ...triggerProps
+}: IconTriggerProps & { onToggle: (open: boolean) => void }) {
+  const { open } = triggerProps;
+  useEffect(() => {
+    onToggle(open);
+  }, [open, onToggle]);
+  return <IconTrigger {...triggerProps} />;
+}
+
+/**
+ * A press on the Mention menu keeps the focus in the text, as a press in an
+ * EditorToolbar does, unless it lands in a field of the menu
+ */
+function keepEditorFocus(event: MouseEvent) {
+  const target = event.target as Element;
+  if (!target.closest('input, textarea, [contenteditable="true"]')) {
+    event.preventDefault();
+  }
+}
+
+/**
+ * The editor of a comment, a reply or an edit: the text, then a row with the
+ * "@" of the Mention menu and the buttons that send or save it. The plugin
+ * draws only the frame of this composite input; the mention panels open
+ * inside it.
  */
 export function CommentComposer({
   variant,
@@ -119,8 +150,8 @@ export function CommentComposer({
     composerRef.current?.focus();
   }, [composerRef]);
 
-  // The Mention menu shows while the editor has the focus, and while its
-  // menu, the model panel of a record or a picker of the CMS holds it
+  // The composer is open while the editor has the focus, and while the
+  // Mention menu, the model panel of a record or a picker of the CMS holds it
   const { setFocused, onMenuToggle, visible } = useEditorToolbarWiring({
     busy: isRecordModelSelectorOpen || busy,
     focusEditor,
@@ -131,9 +162,10 @@ export function CommentComposer({
     [readableModels],
   );
 
-  // The toolbar takes no room while it hides, as in the editors of the CMS.
-  // After a blur it hides only once the press that caused it ends: the
-  // content under the pointer stays in place until the click lands.
+  // A new comment at rest is one line, with no buttons: they show while the
+  // composer is open, or once it has text. After a blur it closes only once
+  // the press that caused it ends: the content under the pointer stays in
+  // place until the click lands.
   const editorFocusedRef = useRef(false);
   const afterPointerRelease = useAfterPointerRelease();
 
@@ -224,34 +256,18 @@ export function CommentComposer({
     },
   ];
 
-  return (
-    <div className={cn(styles.frame, variant === 'new' && styles.frameNew)}>
-      <div className={cn(styles.toolbar, !visible && styles.toolbarHidden)}>
-        <EditorToolbar ariaLabel="Mentions" hidden={!visible}>
-          <EditorToolbar.Group>
-            {/* One labeled menu, with the words of the slash menu */}
-            <EditorToolbar.Dropdown
-              label="Mention"
-              onToggle={handleMentionMenuToggle}
-            >
-              <Dropdown.Menu contextualSearch={false}>
-                {mentionOptions.map(({ command, label, Icon, onPick }) =>
-                  onPick ? (
-                    <Dropdown.Option
-                      key={command}
-                      icon={<Icon />}
-                      onPick={onPick}
-                    >
-                      {label}
-                    </Dropdown.Option>
-                  ) : null,
-                )}
-              </Dropdown.Menu>
-            </EditorToolbar.Dropdown>
-          </EditorToolbar.Group>
-        </EditorToolbar>
-      </div>
+  // An edit and a reply are always open: their Cancel ends them
+  const open =
+    variant !== 'new' || visible || !isContentEmpty(editorProps.segments);
 
+  return (
+    <div
+      className={cn(
+        styles.frame,
+        open && styles.frameOpen,
+        variant === 'new' && styles.frameNew,
+      )}
+    >
       {/* Positioned: the model panel of a record opens where the mention
           panels do, at the text */}
       <div ref={editorAreaRef} className={styles.editorArea}>
@@ -285,6 +301,29 @@ export function CommentComposer({
       </div>
 
       <div className={styles.footer}>
+        {/* The kinds of mention, with the words of the slash menu */}
+        <div className={styles.mention} onMouseDown={keepEditorFocus}>
+          <Dropdown
+            triggerComponent={MentionMenuTrigger}
+            icon={MentionIcon}
+            label="Mention"
+            onToggle={handleMentionMenuToggle}
+          >
+            <Dropdown.Menu contextualSearch={false}>
+              {mentionOptions.map(({ command, label, Icon, onPick }) =>
+                onPick ? (
+                  <Dropdown.Option
+                    key={command}
+                    icon={<Icon />}
+                    onPick={onPick}
+                  >
+                    {label}
+                  </Dropdown.Option>
+                ) : null,
+              )}
+            </Dropdown.Menu>
+          </Dropdown>
+        </div>
         {variant !== 'new' && (
           <Button
             tone="ghost"
@@ -296,7 +335,6 @@ export function CommentComposer({
         )}
         <Button
           tone="primary"
-          icon={variant === 'new' ? SendIcon : undefined}
           label={texts.submit}
           onClick={() => {
             onSubmit?.();

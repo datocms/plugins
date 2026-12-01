@@ -1,4 +1,5 @@
 import {
+  AtSign,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
@@ -11,7 +12,6 @@ import {
   Pencil,
   RefreshCw,
   Reply,
-  Send,
   ThumbsUp,
   Trash2,
   User,
@@ -41,7 +41,8 @@ export const AssetMentionIcon = Image;
 
 export const ModelMentionIcon = LayoutGrid;
 
-export const SendIcon = Send;
+/** The Mention menu of a composer */
+export const MentionIcon = AtSign;
 
 export const ChevronLeftIcon = ChevronLeft;
 

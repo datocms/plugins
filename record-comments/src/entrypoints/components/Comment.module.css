@@ -1,4 +1,4 @@
-/* A comment: the header (the author, the time, the "⋮"), the text and the
+/* A comment: the header (the author, the time, the actions), the text and the
    footer. The replies go under them. --comment-avatar-size is the side of
    the avatar of the author, the one of a kit UserRow on one line. */
 .comment {
@@ -14,9 +14,10 @@
   min-width: 0;
 }
 
-/* The author, the time and the "⋮", on one line. The author gives way
-   first: the time and the "⋮" keep their room. */
+/* The author, then the time at the end of the line: the name gives way
+   first. The actions take the place of the time while they show. */
 .header {
+  position: relative;
   display: flex;
   gap: var(--spacing-s);
   align-items: center;
@@ -32,6 +33,7 @@
 
 .time {
   flex: none;
+  margin-inline-start: auto;
   font-size: var(--font-size-xs);
   color: var(--color--ink-subtle);
   white-space: nowrap;
@@ -44,27 +46,51 @@
   box-shadow: var(--focus-ring);
 }
 
-/* The "⋮" of the author shows while the pointer is on the comment, while it
-   has the focus and while its menu is open. It keeps its place at the end of
-   the line, so it never covers the time. Opacity, not visibility, so the
-   keyboard reaches it. */
+/* The actions show while the pointer is on the comment, while they have the
+   focus and while the menu is open, in the place of the time. On the page
+   surface, they cover the end of a long name instead of pushing it. Opacity,
+   not visibility, so the keyboard reaches them. */
 .actions {
-  flex: none;
-  margin-inline-start: auto;
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  /* Above the time, whose tooltip wrapper is positioned */
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  padding-inline-start: var(--spacing-s);
+  pointer-events: none;
+  background: var(--color--surface);
   opacity: 0;
   transition: opacity 0.15s var(--ease-out);
 }
 
 .main:hover .actions,
-.main:focus-within .actions,
+.actions:focus-within,
 .actions:has([aria-expanded="true"]) {
+  pointer-events: auto;
   opacity: 1;
 }
 
-/* A touch device has no hover: there the "⋮" always shows */
+.main:hover .header:has(.actions) .time,
+.header:has(.actions:focus-within) .time,
+.header:has([aria-expanded="true"]) .time {
+  visibility: hidden;
+}
+
+/* A touch device has no hover: there the actions always show, after the
+   time */
 @media (hover: none) {
   .actions {
+    position: static;
+    padding: 0;
+    pointer-events: auto;
+    background: none;
     opacity: 1;
+  }
+
+  .main:hover .header:has(.actions) .time {
+    visibility: visible;
   }
 }
 
@@ -76,25 +102,23 @@
   white-space: pre-wrap;
 }
 
-/* The upvote, Reply and the replies toggle */
+/* The upvotes and the replies toggle: micro ghost buttons, whose own
+   padding spaces them */
 .footer {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--spacing-s);
-  align-items: center;
+  align-items: stretch;
 }
 
 /* A RawButton has no look: this class is its whole look, a quiet toggle with
-   the disclosure chevron, the faces of the repliers and the count. It is a
-   button, not a link in a text: its label has the brand ink. */
+   the disclosure chevron and the count, as tall as the micro buttons of the
+   row. It is a button, not a link in a text: its label has the brand ink. */
 .repliesToggle {
   display: inline-flex;
   gap: var(--spacing-s);
   align-items: center;
-  padding: calc(var(--spacing-s) / 2) var(--spacing-s);
+  padding: 0 var(--spacing-s);
   font: inherit;
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-strong);
   color: var(--color--ink-primary);
   cursor: pointer;
   background: none;
@@ -112,31 +136,14 @@
   box-shadow: var(--focus-ring);
 }
 
-.repliers {
-  display: inline-flex;
-  gap: calc(var(--spacing-s) / 2);
-}
-
-.repliers:empty {
-  display: none;
-}
-
-/* The replies: a hairline from the middle of the avatar of the author, and
-   the replies in line with the name of the author (the UserRow puts the
+/* The replies, in line with the name of the author (the UserRow puts the
    small gap between its avatar and its name) */
 .replies {
   display: grid;
   gap: var(--spacing-m);
   min-width: 0;
-  padding-inline-start: calc(
-    var(--comment-avatar-size) /
-    2 +
-    var(--spacing-s) -
-    1px
-  );
+  padding-inline-start: calc(var(--comment-avatar-size) + var(--spacing-s));
   margin-block-start: var(--spacing-m);
-  margin-inline-start: calc(var(--comment-avatar-size) / 2);
-  border-inline-start: 1px solid var(--color--border);
 }
 
 .replies[hidden] {

@@ -15,10 +15,6 @@ export const TIMING = {
 
 export const COMMENTS_PAGE_SIZE = 30;
 
-export const UI = {
-  MAX_VISIBLE_REPLIER_AVATARS: 3,
-} as const;
-
 export const COMMENT_FIELDS = {
   MODEL_ID: 'model_id',
   RECORD_ID: 'record_id',

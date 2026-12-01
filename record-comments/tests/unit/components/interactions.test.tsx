@@ -441,13 +441,12 @@ function changeInputValue(input: HTMLInputElement, value: string) {
   });
 }
 
-// The Mention menu of the toolbar: its options are the kinds of mention
+// The Mention menu of the composer, the "@" next to its buttons: its options
+// are the kinds of mention
 function openMentionMenu(container: HTMLElement) {
-  const trigger = Array.from(
-    container.querySelectorAll<HTMLElement>(
-      '[role="toolbar"] [aria-haspopup="true"]',
-    ),
-  ).find((element) => element.textContent === 'Mention');
+  const trigger = container.querySelector<HTMLElement>(
+    '[aria-haspopup="true"][aria-label="Mention"]',
+  );
   if (!trigger) throw new Error('Mention menu trigger missing');
   // The kit menu opens on mouse down, as in the CMS
   mouseDown(trigger);
@@ -798,7 +797,7 @@ describe('comment accessibility and semantics', () => {
     view.unmount();
   });
 
-  it('shows the upvote and Reply under every comment, and no "⋮" to others', () => {
+  it('gives every comment the upvote and Reply actions, and no "⋮" to others', () => {
     const ctx = createCanvasCtx<RenderItemFormSidebarCtx>(
       createSidebarFields(),
     );
@@ -811,7 +810,9 @@ describe('comment accessibility and semantics', () => {
     expect(
       view.container.querySelector('button[aria-label="Upvote"]'),
     ).not.toBeNull();
-    expect(findButtonByText(view.container, 'Reply')).toBeDefined();
+    expect(
+      view.container.querySelector('button[aria-label="Reply"]'),
+    ).not.toBeNull();
     expect(view.container.querySelector('button[aria-label="Actions"]')).toBe(
       null,
     );
