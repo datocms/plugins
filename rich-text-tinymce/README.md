@@ -71,3 +71,7 @@ npm run build
 ```
 
 See the [DatoCMS plugin SDK docs](https://www.datocms.com/docs/plugin-sdk) to learn how plugins are built, and the [TinyMCE docs](https://www.tiny.cloud/docs/) for the editor itself.
+
+### Customize the editor
+
+To set the editor up your own way, fork the plugin and change its TinyMCE options (plugins, formats, content styles and so on) in the `init` of `src/entrypoints/FieldExtension/index.tsx`, following the [TinyMCE docs](https://www.tiny.cloud/docs/tinymce/latest/). The toolbar buttons are in `Toolbar.tsx`, next to it. Then install your fork as a private plugin.
