@@ -2,52 +2,33 @@ import { ASPECT_RATIO_OPTIONS } from '../constants';
 import type { WidthValue } from '../types';
 import { resolveWidthValue } from './width';
 
+/** The ratio of a preset or of a custom 'W:H' (or 'W/H'), else null */
 export function parseAspectRatio(value: string): number | null {
-  // Handle predefined ratios
-  const predefined = ASPECT_RATIO_OPTIONS.find((opt) => opt.value === value);
-  if (predefined && predefined.ratio !== null) {
-    return predefined.ratio;
-  }
+  const preset = ASPECT_RATIO_OPTIONS.find((opt) => opt.value === value);
+  if (preset) return preset.ratio;
 
-  // Handle custom format "W:H" or "W/H"
-  const match = value.match(/^(\d+(?:\.\d+)?)[:/](\d+(?:\.\d+)?)$/);
+  const match = value
+    .trim()
+    .match(/^(\d+(?:\.\d+)?)\s*[:/]\s*(\d+(?:\.\d+)?)$/);
   if (match) {
-    const w = parseFloat(match[1]);
-    const h = parseFloat(match[2]);
-    if (h > 0) {
-      return w / h;
-    }
+    const w = Number.parseFloat(match[1]);
+    const h = Number.parseFloat(match[2]);
+    if (w > 0 && h > 0) return w / h;
   }
 
   return null;
 }
 
-export function calculateHeight(width: number, aspectRatio: number): number {
-  return Math.round(width / aspectRatio);
+/** Whether the text is Original or a ratio that the plugin can crop to */
+export function isValidAspectRatio(value: string): boolean {
+  return value === 'original' || parseAspectRatio(value) !== null;
 }
 
-export function calculateWidth(height: number, aspectRatio: number): number {
-  return Math.round(height * aspectRatio);
-}
-
-export function formatDimensions(width: number, aspectRatio: number): string {
-  const height = calculateHeight(width, aspectRatio);
-  return `${width} × ${height} px`;
-}
-
-export function validateCustomAspectRatio(value: string): string | undefined {
-  if (!value) {
-    return 'Enter an aspect ratio';
-  }
-
-  const ratio = parseAspectRatio(value);
-  if (ratio === null || ratio <= 0) {
-    return 'Enter the ratio as width:height, like 2.35:1';
-  }
-
-  return undefined;
-}
-
+/**
+ * The ratio that an image shows at: its own for Original (when its size is
+ * known), else the ratio of the crop. Before 4.0, a custom ratio was stored
+ * as 'custom' with its text apart.
+ */
 export function getEffectiveRatio(
   aspectRatio: string,
   customAspectRatio?: string,
@@ -66,6 +47,7 @@ export function getEffectiveRatio(
   return parseAspectRatio(aspectRatio);
 }
 
+/** The height that the website requests for the image */
 export function calculateOutputHeight(
   width: WidthValue,
   aspectRatio: string,
@@ -83,12 +65,8 @@ export function calculateOutputHeight(
   if (resolvedWidth && ratio && ratio > 0) {
     return Math.round(resolvedWidth / ratio);
   }
-  // Fallback: if we can't determine ratio or width, use width (1:1)
-  if (resolvedWidth) {
-    return resolvedWidth;
-  }
   if (width === 'original' && originalHeight) {
     return originalHeight;
   }
-  return 0;
+  return resolvedWidth ?? 0;
 }

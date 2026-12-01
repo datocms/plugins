@@ -1,0 +1,16 @@
+/* Placement only: the note about a former layout sits one field gap above
+   the first field */
+.note {
+  margin-bottom: var(--form-field-gap);
+}
+
+/* A format in the menu: its name, then its crop and size */
+.option {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--spacing-s);
+}
+
+.size {
+  color: var(--color--ink-subtle);
+}

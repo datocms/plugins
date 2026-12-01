@@ -1,31 +1,15 @@
-/* Placement only: an UploadCard draws the asset (see AssetMedia), and
-   the kit fields its crop, width and options. */
+/* Placement only: a MediaCard draws each image (see AssetMedia). */
 
-/* The assets, in columns of the same width that fill the field. A narrow
-   field shows one column. Each asset takes two rows: its card, then its
-   fields. */
+/* The images, in columns of the same width that fill the field. A narrow
+   field shows one column. */
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
-  grid-auto-rows: auto;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
   gap: var(--spacing-l);
-}
-
-/* An asset: its card (or the state that takes its place), then its fields.
-   The two rows are the rows of the grid: the cards of a row of assets start
-   on one line, and so do the fields. Its one column is the width of its
-   column of the grid, thus a long file name never widens the card (the
-   caption cuts it). */
-.cell {
-  display: grid;
-  grid-row: span 2;
-  grid-template-rows: subgrid;
-  grid-template-columns: minmax(0, 1fr);
-  row-gap: var(--spacing-m);
   align-items: start;
-  min-width: 0;
 }
 
-.fields {
-  align-self: start;
+/* A single image is about as wide as two images of a gallery */
+.grid[data-single] {
+  grid-template-columns: minmax(0, 30rem);
 }

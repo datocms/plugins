@@ -2,26 +2,35 @@ import type { RenderFieldExtensionCtx } from 'datocms-plugin-sdk';
 import { memo, type ReactNode } from 'react';
 import { useUploadData } from '../../hooks/useUploadData';
 import { EditIcon, ReplaceIcon } from '../../icons';
-import type { MediaLayoutItem, Upload, WidthOption } from '../../types';
+import type { Format, MediaLayoutItem, Upload } from '../../types';
 import { getEffectiveRatio } from '../../utils/aspectRatio';
 import { assetTitle } from '../../utils/options';
 import { assetLoadState, resolveFormat } from '../../utils/upload';
-import { AssetOptionFields, CropFields } from '../AssetFields';
 import {
   AssetUploadCard,
   FailedAsset,
   LoadingAsset,
   useMediaCardMenus,
 } from '../AssetMedia';
+import FormatMenu from '../FormatMenu';
 import s from './styles.module.css';
 
 /**
- * The assets of a single-asset or a gallery field: a grid of columns of the
- * same width, as in the gallery of the CMS. A single asset takes the first
- * column.
+ * The images of a field: a grid of columns of the same width, as in the
+ * gallery of the CMS. A single image takes the first two columns.
  */
-export function AssetGrid({ children }: { children: ReactNode }) {
-  return <div className={s.grid}>{children}</div>;
+export function AssetGrid({
+  single = false,
+  children,
+}: {
+  single?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div className={s.grid} data-single={single || undefined}>
+      {children}
+    </div>
+  );
 }
 
 export type AssetItemProps = {
@@ -29,15 +38,13 @@ export type AssetItemProps = {
   item: MediaLayoutItem;
   /** The position of the item in the value of the field */
   index: number;
-  widthOptions: WidthOption[];
-  enableCssClass: boolean;
-  enableLazyLoading: boolean;
-  /** The field is read-only: the inputs are disabled and the actions hidden */
+  formats: Format[];
+  /** The field is read-only: the menu is text and the actions are hidden */
   disabled: boolean;
-  onChange: (index: number, change: Partial<MediaLayoutItem>) => void;
+  onPickFormat: (index: number, format: Format) => void;
   onRemove: (index: number) => void;
   onEditMetadata: (index: number) => void;
-  /** Single asset only: picks another asset in the place of this one */
+  /** Single image only: picks another image in the place of this one */
   onReplace?: () => void;
 };
 
@@ -88,80 +95,19 @@ function needsUploadFetch(item: MediaLayoutItem): boolean {
   );
 }
 
-type AssetCardProps = {
-  item: MediaLayoutItem;
-  data: ResolvedCardData;
-  disabled: boolean;
-  onReplace?: () => void;
-  onEditMetadata: () => void;
-  onRemove: () => void;
-};
-
 /**
- * The card of the asset, at its crop: Replace
- * (single asset) and Edit metadata on the media, Remove in the "⋮" (a touch
- * screen has them all in the "⋮"). A read-only field shows the card alone.
- */
-function AssetCard({
-  item,
-  data,
-  disabled,
-  onReplace,
-  onEditMetadata,
-  onRemove,
-}: AssetCardProps) {
-  const editMetadata = {
-    label: 'Edit metadata',
-    icon: EditIcon,
-    onClick: onEditMetadata,
-  };
-  const menus = useMediaCardMenus(
-    onReplace
-      ? [
-          { label: 'Replace', icon: ReplaceIcon, onClick: onReplace },
-          editMetadata,
-        ]
-      : [editMetadata],
-    onRemove,
-  );
-  const caption = assetTitle({
-    filename: data.filename,
-    uploadId: item.uploadId,
-  });
-  return (
-    <AssetUploadCard
-      uploadId={item.uploadId}
-      url={data.url}
-      format={data.format}
-      ratio={getEffectiveRatio(
-        item.aspectRatio,
-        item.customAspectRatio,
-        data.originalWidth,
-        data.originalHeight,
-      )}
-      focalPoint={item.focalPoint}
-      caption={caption}
-      disabled={disabled}
-      actions={menus.actions}
-      options={menus.options}
-    />
-  );
-}
-
-/**
- * One asset of the field, as a column: its card, then its crop, its width
- * and its options. While its upload loads (or when it fails), the column
- * says so in the place of the card.
+ * One image of the field: its card at its crop, with the format menu in its
+ * caption. Replace (single image) and Edit metadata are on the media, Remove
+ * in the "⋮". While its upload loads (or when it fails), the state takes
+ * the place of the card.
  */
 function AssetItem({
   ctx,
   item,
   index,
-  widthOptions,
-  enableCssClass,
-  enableLazyLoading,
+  formats,
   disabled,
-  onChange,
+  onPickFormat,
   onRemove,
   onEditMetadata,
   onReplace,
@@ -176,60 +122,67 @@ function AssetItem({
     error,
   });
   const handleRemove = () => onRemove(index);
+  const editMetadata = {
+    label: 'Edit metadata',
+    icon: EditIcon,
+    onClick: () => onEditMetadata(index),
+  };
+  const menus = useMediaCardMenus(
+    onReplace
+      ? [
+          { label: 'Replace', icon: ReplaceIcon, onClick: onReplace },
+          editMetadata,
+        ]
+      : [editMetadata],
+    handleRemove,
+  );
 
-  // The state takes the place of the card, in the row of the cards
   if (state === 'loading') {
-    return (
-      <div className={s.cell}>
-        <LoadingAsset />
-      </div>
-    );
+    return <LoadingAsset />;
   }
   if (state === 'failed') {
     return (
-      <div className={s.cell}>
-        <FailedAsset
-          filename={item.filename}
-          disabled={disabled}
-          onRemove={handleRemove}
-        />
-      </div>
+      <FailedAsset
+        filename={item.filename}
+        disabled={disabled}
+        onRemove={handleRemove}
+      />
     );
   }
 
   const data = resolveCardData(item, upload);
-  const handleChange = (change: Partial<MediaLayoutItem>) =>
-    onChange(index, change);
+  // The caption names the image as the gallery of the CMS does: its
+  // alternate text or title, else its file name
+  const caption =
+    item.alt?.trim() ||
+    item.title?.trim() ||
+    assetTitle({ filename: data.filename, uploadId: item.uploadId });
 
   return (
-    <div className={s.cell}>
-      <AssetCard
-        item={item}
-        data={data}
-        disabled={disabled}
-        onReplace={onReplace}
-        onEditMetadata={() => onEditMetadata(index)}
-        onRemove={handleRemove}
-      />
-      {/* Its own box: the last field of the box drops its bottom margin */}
-      <div className={s.fields}>
-        <CropFields
-          value={item}
-          originalWidth={data.originalWidth}
-          originalHeight={data.originalHeight}
-          widthOptions={widthOptions}
+    <AssetUploadCard
+      uploadId={item.uploadId}
+      url={data.url}
+      format={data.format}
+      ratio={getEffectiveRatio(
+        item.aspectRatio,
+        item.customAspectRatio,
+        data.originalWidth,
+        data.originalHeight,
+      )}
+      focalPoint={item.focalPoint}
+      caption={caption}
+      captionAction={
+        <FormatMenu
+          item={item}
+          formats={formats}
           disabled={disabled}
-          onChange={handleChange}
+          onPick={(format) => onPickFormat(index, format)}
         />
-        <AssetOptionFields
-          value={item}
-          enableCssClass={enableCssClass}
-          enableLazyLoading={enableLazyLoading}
-          disabled={disabled}
-          onChange={handleChange}
-        />
-      </div>
-    </div>
+      }
+      disabled={disabled}
+      actions={menus.actions}
+      options={menus.options}
+    />
   );
 }
 

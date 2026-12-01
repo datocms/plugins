@@ -1,47 +1,34 @@
 import type { RenderFieldExtensionCtx } from 'datocms-plugin-sdk';
 import { useCallback } from 'react';
-import type { MediaLayoutItem, WidthOption } from '../../types';
-import { calculateOutputHeight } from '../../utils/aspectRatio';
+import type { Format, MediaLayoutItem } from '../../types';
+import { applyFormat } from '../../utils/formats';
 import AssetItem, { AssetGrid } from '../AssetCard';
 
 type Props = {
   ctx: RenderFieldExtensionCtx;
   item: MediaLayoutItem;
+  formats: Format[];
   onSelectAsset: () => void;
   onClear: () => void;
-  widthOptions: WidthOption[];
-  enableCssClass: boolean;
-  enableLazyLoading: boolean;
 };
 
-/**
- * The asset of a single-asset field: its card in the first column of the
- * grid of a gallery, with its crop, width and options under it.
- */
+/** The image of a single-image field, with its format in its caption */
 export default function SingleAssetEditor({
   ctx,
   item,
+  formats,
   onSelectAsset,
   onClear,
-  widthOptions,
-  enableCssClass,
-  enableLazyLoading,
 }: Props) {
-  const handleLayoutChange = useCallback(
-    (_index: number, newLayout: Partial<MediaLayoutItem>) => {
-      const merged = { ...item, ...newLayout };
-      const height =
-        calculateOutputHeight(
-          merged.width,
-          merged.aspectRatio,
-          merged.customAspectRatio,
-          merged.originalWidth,
-          merged.originalHeight,
-        ) || merged.height;
-      const updatedItem: MediaLayoutItem = { ...merged, height };
-      ctx.setFieldValue(ctx.fieldPath, JSON.stringify(updatedItem));
-    },
-    [ctx, item],
+  const save = useCallback(
+    (next: MediaLayoutItem) =>
+      ctx.setFieldValue(ctx.fieldPath, JSON.stringify(next)),
+    [ctx],
+  );
+
+  const handlePickFormat = useCallback(
+    (_index: number, format: Format) => save(applyFormat(item, format)),
+    [item, save],
   );
 
   const handleEditMetadata = useCallback(async () => {
@@ -57,27 +44,24 @@ export default function SingleAssetEditor({
       ctx.locale,
     );
     if (result) {
-      const updatedItem: MediaLayoutItem = {
+      save({
         ...item,
         alt: result.alt,
         title: result.title,
         focalPoint: result.focal_point,
-      };
-      ctx.setFieldValue(ctx.fieldPath, JSON.stringify(updatedItem));
+      });
     }
-  }, [ctx, item]);
+  }, [ctx, item, save]);
 
   return (
-    <AssetGrid>
+    <AssetGrid single>
       <AssetItem
         ctx={ctx}
         item={item}
         index={0}
-        widthOptions={widthOptions}
-        enableCssClass={enableCssClass}
-        enableLazyLoading={enableLazyLoading}
+        formats={formats}
         disabled={ctx.disabled}
-        onChange={handleLayoutChange}
+        onPickFormat={handlePickFormat}
         onRemove={onClear}
         onEditMetadata={handleEditMetadata}
         onReplace={onSelectAsset}

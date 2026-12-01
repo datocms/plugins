@@ -1,74 +1,47 @@
 # Media Layouts
 
-Pick images together with the crop and the size your website shows them at. Editors choose an aspect ratio and an output width for each image, right in the record, and your frontend gets everything it needs to render it in one JSON value.
+Pick images together with the crop and the size your website shows them at. You set up a few named formats, like *Hero* or *Card*, and editors pick one for each image, right in the record. Your frontend gets everything it needs to render the image in one JSON value.
 
-![A blog post with a Story photos field laid out as a wide 21:9 banner over three 4:3 photos, each slot showing its name, its aspect ratio and its final size](docs/story-photos.png)
-
-- **Three modes**: a single image, a gallery, or a layout of named slots you design.
-- **Crop and size per image**: 9 aspect ratios plus custom ones, standard widths plus your own named presets, with the final size in pixels.
-- **See the crop**: each image shows at its aspect ratio, centred on its focal point.
-- **Layout builder**: set up grid or masonry layouts in the field's settings, with slots that span several cells.
-- **Ready to render**: the field stores the URL, size, focal point, alt and title of each image, so no extra API call is needed.
+- **Named formats**: each format is a name, a crop and an output width, set once in the plugin settings.
+- **One image or several**: a field takes a single image or a gallery, and offers all the formats or only some.
+- **See the crop**: each image shows at its crop, centred on its focal point.
+- **Ready to render**: the field stores the URL, size, focal point, alt and title of each image, with its format, so no extra API call is needed.
 
 ## Installation
 
 Install the plugin from the marketplace. It asks to act on behalf of the user: it uses that access to load the details of an asset that a stored value misses, such as its original size.
 
-Then add the editor to a JSON field (below). The plugin settings are optional.
+Then check the formats in the plugin settings and add the editor to a JSON field (below).
+
+## Plugin settings: the formats
+
+Open **Configuration → Plugins → Media Layouts**. The plugin starts with six formats: *Wide* (16:9, 1920 px), *Hero* (21:9, 1920 px), *Card* (4:3, 800 px), *Square* (1:1, 800 px), *Portrait* (3:4, 900 px) and *Original* (no crop, original size).
+
+Each format has:
+
+- **Name**: what editors pick, and what your frontend reads. Each format needs a name of its own.
+- **Crop**: an aspect ratio, **Original** for no crop, or a custom ratio that you type, like `2.35:1`.
+- **Width in px**: the output width. Leave it empty to keep the width of the image.
+
+Click **Add format** to add one, and the trash of a row to remove it. Then click **Save**.
 
 ## Set up a field
 
 1. Go to **Schema**, open the model and add a **JSON** field, or click an existing one.
 2. Open the **Presentation** tab and pick **Media layouts** as the **Field editor**.
-3. Choose a **Mode**:
-   - **Single asset**: one image.
-   - **Gallery**: any number of images.
-   - **Layout**: named places, one image each, that you set up.
-4. Click **Save field**.
-
-<img src="https://raw.githubusercontent.com/datocms/plugins/master/media-layouts/docs/field-mode.png" width="640" alt="The Presentation tab of a JSON field with Media layouts as the field editor, Layout picked as the mode and Grid as the layout style">
-
-For a single asset or a gallery, **Default aspect ratio** and **Default width** set what new images start with. Leave them on **Plugin default** to use the plugin settings. Two switches add per-image options for editors: a **CSS class**, and **Load when scrolled into view** (lazy loading).
-
-### Design a layout
-
-In **Layout** mode, the field settings show a layout builder:
-
-- **Layout style**: **Grid** places slots in rows and columns, and a slot can span several cells. **Masonry** fills the columns in order, each slot keeping its own aspect ratio.
-- **Columns** and **Rows** size the grid. Click a free cell in the **Preview** to add a slot there, and drag a slot to move it.
-- Click a slot to set its **Label**, **Aspect ratio**, **Width**, **Column span** and **Row span**. **Size from aspect ratio** picks the spans that best match the slot's ratio. **Required** marks the slot for editors.
-- **Layout aspect ratio** and **Layout width** describe the whole composition, if your frontend needs them.
-
-<img src="https://raw.githubusercontent.com/datocms/plugins/master/media-layouts/docs/layout-builder.png" width="640" alt="The layout builder: a preview of a banner over three photos, with the Right photo slot selected, and the list of slots with the settings of Right photo open">
+3. Under **Images**, pick **One image** or **Several images**.
+4. Under **Formats**, pick the formats that editors can use in this field, or leave it empty to offer all of them. New images get the first one.
+5. Click **Save field**.
 
 ## Add images to a record
 
-Click **No asset yet** (or **Add assets** in a gallery) and pick from the media library. Each image shows at its crop, with:
+Click **Add image** (or **Add images** in a gallery) and pick from the media library. Each image shows at the crop of its format, with the name of the format on the right of its caption. Click the name to pick another format: the menu shows the crop and the final size of each one.
 
-- **Aspect ratio**: the crop. **Original (no crop)** keeps the image's own shape, and **Custom ratio** takes any ratio, like `2.35:1`.
-- **Width**: the output width. **Original** keeps the image's own width, and **Custom width** takes any width from 1 to 10000 px.
-- **Final size**: the width and height your frontend should request.
-
-<img src="https://raw.githubusercontent.com/datocms/plugins/master/media-layouts/docs/cover-image.png" width="520" alt="A Cover image field with a photo cropped to 21:9 and its Width menu open, listing the Article column and Social card presets before the standard widths">
-
-Point at an image to get **Edit metadata**, and **Replace** outside a gallery. Its **⋮** has **Remove**. **Edit metadata** changes the alt text, title and focal point stored in this field, not in the media library. New images take their alt text and title from the media library, in the language you're editing.
-
-In a layout, each slot has a fixed aspect ratio and width, set in the field's settings. In a gallery, each image has its own:
-
-<img src="https://raw.githubusercontent.com/datocms/plugins/master/media-layouts/docs/gallery.png" width="680" alt="A Photo gallery field with three photos: two at 3:2 and one at 1:1, each with its aspect ratio, width, final size and a Load when scrolled into view switch">
-
-## Plugin settings
-
-Open **Configuration → Plugins → Media Layouts**:
-
-- **Aspect ratio** and **Width**: what new images start with, unless the field sets its own. The defaults are 16:9 and 1920 px.
-- **Width presets**: named widths, like *Article column, 720*, that every width menu shows before the standard ones. To add one, point just under the last preset and click the **+** that appears on its left, or click the **No width presets yet** box when the list is empty. Then click **Save**.
-
-<img src="https://raw.githubusercontent.com/datocms/plugins/master/media-layouts/docs/plugin-settings.png" width="560" alt="The plugin settings: Aspect ratio 16:9 (Widescreen), Width 1920px (Full HD), and two width presets, Article column at 720 and Social card at 1200">
+Point at an image to get **Edit metadata**, and **Replace** in a single-image field. Its **⋮** has **Remove**. **Edit metadata** changes the alt text, title and focal point stored in this field, not in the media library. New images take their alt text and title from the media library, in the language you're editing.
 
 ## Use the data on your website
 
-The field returns JSON. A single asset is one object, a gallery is an array of them, and a layout is `{ layout, assignments }`, where each assignment has the `slotId` of its slot.
+The field returns JSON. A single image is one object, and a gallery is an array of them.
 
 ```json
 {
@@ -77,6 +50,7 @@ The field returns JSON. A single asset is one object, a gallery is an array of t
   "alt": "Three colleagues around a laptop",
   "title": null,
   "focalPoint": { "x": 0.5, "y": 0.3 },
+  "formatName": "Hero",
   "aspectRatio": "21:9",
   "width": 1920,
   "height": 823,
@@ -85,7 +59,7 @@ The field returns JSON. A single asset is one object, a gallery is an array of t
 }
 ```
 
-Add imgix parameters to the URL to get the crop:
+`formatName` is the name of the format, so your frontend can pick a component or a `sizes` attribute for it. `aspectRatio`, `width` and `height` are the crop and the size of the format when the editor picked it. Add imgix parameters to the URL to get the crop:
 
 ```js
 const params = new URLSearchParams({ w: width, h: height, fit: 'crop' });
@@ -97,12 +71,18 @@ if (focalPoint) {
 const src = `${url}?${params}`;
 ```
 
-Each image also has its `filename`, `format` and `size` in bytes. `width` is `"original"` when the editor kept the image's own width: use `originalWidth` then.
+Each image also has its `filename`, `format` (the file type, like `jpg`) and `size` in bytes. `width` is `"original"` when the format keeps the width of the image: use `originalWidth` then. `aspectRatio` is `"original"` for a format with no crop.
+
+## Upgrading from 3.x
+
+- **Formats replace the aspect ratio and width menus.** An installation from 3.x gets the six default formats. Images keep the crop and size they had: an image whose crop and width match a format shows its name, and any other shows its crop and size until an editor picks a format.
+- **Width presets, default sizes, CSS classes and lazy loading are gone.** Stored values keep those keys, but the plugin no longer shows or changes them.
+- **Layout mode is gone.** A field in Layout mode shows its images read-only, with a note. Its settings ask you to pick **One image** or **Several images**.
 
 ## Good to know
 
-- **A record keeps the layout it was filled with.** Once a layout field has a value, changing the field's slots doesn't change that record.
-- **Required slots aren't enforced.** They are marked for editors, but the record saves without them.
+- **A changed format doesn't change images that already use it.** Each image stores the crop and size of its format when the editor picked it. Pick the format again to update an image.
+- **A renamed format** no longer matches the images stored under its old name: they show their crop and size until an editor picks a format.
 - **Gallery images stay in the order you add them.** To reorder, remove an image and add it again.
 - **The media library doesn't count these images as used**, because they live inside a JSON value.
 - **An asset that can't load** (for example, deleted) shows a warning with a **Remove** button.

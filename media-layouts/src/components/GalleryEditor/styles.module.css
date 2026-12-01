@@ -1,4 +1,4 @@
-/* Placement only: the grid of the assets, then a line with "Add assets". */
+/* Placement only: the grid of the assets, then a line with "Add images". */
 .editor {
   display: flex;
   flex-direction: column;

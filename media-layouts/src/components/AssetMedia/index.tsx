@@ -2,13 +2,12 @@ import BlankSlate from 'datocms-react-ui/BlankSlate';
 import Button from 'datocms-react-ui/Button';
 import { useElementLayout } from 'datocms-react-ui/hooks/useElementLayout';
 import { useMediaQuery } from 'datocms-react-ui/hooks/useMediaQuery';
-import type {
-  MediaCardAction,
-  MediaCardOption,
+import MediaCard, {
+  type MediaCardAction,
+  type MediaCardOption,
 } from 'datocms-react-ui/MediaCard';
-import UploadCard from 'datocms-react-ui/UploadCard';
 import UploadPreview from 'datocms-react-ui/UploadPreview';
-import { type ReactElement, useRef } from 'react';
+import { type ReactElement, type ReactNode, useRef } from 'react';
 import { WarningIcon } from '../../icons';
 import type { MediaLayoutItem } from '../../types';
 import { isImageFormat } from '../../utils/upload';
@@ -81,6 +80,8 @@ type AssetUploadCardProps = {
   ratio: number | null;
   focalPoint: MediaLayoutItem['focalPoint'];
   caption: string;
+  /** The value on the right of the caption: the format menu */
+  captionAction?: ReactNode;
   /** The field is read-only: the card has no actions */
   disabled: boolean;
   actions?: MediaCardAction[];
@@ -88,9 +89,10 @@ type AssetUploadCardProps = {
 };
 
 /**
- * The card of an asset, as the Media Area shows it. An image with a crop
- * shows at its crop; any other asset (an image at its original shape, an
- * SVG, a video, a file) shows as DatoCMS shows it, from its ID.
+ * The card of an asset, as the Media Area shows it, with the format menu on
+ * the right of its caption. An image with a crop shows at its crop; any
+ * other asset (an image at its original shape, an SVG, a video, a file)
+ * shows as DatoCMS shows it, from its ID.
  */
 export function AssetUploadCard({
   uploadId,
@@ -99,6 +101,7 @@ export function AssetUploadCard({
   ratio,
   focalPoint,
   caption,
+  captionAction,
   disabled,
   actions,
   options,
@@ -114,15 +117,15 @@ export function AssetUploadCard({
     ratio !== null &&
     ratio > 0;
 
-  if (showsCrop && ratio !== null) {
-    return (
-      <UploadCard {...cardProps}>
+  return (
+    <MediaCard {...cardProps} captionAction={captionAction}>
+      {showsCrop && ratio !== null ? (
         <CroppedPreview url={url} ratio={ratio} focalPoint={focalPoint} />
-      </UploadCard>
-    );
-  }
-
-  return <UploadCard {...cardProps} upload={uploadId || null} />;
+      ) : (
+        <UploadPreview upload={uploadId || null} />
+      )}
+    </MediaCard>
+  );
 }
 
 type MediaCardMenus = {

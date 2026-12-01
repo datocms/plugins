@@ -1,366 +1,194 @@
 import type { RenderConfigScreenCtx } from 'datocms-plugin-sdk';
 import Button from 'datocms-react-ui/Button';
 import FieldWrapper from 'datocms-react-ui/FieldWrapper';
-import InputGroup from 'datocms-react-ui/InputGroup';
-import { Page } from 'datocms-react-ui/Page';
 import SelectInput from 'datocms-react-ui/SelectInput';
-import StringInput from 'datocms-react-ui/StringInput';
 import TableList, {
   type TableListChange,
   type TableListColumn,
   type TableListRowTouched,
 } from 'datocms-react-ui/TableList';
 import { type FormEvent, useMemo, useState } from 'react';
-import { DEFAULT_WIDTH } from '../constants';
-import type {
-  CustomWidthPreset,
-  ValidGlobalParams,
-  WidthValue,
-} from '../types';
-import { validateCustomAspectRatio } from '../utils/aspectRatio';
+import { ASPECT_RATIO_OPTIONS } from '../constants';
+import type { Format } from '../types';
+import { isValidAspectRatio } from '../utils/aspectRatio';
 import { normalizeGlobalParams } from '../utils/fieldParams';
-import {
-  buildAspectRatioSelectOptions,
-  buildWidthSelectOptions,
-  CUSTOM_OPTION_VALUE,
-  isPresetAspectRatio,
-  optionValueToWidth,
-  type SelectOption,
-  widthToOptionValue,
-} from '../utils/options';
-import {
-  buildWidthOptions,
-  parseCustomWidth,
-  validateCustomWidth,
-} from '../utils/width';
+import { MAX_WIDTH, MIN_WIDTH } from '../utils/width';
 
 type Props = {
   ctx: RenderConfigScreenCtx;
 };
 
-const ASPECT_RATIO_SELECT_OPTIONS = buildAspectRatioSelectOptions({
-  includeOriginal: true,
-});
+type FormatRow = {
+  name: string | null;
+  aspectRatio: string | null;
+  width: string | null;
+};
 
-/** Why the Save of a form is off, if it is */
-function saveDisabledReason(dirty: boolean, invalidReason: string | false) {
-  if (invalidReason) return { reason: invalidReason };
+const RATIO_OPTIONS = ASPECT_RATIO_OPTIONS.map((option) => ({
+  value: option.value,
+  label: option.label,
+}));
+
+function formatToRow(format: Format): FormatRow {
+  return {
+    name: format.name,
+    aspectRatio: format.aspectRatio,
+    width: format.width === 'original' ? '' : String(format.width),
+  };
+}
+
+const newRow = (): FormatRow => ({ name: '', aspectRatio: '16:9', width: '' });
+
+/** An empty width is the original width of the image */
+function parseWidth(text: string): number | 'original' | null {
+  const trimmed = text.trim();
+  if (!trimmed) return 'original';
+  const parsed = Number(trimmed);
+  if (!Number.isInteger(parsed) || parsed < MIN_WIDTH || parsed > MAX_WIDTH) {
+    return null;
+  }
+  return parsed;
+}
+
+/**
+ * The errors of a row. A name that an earlier row already has is an error:
+ * images refer to their format by its name.
+ */
+function validateRow(row: FormatRow, index: number, rows: FormatRow[]) {
+  const name = (row.name ?? '').trim();
+  const taken = rows
+    .slice(0, index)
+    .some((other) => (other.name ?? '').trim() === name);
+  let nameError: string | undefined;
+  if (!name) nameError = 'Enter a name';
+  else if (taken) nameError = 'Enter a name that no other format has';
+  return {
+    name: nameError,
+    aspectRatio: isValidAspectRatio(row.aspectRatio ?? '')
+      ? undefined
+      : 'Enter the ratio as width:height, like 2.35:1',
+    width:
+      parseWidth(row.width ?? '') === null
+        ? `Enter a width from ${MIN_WIDTH} to ${MAX_WIDTH}, or leave it empty`
+        : undefined,
+  };
+}
+
+/** The format of a row, or null while the row is not valid */
+function parseRow(row: FormatRow): Format | null {
+  const name = (row.name ?? '').trim();
+  const aspectRatio = (row.aspectRatio ?? '').trim();
+  const width = parseWidth(row.width ?? '');
+  if (!name || !isValidAspectRatio(aspectRatio) || width === null) return null;
+  return { name, aspectRatio, width };
+}
+
+function sameFormats(a: (Format | null)[], b: Format[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (format, i) =>
+        format?.name === b[i].name &&
+        format?.aspectRatio === b[i].aspectRatio &&
+        format?.width === b[i].width,
+    )
+  );
+}
+
+/** Why Save is off, if it is */
+function saveDisabledReason(dirty: boolean, invalid: boolean) {
+  if (invalid)
+    return {
+      reason: 'Give each format a name of its own, a crop and a width.',
+    };
   if (!dirty) return { reason: 'There are no changes to save.' };
   return undefined;
 }
 
 /**
- * The plugin-wide settings, in two forms: the defaults of new assets and
- * the width presets. Each form keeps its changes until its Save.
+ * The plugin settings: the formats that editors pick for their images, each
+ * a name, a crop and an output width. The host draws the "Plugin settings"
+ * title above the frame, so the list starts it.
  */
 export default function ConfigScreen({ ctx }: Props) {
-  const parameters = ctx.plugin.attributes.parameters;
-  const saved = useMemo(() => normalizeGlobalParams(parameters), [parameters]);
-
-  // Saves the changes of one form over the saved settings, then confirms
-  const save = async (changes: Partial<ValidGlobalParams>) => {
-    await ctx.updatePluginParameters({ ...saved, ...changes });
-    ctx.notice('Settings saved.');
-  };
-
-  // The host gives the frame its width and its padding, and draws the
-  // "Plugin settings" title above it: the defaults start the frame, with no
-  // Page around them
-  return (
-    <>
-      <DefaultsForm saved={saved} onSave={save} />
-      <WidthPresetsSection
-        saved={saved.widthPresets}
-        onSave={(widthPresets) => save({ widthPresets })}
-      />
-    </>
+  const saved = useMemo(
+    () => normalizeGlobalParams(ctx.plugin.attributes.parameters).formats,
+    [ctx.plugin.attributes.parameters],
   );
-}
-
-type DefaultsFormProps = {
-  saved: ValidGlobalParams;
-  onSave: (
-    changes: Pick<ValidGlobalParams, 'defaultAspectRatio' | 'defaultWidth'>,
-  ) => Promise<void>;
-};
-
-/**
- * The aspect ratio and the width of new assets, the first part of the
- * screen, with no title. A width that matches no option (of the saved
- * presets) shows as Custom, with its number.
- */
-function DefaultsForm({ saved, onSave }: DefaultsFormProps) {
-  const [aspectRatio, setAspectRatio] = useState(saved.defaultAspectRatio);
-  const [width, setWidth] = useState<WidthValue>(saved.defaultWidth);
-  // The text of the custom width input, once the user picked Custom or typed
-  const [customWidthText, setCustomWidthText] = useState<string | null>(null);
+  const [rows, setRows] = useState<FormatRow[]>(() => saved.map(formatToRow));
   const [saving, setSaving] = useState(false);
-
-  const widthOptions = useMemo(
-    () => buildWidthOptions(saved.widthPresets),
-    [saved.widthPresets],
-  );
-  const widthSelectOptions = useMemo(
-    () => buildWidthSelectOptions(widthOptions),
-    [widthOptions],
-  );
-  const widthMatchesNoOption =
-    typeof width === 'number' &&
-    !widthOptions.some((option) => option.value === width);
-  const shownCustomWidth =
-    customWidthText ?? (widthMatchesNoOption ? String(width) : null);
-
-  const ratioError = isPresetAspectRatio(aspectRatio)
-    ? undefined
-    : validateCustomAspectRatio(customRatioText(aspectRatio));
-  const widthError =
-    shownCustomWidth === null
-      ? undefined
-      : validateCustomWidth(shownCustomWidth);
-  const dirty =
-    aspectRatio !== saved.defaultAspectRatio || width !== saved.defaultWidth;
-  const invalidReason =
-    ratioError && widthError
-      ? 'Fix the errors above first.'
-      : !!(ratioError || widthError) && 'Fix the error above first.';
-
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!dirty || invalidReason || saving) return;
-    setSaving(true);
-    try {
-      await onSave({ defaultAspectRatio: aspectRatio, defaultWidth: width });
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <form onSubmit={handleSubmit}>
-      <AspectRatioFields
-        value={aspectRatio}
-        error={ratioError}
-        onChange={setAspectRatio}
-      />
-      <WidthFields
-        value={width}
-        customText={shownCustomWidth}
-        error={widthError}
-        options={widthSelectOptions}
-        onChange={(nextWidth, nextCustomText) => {
-          setWidth(nextWidth);
-          setCustomWidthText(nextCustomText);
-        }}
-      />
-      <Button
-        submit
-        tone="primary"
-        label="Save"
-        busy={saving}
-        disabled={saveDisabledReason(dirty, invalidReason)}
-      />
-    </form>
-  );
-}
-
-/** The text of a custom aspect ratio: '' for 'custom', else the value. */
-function customRatioText(value: string): string {
-  return value === CUSTOM_OPTION_VALUE ? '' : value;
-}
-
-type AspectRatioFieldsProps = {
-  value: string;
-  error: string | undefined;
-  onChange: (value: string) => void;
-};
-
-/**
- * The default aspect ratio. A value that is 'custom' or no preset shows as
- * Custom, with its text in the input below ('' for 'custom').
- */
-function AspectRatioFields({ value, error, onChange }: AspectRatioFieldsProps) {
-  const isCustom = !isPresetAspectRatio(value);
-  const customText = isCustom ? customRatioText(value) : '';
-
-  return (
-    <>
-      <FieldWrapper label="Aspect ratio">
-        <SelectInput
-          value={isCustom ? CUSTOM_OPTION_VALUE : value}
-          onChange={(next) => {
-            if (next === null) return;
-            onChange(next === CUSTOM_OPTION_VALUE ? customText : next);
-          }}
-          options={ASPECT_RATIO_SELECT_OPTIONS}
-          clearable={false}
-        />
-      </FieldWrapper>
-      {isCustom && (
-        <FieldWrapper label="Custom aspect ratio" error={error}>
-          <StringInput
-            placeholder="2.35:1"
-            value={customText}
-            onChange={(next) => onChange(next ?? '')}
-          />
-        </FieldWrapper>
-      )}
-    </>
-  );
-}
-
-type WidthFieldsProps = {
-  value: WidthValue;
-  /** The text of the custom width input, or null while it doesn't show */
-  customText: string | null;
-  error: string | undefined;
-  options: SelectOption[];
-  onChange: (value: WidthValue, customText: string | null) => void;
-};
-
-/**
- * The default width. Custom starts from the current number; a typed width
- * counts only when it is valid, while the input keeps the text.
- */
-function WidthFields({
-  value,
-  customText,
-  error,
-  options,
-  onChange,
-}: WidthFieldsProps) {
-  const handleSelectChange = (next: string | null) => {
-    if (next === null) return;
-    if (next === CUSTOM_OPTION_VALUE) {
-      const fallback = typeof value === 'number' ? value : DEFAULT_WIDTH;
-      onChange(fallback, String(fallback));
-      return;
-    }
-    onChange(optionValueToWidth(next), null);
-  };
-
-  const handleCustomWidthChange = (next: string | null) => {
-    const text = next ?? '';
-    const parsed = parseCustomWidth(text);
-    const valid = parsed !== null && !validateCustomWidth(text);
-    onChange(valid ? parsed : value, text);
-  };
-
-  // The hint of the defaults, after their last field: the custom width,
-  // while it shows
-  const showsCustomWidth = customText !== null;
-  const hint =
-    'For assets that editors add to a field, unless the field sets its own.';
-
-  return (
-    <>
-      <FieldWrapper label="Width" hint={showsCustomWidth ? undefined : hint}>
-        <SelectInput
-          value={
-            showsCustomWidth ? CUSTOM_OPTION_VALUE : widthToOptionValue(value)
-          }
-          onChange={handleSelectChange}
-          options={options}
-          clearable={false}
-        />
-      </FieldWrapper>
-      {showsCustomWidth && (
-        <FieldWrapper label="Custom width" hint={hint} error={error}>
-          <InputGroup
-            value={customText}
-            onChange={handleCustomWidthChange}
-            post="px"
-            inputMode="numeric"
-            placeholder={String(DEFAULT_WIDTH)}
-          />
-        </FieldWrapper>
-      )}
-    </>
-  );
-}
-
-type PresetRow = {
-  label: string | null;
-  width: string | null;
-};
-
-function presetToRow(preset: CustomWidthPreset): PresetRow {
-  return { label: preset.label, width: String(preset.value) };
-}
-
-const newPresetRow = (): PresetRow => ({ label: '', width: '' });
-
-/**
- * The errors of a row. A width that an earlier row already has is an
- * error: the saved settings keep only the first preset of each width.
- */
-function validatePresetRow(row: PresetRow, index: number, rows: PresetRow[]) {
-  const width = row.width ?? '';
-  const parsed = parseCustomWidth(width);
-  const taken = rows
-    .slice(0, index)
-    .some((other) => parseCustomWidth(other.width ?? '') === parsed);
-  return {
-    label: (row.label ?? '').trim() ? undefined : 'Enter a label',
-    width:
-      validateCustomWidth(width) ??
-      (taken ? 'Enter a width that no other preset has' : undefined),
-  };
-}
-
-/** The preset of a row, or null while its label or width is not valid. */
-function parsePresetRow(row: PresetRow): CustomWidthPreset | null {
-  const label = (row.label ?? '').trim();
-  const width = row.width ?? '';
-  const parsed = parseCustomWidth(width);
-  if (!label || validateCustomWidth(width) || parsed === null) return null;
-  return { label, value: parsed };
-}
-
-function samePresets(
-  a: (CustomWidthPreset | null)[],
-  b: CustomWidthPreset[],
-): boolean {
-  return (
-    a.length === b.length &&
-    a.every(
-      (preset, i) =>
-        preset?.label === b[i].label && preset?.value === b[i].value,
-    )
-  );
-}
-
-type WidthPresetsSectionProps = {
-  saved: CustomWidthPreset[];
-  onSave: (presets: CustomWidthPreset[]) => Promise<void>;
-};
-
-/**
- * The named widths. A new row starts empty; Save takes the rows once each
- * has a label and a valid width of its own.
- */
-function WidthPresetsSection({ saved, onSave }: WidthPresetsSectionProps) {
-  const [rows, setRows] = useState<PresetRow[]>(() => saved.map(presetToRow));
-  const [saving, setSaving] = useState(false);
-  // The cells that the user left: their errors show, as in the TableList
-  // docs (an empty new row has no error until then)
+  // The cells that the user left: their errors show (an empty new row has
+  // no error until then)
   const [touched, setTouched] = useState<(TableListRowTouched | undefined)[]>(
     [],
   );
 
-  const columns = useMemo<TableListColumn<PresetRow>[]>(
+  const columns = useMemo<TableListColumn<FormatRow>[]>(
     () => [
-      { id: 'label', field: 'label', label: 'Label', grow: 2 },
-      { id: 'width', field: 'width', label: 'Width in pixels' },
+      { id: 'name', field: 'name', label: 'Name', grow: 2 },
+      {
+        id: 'aspectRatio',
+        field: 'aspectRatio',
+        label: 'Crop',
+        // The class of the cell input is for a text input: the select does
+        // not take it
+        render: ({
+          index,
+          value,
+          onChange,
+          onBlur,
+          inputProps: { className: _, ...inputProps },
+        }) => (
+          <SelectInput
+            {...inputProps}
+            name={`aspectRatio-${index}`}
+            value={(value as string) || null}
+            onChange={onChange}
+            onBlur={onBlur}
+            options={RATIO_OPTIONS}
+            clearable={false}
+            variant="embedded"
+            classNamePrefix="TableList__select"
+            // A custom ratio, like 2.35:1, that the user typed
+            acceptValueNotIncludedInOptions={(custom: string) => ({
+              value: custom,
+              label: custom,
+            })}
+            creatable={{
+              onCreate: (text) => onChange(text.trim()),
+              formatLabel: (text) => `Use “${text}”`,
+            }}
+          />
+        ),
+      },
+      {
+        id: 'width',
+        field: 'width',
+        label: 'Width in px',
+        render: ({ value, onChange, onBlur, inputProps }) => (
+          <input
+            {...inputProps}
+            type="text"
+            inputMode="numeric"
+            placeholder="Original"
+            value={(value as string) ?? ''}
+            onChange={(event) => onChange(event.target.value)}
+            onBlur={onBlur}
+          />
+        ),
+      },
     ],
     [],
   );
 
-  const errors = rows.map(validatePresetRow);
-  const presets = rows.map(parsePresetRow);
-  const invalid = errors.some((error) => error.label || error.width);
-  const dirty = !samePresets(presets, saved);
+  const errors = rows.map(validateRow);
+  const formats = rows.map(parseRow);
+  const invalid = errors.some(
+    (error) => error.name || error.aspectRatio || error.width,
+  );
+  const dirty = !sameFormats(formats, saved);
 
-  const handleChange = (nextRows: PresetRow[], change: TableListChange) => {
+  const handleChange = (nextRows: FormatRow[], change: TableListChange) => {
     setRows(nextRows);
     if (change.type === 'remove') {
       setTouched((current) => current.filter((_, i) => i !== change.index));
@@ -372,54 +200,50 @@ function WidthPresetsSection({ saved, onSave }: WidthPresetsSectionProps) {
     if (!dirty || invalid || saving) return;
     setSaving(true);
     try {
-      await onSave(presets.flatMap((preset) => (preset ? [preset] : [])));
+      await ctx.updatePluginParameters({
+        paramsVersion: '2',
+        formats: formats.flatMap((format) => (format ? [format] : [])),
+      });
+      ctx.notice('Settings saved.');
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Page.Section>
-      <Page.SectionTitle>Width presets</Page.SectionTitle>
-      <form onSubmit={handleSubmit}>
-        {/* The title of the section right above names the list */}
-        <FieldWrapper
-          label="Width presets"
-          labelExtras={{ hidden: true }}
-          hint="Named widths that every width menu shows, before the standard ones."
-        >
-          <TableList<PresetRow>
-            value={rows}
-            onChange={handleChange}
-            errors={errors}
-            touched={touched}
-            onCellBlur={({ index, field }) =>
-              setTouched((current) => {
-                const next = [...current];
-                const row = next[index];
-                next[index] = {
-                  ...(typeof row === 'object' ? row : {}),
-                  [field]: true,
-                };
-                return next;
-              })
-            }
-            columns={columns}
-            emptyMessage="No width presets yet"
-            add={{ label: 'Add preset', newItem: newPresetRow }}
-          />
-        </FieldWrapper>
-        <Button
-          submit
-          tone="primary"
-          label="Save"
-          busy={saving}
-          disabled={saveDisabledReason(
-            dirty,
-            invalid && 'Give each preset a label and a width of its own.',
-          )}
+    <form onSubmit={handleSubmit}>
+      <FieldWrapper
+        label="Formats"
+        hint="Editors pick one format for each image. An empty width keeps the width of the image."
+      >
+        <TableList<FormatRow>
+          value={rows}
+          onChange={handleChange}
+          errors={errors}
+          touched={touched}
+          onCellBlur={({ index, field }) =>
+            setTouched((current) => {
+              const next = [...current];
+              const row = next[index];
+              next[index] = {
+                ...(typeof row === 'object' ? row : {}),
+                [field]: true,
+              };
+              return next;
+            })
+          }
+          columns={columns}
+          emptyMessage="No formats yet"
+          add={{ label: 'Add format', newItem: newRow }}
         />
-      </form>
-    </Page.Section>
+      </FieldWrapper>
+      <Button
+        submit
+        tone="primary"
+        label="Save"
+        busy={saving}
+        disabled={saveDisabledReason(dirty, invalid)}
+      />
+    </form>
   );
 }

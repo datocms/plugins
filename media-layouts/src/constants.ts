@@ -1,68 +1,31 @@
-import type { AspectRatioOption, WidthOption } from './types';
+import type { AspectRatioOption, Format } from './types';
 
 export const ASPECT_RATIO_OPTIONS: AspectRatioOption[] = [
-  { value: 'original', label: 'Original (no crop)', ratio: null },
+  { value: 'original', label: 'Original', ratio: null },
   // From the widest to the tallest
-  { value: '21:9', label: '21:9 (Ultrawide)', ratio: 21 / 9 },
-  { value: '16:9', label: '16:9 (Widescreen)', ratio: 16 / 9 },
-  { value: '3:2', label: '3:2 (Photo)', ratio: 3 / 2 },
-  { value: '4:3', label: '4:3 (Standard)', ratio: 4 / 3 },
-  { value: '1:1', label: '1:1 (Square)', ratio: 1 },
-  { value: '3:4', label: '3:4 (Portrait)', ratio: 3 / 4 },
-  { value: '2:3', label: '2:3 (Portrait photo)', ratio: 2 / 3 },
-  { value: '9:16', label: '9:16 (Portrait, mobile)', ratio: 9 / 16 },
-  { value: 'custom', label: 'Custom ratio', ratio: null },
+  { value: '21:9', label: '21:9', ratio: 21 / 9 },
+  { value: '16:9', label: '16:9', ratio: 16 / 9 },
+  { value: '3:2', label: '3:2', ratio: 3 / 2 },
+  { value: '4:3', label: '4:3', ratio: 4 / 3 },
+  { value: '1:1', label: '1:1', ratio: 1 },
+  { value: '3:4', label: '3:4', ratio: 3 / 4 },
+  { value: '2:3', label: '2:3', ratio: 2 / 3 },
+  { value: '9:16', label: '9:16', ratio: 9 / 16 },
 ];
 
-export const WIDTH_OPTIONS: WidthOption[] = [
-  { value: 'original', label: 'Original' },
-  { value: 320, label: '320px (Small mobile)' },
-  { value: 640, label: '640px (Mobile)' },
-  { value: 768, label: '768px (Tablet)' },
-  { value: 1024, label: '1024px (Tablet landscape)' },
-  { value: 1280, label: '1280px (Small desktop)' },
-  { value: 1920, label: '1920px (Full HD)' },
-  { value: 2560, label: '2560px (2K)' },
-  { value: 3840, label: '3840px (4K)' },
+/** The formats of a new installation, and of one upgraded from 3.x */
+export const DEFAULT_FORMATS: Format[] = [
+  { name: 'Wide', aspectRatio: '16:9', width: 1920 },
+  { name: 'Hero', aspectRatio: '21:9', width: 1920 },
+  { name: 'Card', aspectRatio: '4:3', width: 800 },
+  { name: 'Square', aspectRatio: '1:1', width: 800 },
+  { name: 'Portrait', aspectRatio: '3:4', width: 900 },
+  { name: 'Original', aspectRatio: 'original', width: 'original' },
 ];
-
-export const DEFAULT_ASPECT_RATIO = '16:9';
-export const DEFAULT_WIDTH = 1920;
 
 export const FIELD_EXTENSION_ID = 'mediaLayouts';
 
 export const MODE_OPTIONS = [
-  {
-    value: 'single',
-    label: 'Single asset',
-  },
-  {
-    value: 'multiple',
-    label: 'Gallery',
-    hint: 'Any number of assets.',
-  },
-  {
-    value: 'layout',
-    label: 'Layout',
-    hint: 'Named places, one asset each, that you set up.',
-  },
+  { value: 'single', label: 'One image' },
+  { value: 'multiple', label: 'Several images' },
 ] as const;
-
-export const COLUMN_OPTIONS = [
-  { value: 1, label: '1 column' },
-  { value: 2, label: '2 columns' },
-  { value: 3, label: '3 columns' },
-  { value: 4, label: '4 columns' },
-] as const;
-
-export const ROW_OPTIONS = [
-  { value: 1, label: '1 row' },
-  { value: 2, label: '2 rows' },
-  { value: 3, label: '3 rows' },
-  { value: 4, label: '4 rows' },
-  { value: 5, label: '5 rows' },
-  { value: 6, label: '6 rows' },
-] as const;
-
-export const DEFAULT_COLUMNS = 2;
-export const DEFAULT_ROWS = 2;

@@ -1,259 +1,75 @@
-import {
-  DEFAULT_ASPECT_RATIO,
-  DEFAULT_COLUMNS,
-  DEFAULT_ROWS,
-  DEFAULT_WIDTH,
-} from '../constants';
-import type {
-  FieldParams,
-  FieldParamsLayout,
-  FieldParamsLegacy,
-  LayoutConfig,
-  LayoutSlot,
-  ValidFieldParams,
-  ValidGlobalParams,
-} from '../types';
-import { isWidthValue, normalizeWidthPresets } from './width';
+import { DEFAULT_FORMATS } from '../constants';
+import type { Format, GlobalParams, ValidFieldParams } from '../types';
+import { isValidAspectRatio } from './aspectRatio';
+import { isValidWidthNumber } from './width';
+
+function isFormat(value: unknown): value is Format {
+  if (!value || typeof value !== 'object') return false;
+  const raw = value as Record<string, unknown>;
+  return (
+    typeof raw.name === 'string' &&
+    raw.name.trim() !== '' &&
+    typeof raw.aspectRatio === 'string' &&
+    isValidAspectRatio(raw.aspectRatio) &&
+    (raw.width === 'original' ||
+      (typeof raw.width === 'number' && isValidWidthNumber(raw.width)))
+  );
+}
+
+/** The valid formats of a stored list, without a second format of a name */
+export function normalizeFormats(value: unknown): Format[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const formats: Format[] = [];
+  for (const entry of value) {
+    if (!isFormat(entry)) continue;
+    const name = entry.name.trim();
+    if (seen.has(name)) continue;
+    seen.add(name);
+    formats.push({ name, aspectRatio: entry.aspectRatio, width: entry.width });
+  }
+  return formats;
+}
 
 export function isValidGlobalParams(
   params: Record<string, unknown>,
-): params is ValidGlobalParams {
+): params is GlobalParams {
   return (
-    params &&
-    params.paramsVersion === '1' &&
-    typeof params.defaultAspectRatio === 'string' &&
-    isWidthValue(params.defaultWidth) &&
-    Array.isArray(params.widthPresets)
-  );
-}
-
-export function normalizeGlobalParams(
-  params: Record<string, unknown>,
-): ValidGlobalParams {
-  if (isValidGlobalParams(params)) {
-    return {
-      ...params,
-      widthPresets: normalizeWidthPresets(params.widthPresets),
-    };
-  }
-
-  return {
-    paramsVersion: '1',
-    defaultAspectRatio:
-      typeof params?.defaultAspectRatio === 'string'
-        ? params.defaultAspectRatio
-        : DEFAULT_ASPECT_RATIO,
-    defaultWidth: isWidthValue(params?.defaultWidth)
-      ? params.defaultWidth
-      : DEFAULT_WIDTH,
-    widthPresets: normalizeWidthPresets(params?.widthPresets),
-  };
-}
-
-export function isValidFieldParamsLegacy(
-  params: Record<string, unknown>,
-): params is FieldParamsLegacy {
-  return (
-    params &&
-    (params.paramsVersion === '1' || !params.paramsVersion) &&
-    (params.mode === 'single' || params.mode === 'multiple')
-  );
-}
-
-export function isValidFieldParamsLayout(
-  params: Record<string, unknown>,
-): params is FieldParamsLayout {
-  return (
-    params &&
+    !!params &&
     params.paramsVersion === '2' &&
-    params.mode === 'layout' &&
-    isValidLayoutConfig(params.layoutConfig)
+    Array.isArray(params.formats) &&
+    normalizeFormats(params.formats).length === params.formats.length
   );
 }
 
-export function isValidLayoutConfig(config: unknown): config is LayoutConfig {
-  if (!config || typeof config !== 'object') return false;
-  const c = config as Record<string, unknown>;
-  return (
-    typeof c.columns === 'number' &&
-    typeof c.rows === 'number' &&
-    (c.layoutStyle === undefined ||
-      c.layoutStyle === 'grid' ||
-      c.layoutStyle === 'masonry') &&
-    (c.layoutAspectRatio === undefined ||
-      typeof c.layoutAspectRatio === 'string') &&
-    (c.layoutCustomAspectRatio === undefined ||
-      typeof c.layoutCustomAspectRatio === 'string') &&
-    (c.layoutWidth === undefined || typeof c.layoutWidth === 'number') &&
-    Array.isArray(c.slots) &&
-    c.slots.every(
-      (slot: unknown) =>
-        slot &&
-        typeof slot === 'object' &&
-        typeof (slot as Record<string, unknown>).id === 'string' &&
-        typeof (slot as Record<string, unknown>).label === 'string' &&
-        typeof (slot as Record<string, unknown>).aspectRatio === 'string' &&
-        isWidthValue((slot as Record<string, unknown>).width) &&
-        typeof (slot as Record<string, unknown>).row === 'number' &&
-        typeof (slot as Record<string, unknown>).col === 'number' &&
-        ((slot as Record<string, unknown>).rowSpan === undefined ||
-          typeof (slot as Record<string, unknown>).rowSpan === 'number') &&
-        ((slot as Record<string, unknown>).colSpan === undefined ||
-          typeof (slot as Record<string, unknown>).colSpan === 'number') &&
-        ((slot as Record<string, unknown>).autoSpan === undefined ||
-          typeof (slot as Record<string, unknown>).autoSpan === 'boolean') &&
-        typeof (slot as Record<string, unknown>).required === 'boolean',
-    )
-  );
+/**
+ * The plugin settings. An installation from before 4.0 (with default
+ * sizes and width presets, and no formats) gets the default formats.
+ */
+export function normalizeGlobalParams(
+  params: Record<string, unknown> | undefined,
+): GlobalParams {
+  if (params && Array.isArray(params.formats)) {
+    return { paramsVersion: '2', formats: normalizeFormats(params.formats) };
+  }
+  return { paramsVersion: '2', formats: DEFAULT_FORMATS };
 }
 
-export function isValidFieldParams(
-  params: Record<string, unknown>,
-): params is FieldParams {
-  return isValidFieldParamsLegacy(params) || isValidFieldParamsLayout(params);
-}
-
+/**
+ * The settings of a field, from any version. A field that was in Layout
+ * mode before 4.0 has no mode until the developer picks one.
+ */
 export function normalizeFieldParams(
-  params: Record<string, unknown>,
+  params: Record<string, unknown> | undefined,
 ): ValidFieldParams {
-  const enableCssClass =
-    typeof params.enableCssClass === 'boolean' ? params.enableCssClass : false;
-  const enableLazyLoading =
-    typeof params.enableLazyLoading === 'boolean'
-      ? params.enableLazyLoading
-      : false;
-  // Handle layout mode
-  if (params.mode === 'layout') {
-    const rawConfig = params.layoutConfig as
-      | Record<string, unknown>
-      | undefined;
-    const layoutConfig = normalizeLayoutConfig(rawConfig);
-    return {
-      mode: 'layout',
-      layoutConfig,
-      enableCssClass,
-      enableLazyLoading,
-    };
-  }
-
-  // Handle legacy single/multiple modes
-  const fieldParams = params as Partial<FieldParamsLegacy>;
-
-  return {
-    mode: fieldParams.mode === 'multiple' ? 'multiple' : 'single',
-    aspectRatio:
-      typeof fieldParams.overrideDefaultAspectRatio === 'string'
-        ? fieldParams.overrideDefaultAspectRatio
-        : null,
-    width: isWidthValue(fieldParams.overrideDefaultWidth)
-      ? fieldParams.overrideDefaultWidth
-      : null,
-    enableCssClass,
-    enableLazyLoading,
-  };
-}
-
-export function createDefaultLayoutConfig(): LayoutConfig {
-  return {
-    columns: DEFAULT_COLUMNS,
-    rows: DEFAULT_ROWS,
-    slots: [],
-    layoutStyle: 'grid',
-  };
-}
-
-function normalizeLayoutSlot(
-  slot: unknown,
-  rows: number,
-  columns: number,
-  index: number,
-): LayoutSlot {
-  const raw =
-    slot && typeof slot === 'object' ? (slot as Record<string, unknown>) : {};
-  const rowSpan =
-    typeof raw.rowSpan === 'number' && raw.rowSpan > 0 ? raw.rowSpan : 1;
-  const colSpan =
-    typeof raw.colSpan === 'number' && raw.colSpan > 0 ? raw.colSpan : 1;
-  const row = typeof raw.row === 'number' ? raw.row : 0;
-  const col = typeof raw.col === 'number' ? raw.col : 0;
-  const autoSpan = typeof raw.autoSpan === 'boolean' ? raw.autoSpan : false;
-  const width = isWidthValue(raw.width) ? raw.width : DEFAULT_WIDTH;
-  const normalizedSlot: LayoutSlot = {
-    id: typeof raw.id === 'string' ? raw.id : `slot-${index + 1}`,
-    label: typeof raw.label === 'string' ? raw.label : `Slot ${index + 1}`,
-    aspectRatio:
-      typeof raw.aspectRatio === 'string'
-        ? raw.aspectRatio
-        : DEFAULT_ASPECT_RATIO,
-    width,
-    row,
-    col,
-    rowSpan: Math.min(rowSpan, Math.max(1, rows - row)),
-    colSpan: Math.min(colSpan, Math.max(1, columns - col)),
-    autoSpan,
-    required: typeof raw.required === 'boolean' ? raw.required : false,
-  };
-
-  if (typeof raw.customAspectRatio === 'string') {
-    normalizedSlot.customAspectRatio = raw.customAspectRatio;
-  }
-
-  return normalizedSlot;
-}
-
-export function normalizeLayoutConfig(
-  config: Record<string, unknown> | undefined,
-): LayoutConfig {
-  if (!config) {
-    return createDefaultLayoutConfig();
-  }
-
-  const columns =
-    typeof config.columns === 'number' ? config.columns : DEFAULT_COLUMNS;
-  const rows = typeof config.rows === 'number' ? config.rows : DEFAULT_ROWS;
-  const layoutStyle = config.layoutStyle === 'masonry' ? 'masonry' : 'grid';
-  const layoutAspectRatio =
-    typeof config.layoutAspectRatio === 'string'
-      ? config.layoutAspectRatio
-      : undefined;
-  const layoutCustomAspectRatio =
-    typeof config.layoutCustomAspectRatio === 'string'
-      ? config.layoutCustomAspectRatio
-      : undefined;
-  const layoutWidth =
-    typeof config.layoutWidth === 'number' ? config.layoutWidth : undefined;
-
-  const slots = Array.isArray(config.slots)
-    ? config.slots.map((slot, index) =>
-        normalizeLayoutSlot(slot, rows, columns, index),
+  const raw = params ?? {};
+  let mode: ValidFieldParams['mode'] = 'single';
+  if (raw.mode === 'multiple') mode = 'multiple';
+  if (raw.mode === 'layout') mode = null;
+  const formats = Array.isArray(raw.formats)
+    ? raw.formats.filter(
+        (name): name is string => typeof name === 'string' && name !== '',
       )
     : [];
-
-  return {
-    columns,
-    rows,
-    slots,
-    layoutStyle,
-    layoutAspectRatio,
-    layoutCustomAspectRatio,
-    layoutWidth,
-  };
-}
-
-export function getEffectiveDefaults(
-  fieldParams: ValidFieldParams,
-  globalParams: ValidGlobalParams,
-): { aspectRatio: string; width: ValidGlobalParams['defaultWidth'] } {
-  if (fieldParams.mode === 'layout') {
-    // Layout mode doesn't use global defaults - each slot has its own settings
-    return {
-      aspectRatio: globalParams.defaultAspectRatio,
-      width: globalParams.defaultWidth,
-    };
-  }
-
-  return {
-    aspectRatio: fieldParams.aspectRatio ?? globalParams.defaultAspectRatio,
-    width: fieldParams.width ?? globalParams.defaultWidth,
-  };
+  return { mode, formats };
 }

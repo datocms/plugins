@@ -1,6 +1,6 @@
 {
   "name": "datocms-plugin-media-layouts",
-  "description": "A DatoCMS plugin that adds a field that allows you to select an asset together with a layout configuration",
+  "description": "A DatoCMS plugin that adds a field to pick images, each with a named format: the crop and the size your website shows it at",
   "homepage": "https://github.com/datocms/plugins/media-layouts",
   "private": false,
   "version": "4.0.0-next.0",

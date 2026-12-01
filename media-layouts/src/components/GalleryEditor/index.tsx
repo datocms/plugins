@@ -3,22 +3,16 @@ import Button from 'datocms-react-ui/Button';
 import EmptySlot from 'datocms-react-ui/EmptySlot';
 import { useCallback } from 'react';
 import { AddIcon } from '../../icons';
-import type {
-  MediaLayoutItem,
-  MultipleFieldValue,
-  WidthOption,
-} from '../../types';
-import { calculateOutputHeight } from '../../utils/aspectRatio';
+import type { Format, MediaLayoutItem, MultipleFieldValue } from '../../types';
+import { applyFormat } from '../../utils/formats';
 import AssetItem, { AssetGrid } from '../AssetCard';
 import s from './styles.module.css';
 
 type Props = {
   ctx: RenderFieldExtensionCtx;
   items: MultipleFieldValue;
+  formats: Format[];
   onAddAsset: () => void;
-  widthOptions: WidthOption[];
-  enableCssClass: boolean;
-  enableLazyLoading: boolean;
 };
 
 /** The React key of an item */
@@ -27,43 +21,34 @@ function itemKey(item: MediaLayoutItem, index: number): string {
 }
 
 /**
- * The assets of a gallery field: a grid of cards of one shape (each media
- * in its frame, at its crop), each with its crop, width and options under
- * it, then "Add assets" (not in a read-only field). With no assets, the
- * empty slot shows in the place of the grid.
+ * The images of a gallery field: a grid of cards, each at its crop with its
+ * format in its caption, then "Add images" (not in a read-only field). With
+ * no images, the empty slot shows in the place of the grid.
  */
 export default function GalleryEditor({
   ctx,
   items,
+  formats,
   onAddAsset,
-  widthOptions,
-  enableCssClass,
-  enableLazyLoading,
 }: Props) {
-  const handleLayoutChange = useCallback(
-    (index: number, newLayout: Partial<MediaLayoutItem>) => {
-      const merged = { ...items[index], ...newLayout };
-      const height =
-        calculateOutputHeight(
-          merged.width,
-          merged.aspectRatio,
-          merged.customAspectRatio,
-          merged.originalWidth,
-          merged.originalHeight,
-        ) || merged.height;
-      const newItems = [...items];
-      newItems[index] = { ...merged, height };
-      ctx.setFieldValue(ctx.fieldPath, JSON.stringify(newItems));
+  const save = useCallback(
+    (next: MediaLayoutItem[]) =>
+      ctx.setFieldValue(ctx.fieldPath, JSON.stringify(next)),
+    [ctx],
+  );
+
+  const handlePickFormat = useCallback(
+    (index: number, format: Format) => {
+      const next = [...items];
+      next[index] = applyFormat(items[index], format);
+      save(next);
     },
-    [items, ctx],
+    [items, save],
   );
 
   const handleRemove = useCallback(
-    (index: number) => {
-      const newItems = items.filter((_, i) => i !== index);
-      ctx.setFieldValue(ctx.fieldPath, JSON.stringify(newItems));
-    },
-    [items, ctx],
+    (index: number) => save(items.filter((_, i) => i !== index)),
+    [items, save],
   );
 
   const handleEditMetadata = useCallback(
@@ -81,27 +66,27 @@ export default function GalleryEditor({
         ctx.locale,
       );
       if (result) {
-        const newItems = [...items];
-        newItems[index] = {
+        const next = [...items];
+        next[index] = {
           ...item,
           alt: result.alt,
           title: result.title,
           focalPoint: result.focal_point,
         };
-        ctx.setFieldValue(ctx.fieldPath, JSON.stringify(newItems));
+        save(next);
       }
     },
-    [items, ctx],
+    [items, ctx, save],
   );
 
   if (items.length === 0) {
     return (
       <EmptySlot
-        message="No assets yet"
+        message="No images yet"
         action={
           ctx.disabled
             ? undefined
-            : { label: 'Add assets', onClick: onAddAsset }
+            : { label: 'Add images', onClick: onAddAsset }
         }
       />
     );
@@ -116,11 +101,9 @@ export default function GalleryEditor({
             ctx={ctx}
             item={item}
             index={index}
-            widthOptions={widthOptions}
-            enableCssClass={enableCssClass}
-            enableLazyLoading={enableLazyLoading}
+            formats={formats}
             disabled={ctx.disabled}
-            onChange={handleLayoutChange}
+            onPickFormat={handlePickFormat}
             onRemove={handleRemove}
             onEditMetadata={handleEditMetadata}
           />
@@ -128,7 +111,7 @@ export default function GalleryEditor({
       </AssetGrid>
       {!ctx.disabled && (
         <div className={s.footer}>
-          <Button icon={AddIcon} label="Add assets" onClick={onAddAsset} />
+          <Button icon={AddIcon} label="Add images" onClick={onAddAsset} />
         </div>
       )}
     </div>
