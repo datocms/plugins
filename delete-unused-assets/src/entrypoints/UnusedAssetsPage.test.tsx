@@ -50,13 +50,16 @@ vi.stubGlobal('matchMedia', (media: string) => ({
   dispatchEvent: () => false,
 }));
 
-function makeAssets(count: number): UnusedAsset[] {
+function makeAssets(
+  count: number,
+  sizeOf: (index: number) => number = () => 2_048,
+): UnusedAsset[] {
   return Array.from({ length: count }, (_, index) => {
     const attributes = {
       url: `https://assets.example.test/image-${index}.jpg`,
       filename: `image-${index}.jpg`,
       format: 'jpg',
-      size: 2_048,
+      size: sizeOf(index),
       width: 40,
       height: 30,
       mime_type: 'image/jpeg',
@@ -125,13 +128,18 @@ function renderScanned(ctx = context()) {
 async function renderReady(assets: UnusedAsset[]) {
   mocks.discover.mockResolvedValue(assets);
   const rendered = renderScanned();
-  await screen.findByText('Deletion is permanent');
+  await screen.findByText('Largest first');
   return rendered;
 }
 
 // Role queries are slow on long lists, so these tests query by text and label.
-const links = () =>
-  document.querySelectorAll('a[href^="https://assets.example.test/"]');
+const cards = () => document.querySelectorAll('.MediaCard');
+
+// The file names of the cards, in the order of the grid.
+const cardNames = () =>
+  [...cards()].map((card) =>
+    card.querySelector('[title]')?.getAttribute('title'),
+  );
 
 const button = (label: string) => {
   const element = screen.getByText(label).closest('button');
@@ -150,14 +158,20 @@ function labelled(label: string) {
   return element;
 }
 
-// The row checkbox is named by the first cell of its row: the filename.
-function rowCheckbox(filename: string) {
-  const cell = screen.getByText(filename).closest('[id]');
-  const checkbox = document.querySelector(
-    `input[aria-labelledby="${cell?.id}"]`,
-  );
+// The checkbox in the caption of the card of the asset.
+function cardCheckbox(filename: string) {
+  const checkbox = screen
+    .getByText(filename)
+    .closest('.MediaCard')
+    ?.querySelector('input[type="checkbox"]');
   if (!checkbox) throw new Error(`No checkbox for ${filename}`);
   return checkbox;
+}
+
+// Selects one card, then every asset with the bar's "Select all".
+function selectAll(label: string) {
+  fireEvent.click(cardCheckbox('image-0.jpg'));
+  fireEvent.click(button(label));
 }
 
 const clickDelete = () =>
@@ -237,20 +251,34 @@ describe('UnusedAssetsPage', () => {
 
   it('pages the list 100 at a time', async () => {
     await renderReady(makeAssets(201));
-    expect(screen.getByText('201 assets')).toBeTruthy();
-    expect(links()).toHaveLength(100);
+    expect(screen.getByText('201 assets · 402KB')).toBeTruthy();
+    expect(cards()).toHaveLength(100);
     // A middle page: the last page's clamp would hide an off-by-one.
     fireEvent.click(labelled('Go to page 2'));
-    expect(links()).toHaveLength(100);
-    expect(links()[0]?.textContent).toBe('image-100.jpg');
+    expect(cards()).toHaveLength(100);
+    expect(cardNames()[0]).toBe('image-100.jpg');
     expect(labelled('Go to page 2').getAttribute('aria-current')).toBe('page');
     fireEvent.click(labelled('Go to page 3'));
-    expect(links()).toHaveLength(1);
+    expect(cards()).toHaveLength(1);
     expect(labelled('Next page')).toHaveProperty('disabled', true);
   });
 
+  it('starts with nothing selected', async () => {
+    await renderReady(makeAssets(3));
+    expect(screen.queryByText(/assets selected/)).toBeNull();
+    expect(queryButton('Delete')).toBeNull();
+    fireEvent.click(cardCheckbox('image-1.jpg'));
+    expect(screen.getByText('1 of 3 assets selected · 2KB')).toBeTruthy();
+  });
+
+  it('shows the largest assets first', async () => {
+    await renderReady(makeAssets(3, (index) => [1_024, 4_096, 2_048][index]));
+    expect(cardNames()).toEqual(['image-1.jpg', 'image-2.jpg', 'image-0.jpg']);
+    expect(screen.getByText('4KB')).toBeTruthy();
+  });
+
   it('filters by filename and selects only the matches', async () => {
-    mocks.delete.mockResolvedValue(result(88));
+    mocks.delete.mockResolvedValue(result(60));
     await renderReady(makeAssets(150));
     fireEvent.click(labelled('Filter Unused assets'));
     fireEvent.change(labelled('Type something…'), {
@@ -258,21 +286,23 @@ describe('UnusedAssetsPage', () => {
     });
 
     // image-1, image-10..19 and image-100..149 match.
-    expect(links()).toHaveLength(61);
+    expect(cards()).toHaveLength(61);
     expect(screen.getByText('61 of 150 assets')).toBeTruthy();
-    fireEvent.click(labelled('Select all rows'));
-    expect(screen.getByText(/^89 of 150 assets selected/)).toBeTruthy();
+    fireEvent.click(cardCheckbox('image-1.jpg'));
+    fireEvent.click(button('Select all 61 matches'));
+    expect(screen.getByText(/^61 of 150 assets selected/)).toBeTruthy();
 
     fireEvent.click(labelled('Close the filter'));
-    expect(links()).toHaveLength(100);
-    fireEvent.click(rowCheckbox('image-0.jpg'));
-    expect(screen.getByText(/^88 of 150 assets selected/)).toBeTruthy();
+    expect(cards()).toHaveLength(100);
+    fireEvent.click(cardCheckbox('image-1.jpg'));
+    expect(screen.getByText(/^60 of 150 assets selected/)).toBeTruthy();
     await clickDelete();
     expect(mocks.openConfirm).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Delete 88 assets?' }),
+      expect.objectContaining({ title: 'Delete 60 assets?' }),
     );
     const deleted = mocks.delete.mock.calls[0]?.[1] ?? [];
-    expect(deleted).toHaveLength(88);
+    expect(deleted).toHaveLength(60);
+    expect(deleted.some((asset) => asset.id === 'asset-1')).toBe(false);
     expect(deleted.some((asset) => asset.id === 'asset-0')).toBe(false);
   });
 
@@ -283,44 +313,56 @@ describe('UnusedAssetsPage', () => {
       target: { value: 'nothing' },
     });
     expect(screen.getByText('No results')).toBeTruthy();
-    expect(screen.queryByText('Deletion is permanent')).toBeNull();
-    expect(links()).toHaveLength(0);
+    expect(cards()).toHaveLength(0);
   });
 
   it('opens the filter with F and closes it with Escape', async () => {
     await renderReady(makeAssets(3));
-    const checkbox = rowCheckbox('image-0.jpg');
+    const checkbox = cardCheckbox('image-0.jpg');
     act(() => {
       (checkbox as HTMLElement).focus();
       fireEvent.keyDown(checkbox, { key: 'f', code: 'KeyF' });
     });
     const field = labelled('Type something…');
     fireEvent.change(field, { target: { value: 'image-1' } });
-    expect(links()).toHaveLength(1);
+    expect(cards()).toHaveLength(1);
     fireEvent.keyDown(field, { key: 'Escape' });
     expect(document.querySelector('[aria-label="Type something…"]')).toBeNull();
-    expect(links()).toHaveLength(3);
+    expect(cards()).toHaveLength(3);
   });
 
-  it('keeps the selection when a click opens the file', async () => {
+  it('opens the file without changing the selection', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
     await renderReady(makeAssets(3));
-    fireEvent.click(screen.getByText('image-1.jpg'));
-    expect(screen.getByText(/^3 of 3 assets selected/)).toBeTruthy();
+    const card = screen.getByText('image-1.jpg').closest('.MediaCard');
+    const openButton = [...(card?.querySelectorAll('button') ?? [])].find(
+      (element) => element.textContent === 'Open',
+    );
+    if (!openButton) throw new Error('No Open button');
+    fireEvent.click(openButton);
+    expect(open).toHaveBeenCalledWith(
+      'https://assets.example.test/image-1.jpg',
+      '_blank',
+      'noopener,noreferrer',
+    );
+    expect(screen.queryByText(/assets selected/)).toBeNull();
+    open.mockRestore();
   });
 
-  it('clears and selects every asset across pages', async () => {
+  it('selects every asset across pages and clears them', async () => {
     await renderReady(makeAssets(150));
+    selectAll('Select all 150');
     expect(screen.getByText(/^150 of 150 assets selected/)).toBeTruthy();
+    expect(queryButton('Select all 150')).toBeNull();
     fireEvent.click(labelled('Clear selection'));
     await waitFor(() =>
       expect(screen.queryByText(/assets selected/)).toBeNull(),
     );
-    fireEvent.click(labelled('Select all rows'));
-    expect(screen.getByText(/^150 of 150 assets selected/)).toBeTruthy();
   });
 
   it('ignores Delete on the bar that slides out', async () => {
     await renderReady(makeAssets(3));
+    selectAll('Select all 3');
     const deleteButton = button('Delete');
     fireEvent.click(labelled('Clear selection'));
     await act(async () => {
@@ -332,15 +374,17 @@ describe('UnusedAssetsPage', () => {
   it('does nothing when the confirm is cancelled', async () => {
     mocks.openConfirm.mockResolvedValue(false);
     await renderReady(makeAssets(2));
+    selectAll('Select all 2');
     await clickDelete();
     expect(mocks.openConfirm).toHaveBeenCalledTimes(1);
     expect(mocks.delete).not.toHaveBeenCalled();
-    expect(screen.getByText('Deletion is permanent')).toBeTruthy();
+    expect(screen.getByText(/^2 of 2 assets selected/)).toBeTruthy();
   });
 
   it('shows progress, then a success summary', async () => {
     const deletion = pendingDeletion();
     await renderReady(makeAssets(400));
+    selectAll('Select all 400');
     const deleteButton = button('Delete');
     await act(async () => {
       fireEvent.click(deleteButton);
@@ -377,6 +421,7 @@ describe('UnusedAssetsPage', () => {
   it('stops after the current batch without claiming success', async () => {
     const deletion = pendingDeletion();
     await renderReady(makeAssets(101));
+    selectAll('Select all 101');
     await clickDelete();
     act(() => {
       fireEvent.click(button('Stop'));
@@ -398,6 +443,7 @@ describe('UnusedAssetsPage', () => {
   it('sends no notice when every asset was skipped', async () => {
     mocks.delete.mockResolvedValue(result(2, { deleted: 0, skipped: 2 }));
     await renderReady(makeAssets(2));
+    selectAll('Select all 2');
     await clickDelete();
     expect(await screen.findByText('Assets deleted')).toBeTruthy();
     expect(countFor('Assets deleted')).toBe('0');
@@ -417,6 +463,7 @@ describe('UnusedAssetsPage', () => {
       }),
     );
     await renderReady(makeAssets(101));
+    selectAll('Select all 101');
     await clickDelete();
     expect(await screen.findByText("Deletion didn't complete")).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toContain('API error');
@@ -428,6 +475,7 @@ describe('UnusedAssetsPage', () => {
   it('ignores a deletion that finishes after unmount', async () => {
     const deletion = pendingDeletion();
     const rendered = await renderReady(makeAssets(1));
+    fireEvent.click(cardCheckbox('image-0.jpg'));
     await clickDelete();
     rendered.unmount();
     expect(deletion.signal()?.aborted).toBe(true);

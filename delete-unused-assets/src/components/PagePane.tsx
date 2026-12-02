@@ -5,6 +5,8 @@ import type { ComponentProps, ReactNode } from 'react';
 type Props = {
   /** The count of the list, after the title */
   subtitle?: string;
+  /** The menu that changes the order of the list, after the count */
+  display?: ReactNode;
   /** The filter of the list: the header shows its button and its row */
   filter?: ComponentProps<typeof Pane.Header>['filter'];
   footer?: ReactNode;
@@ -19,6 +21,7 @@ type Props = {
  */
 export default function PagePane({
   subtitle,
+  display,
   filter,
   footer,
   slideUpToolbar,
@@ -33,14 +36,16 @@ export default function PagePane({
             level={1}
             help={
               <Toolbar.Help>
-                Lists the assets that no record of this environment uses. Review
-                them, then delete the ones you don't need.
+                Lists the assets that no record of this environment uses. Your
+                website may still link to some of them, and deleting is
+                permanent.
               </Toolbar.Help>
             }
           >
             Unused assets
           </Pane.Header.Title>
           {subtitle && <Pane.Header.Subtitle>{subtitle}</Pane.Header.Subtitle>}
+          {display && <Pane.Header.Display>{display}</Pane.Header.Display>}
         </Pane.Header>
       }
       footer={footer}

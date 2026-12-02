@@ -4,7 +4,34 @@
   inset: 0;
 }
 
-/* The room under the table for the selection bar: its height (a 32px
+/* The cards, in columns of the same width, as the Media Area lays them out */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  gap: var(--spacing-l);
+}
+
+/* The caption of a card: the name ends with an ellipsis, the size stays */
+.caption {
+  display: flex;
+  gap: var(--spacing-s);
+  min-width: 0;
+}
+
+.captionName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.captionSize {
+  flex: none;
+  color: var(--color--ink-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The room under the grid for the selection bar: its height (a 32px
    control and 8px of padding on each side). The gap of the list area above
    it and its padding below it keep the last row clear of the bar. */
 .selectionBarRoom {
