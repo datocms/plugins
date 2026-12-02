@@ -22,10 +22,26 @@
   overflow-wrap: anywhere;
 }
 
+/* The text of a task. The strike is always there, clear until the task is
+   done, so a tick strikes the text with a quick fade */
+.text {
+  text-decoration: line-through;
+  text-decoration-color: transparent;
+  transition:
+    color 150ms var(--ease-out),
+    text-decoration-color 150ms var(--ease-out);
+}
+
 /* A completed task keeps its text, struck and subtle */
 .completedText {
   color: var(--color--ink-subtle);
-  text-decoration: line-through;
+  text-decoration-color: currentColor;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .text {
+    transition: none;
+  }
 }
 
 /* The input of a task while the user writes it fills the row */

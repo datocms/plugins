@@ -94,6 +94,31 @@ function readValue(raw: unknown, initialTodos?: string): TodosValue {
   return emptyTodos;
 }
 
+/** The tasks with one task moved to the other list, ticked or unticked */
+function withToggled(
+  todos: TodosValue,
+  key: ListKey,
+  id: string,
+): TodosValue | null {
+  const target = todos[key].find((todo) => todo.id === id);
+  if (!target) return null;
+  const rest = todos[key].filter((todo) => todo.id !== id);
+
+  if (key === 'incomplete') {
+    return {
+      incomplete: rest,
+      complete: [
+        ...todos.complete,
+        { ...target, completedAt: new Date().toISOString() },
+      ],
+    };
+  }
+  return {
+    complete: rest,
+    incomplete: [...todos.incomplete, { ...target, completedAt: null }],
+  };
+}
+
 function stringify(value: TodosValue): string {
   return JSON.stringify(value);
 }
@@ -105,6 +130,96 @@ function focusMenuOf(id: string) {
   document
     .querySelector<HTMLElement>(`[${MENU_ATTRIBUTE}="${id}"] [aria-haspopup]`)
     ?.focus({ preventScroll: true });
+}
+
+/** The attribute that finds the row of a task, to animate it */
+const ROW_ATTRIBUTE = 'data-todo-row';
+
+function rowOf(id: string) {
+  return document.querySelector<HTMLElement>(
+    `[${ROW_ATTRIBUTE}="${CSS.escape(id)}"]`,
+  );
+}
+
+/**
+ * A tick shows at once. The row stays a moment, so the eye sees the tick,
+ * then folds away towards the list it goes to, and opens there.
+ */
+const TICK_MS = 180;
+const LEAVE_MS = 220;
+const ARRIVE_MS = 240;
+
+function prefersReducedMotion() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function easing(name: '--material-ease' | '--ease-out') {
+  return (
+    getComputedStyle(document.documentElement).getPropertyValue(name).trim() ||
+    'ease-out'
+  );
+}
+
+function wait(ms: number) {
+  return new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+}
+
+/** Folds a row to nothing, sliding it a little towards where it goes */
+async function foldAway(row: HTMLElement, down: boolean) {
+  const { height, borderTopWidth } = getComputedStyle(row);
+  row.style.overflow = 'hidden';
+  row.style.boxSizing = 'border-box';
+  await row.animate(
+    [
+      { height, borderTopWidth, opacity: 1, transform: 'none' },
+      {
+        height: '0px',
+        borderTopWidth: '0px',
+        opacity: 0,
+        transform: `translateY(${down ? 8 : -8}px)`,
+      },
+    ],
+    { duration: LEAVE_MS, easing: easing('--material-ease'), fill: 'forwards' },
+  ).finished;
+}
+
+/** Keeps the tick in view for a moment, then folds the row away */
+async function leave(id: string, down: boolean) {
+  await wait(TICK_MS);
+  const row = rowOf(id);
+  if (row && !prefersReducedMotion()) {
+    await foldAway(row, down);
+  }
+}
+
+/**
+ * How the completed tasks greet a task that joins them: they come into view
+ * when it's the first, and nod when they're closed
+ */
+function completedCue(
+  todos: TodosValue,
+  open: boolean,
+): 'nod' | 'appear' | null {
+  if (todos.complete.length === 0) return 'appear';
+  return open ? null : 'nod';
+}
+
+/** Opens a row that just came into its list */
+function unfold(row: HTMLElement) {
+  const { height, borderTopWidth } = getComputedStyle(row);
+  row.style.overflow = 'hidden';
+  row.style.boxSizing = 'border-box';
+  const animation = row.animate(
+    [
+      { height: '0px', borderTopWidth: '0px', opacity: 0 },
+      { height, borderTopWidth, opacity: 1 },
+    ],
+    { duration: ARRIVE_MS, easing: easing('--ease-out') },
+  );
+  void animation.finished.then(() => {
+    row.style.overflow = '';
+    row.style.boxSizing = '';
+  });
 }
 
 /** The open row menu that the frame keeps room for (one is open at a time) */
@@ -261,6 +376,8 @@ function TaskEditor({ initialText, onCommit, onCancel }: TaskEditorProps) {
 type TaskItemProps = {
   todo: Todo;
   complete: boolean;
+  /** The tick the user just gave, while the task leaves its list */
+  ticked?: boolean;
   index: number;
   count: number;
   editing: boolean;
@@ -281,6 +398,7 @@ type TaskItemProps = {
 function TaskItem({
   todo,
   complete,
+  ticked,
   index,
   count,
   editing,
@@ -293,10 +411,13 @@ function TaskItem({
   onMove,
   onDelete,
 }: TaskItemProps) {
+  const checked = ticked ?? complete;
+
   return (
     <CardList.Item
       ref={sortable.ref}
       className={s.item}
+      {...{ [ROW_ATTRIBUTE]: todo.id }}
       row={{
         summary: (
           <>
@@ -313,11 +434,13 @@ function TaskItem({
               <label className={s.task}>
                 <input
                   type="checkbox"
-                  checked={complete}
+                  checked={checked}
                   disabled={disabled}
                   onChange={onToggle}
                 />
-                <span className={complete ? s.completedText : undefined}>
+                <span
+                  className={checked ? `${s.text} ${s.completedText}` : s.text}
+                >
                   {todo.todo}
                 </span>
               </label>
@@ -356,6 +479,17 @@ export default function FieldExtension({ ctx }: Props) {
   const [draft, setDraft] = useState<Todo | null>(null);
   // The task whose "⋮" takes the focus back after a move
   const followMove = useRef<string | null>(null);
+  // The tasks ticked or unticked that are still leaving their list, with
+  // their new tick
+  const [leaving, setLeaving] = useState<Record<string, boolean>>({});
+  // The tasks that just came into a list, to open there
+  const arriving = useRef(new Set<string>());
+  // The completed tasks nod when a task joins them while they're closed
+  const completedRef = useRef<HTMLDivElement>(null);
+  const nodCompleted = useRef<'nod' | 'appear' | null>(null);
+  // The ticks end after a wait, so they read the tasks of that moment
+  const latest = useRef(todos);
+  latest.current = todos;
   const disabled = ctx.disabled;
 
   useEffect(() => {
@@ -377,24 +511,60 @@ export default function FieldExtension({ ctx }: Props) {
     followMove.current = null;
   });
 
-  const toggle = (key: ListKey, index: number) => {
-    if (key === 'complete') {
-      const target = todos.complete[index];
-      void persist({
-        complete: todos.complete.filter((_, i) => i !== index),
-        incomplete: [...todos.incomplete, { ...target, completedAt: null }],
-      });
-      return;
+  // Each task that came into a list opens there
+  useLayoutEffect(() => {
+    if (arriving.current.size === 0) return;
+    const ids = [...arriving.current];
+    arriving.current.clear();
+    if (prefersReducedMotion()) return;
+    for (const id of ids) {
+      const row = rowOf(id);
+      if (row) unfold(row);
     }
+  });
 
-    const target = todos.incomplete[index];
-    void persist({
-      complete: [
-        ...todos.complete,
-        { ...target, completedAt: new Date().toISOString() },
-      ],
-      incomplete: todos.incomplete.filter((_, i) => i !== index),
-    });
+  // The closed completed tasks nod as a task joins them, and come into
+  // view when they're new
+  useLayoutEffect(() => {
+    const cue = nodCompleted.current;
+    if (!cue) return;
+    nodCompleted.current = null;
+    const box = completedRef.current;
+    if (!box || prefersReducedMotion()) return;
+    box.animate(
+      cue === 'appear'
+        ? [
+            { opacity: 0, transform: 'translateY(-8px)' },
+            { opacity: 1, transform: 'none' },
+          ]
+        : [
+            { transform: 'scale(1)' },
+            { transform: 'scale(1.015)' },
+            { transform: 'scale(1)' },
+          ],
+      { duration: ARRIVE_MS + 60, easing: easing('--ease-out') },
+    );
+  });
+
+  const toggle = (key: ListKey, id: string) => {
+    if (id in leaving) return;
+    const completing = key === 'incomplete';
+    setLeaving((current) => ({ ...current, [id]: completing }));
+
+    void (async () => {
+      await leave(id, completing);
+
+      setLeaving(({ [id]: _, ...rest }) => rest);
+      const current = latest.current;
+      const next = withToggled(current, key, id);
+      if (!next) return;
+
+      arriving.current.add(id);
+      if (completing) {
+        nodCompleted.current = completedCue(current, showComplete);
+      }
+      void persist(next);
+    })();
   };
 
   const move = (key: ListKey, from: number, to: number) => {
@@ -470,12 +640,13 @@ export default function FieldExtension({ ctx }: Props) {
           <TaskItem
             todo={todo}
             complete={complete}
+            ticked={leaving[todo.id]}
             index={index}
             count={list.length}
             editing={editingId === todo.id}
             disabled={disabled}
             sortable={sortable}
-            onToggle={() => toggle(key, index)}
+            onToggle={() => toggle(key, todo.id)}
             onStartEdit={() => setEditingId(todo.id)}
             onCommitEdit={(text) => commitEdit(key, index, text)}
             onCancelEdit={() => setEditingId(null)}
@@ -527,7 +698,7 @@ export default function FieldExtension({ ctx }: Props) {
         </SortableList>
 
         {completedCount > 0 && (
-          <div className={s.completed}>
+          <div ref={completedRef} className={s.completed}>
             <SortableList
               disabled={disabled || completedCount < 2}
               onDrop={drop('complete')}
