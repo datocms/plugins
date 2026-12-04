@@ -8,6 +8,7 @@ import RadioGroupInput, {
   type RadioGroupOption,
 } from 'datocms-react-ui/RadioGroupInput';
 import SelectInput from 'datocms-react-ui/SelectInput';
+import SwitchInput from 'datocms-react-ui/SwitchInput';
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import type { ModelSummary, PluginParameters, RoleSummary } from '../types';
 import { buildCmaClient } from '../utils/cma';
@@ -28,6 +29,7 @@ type DraftState = {
   allowedRoleIds: string[];
   restrictToModels: boolean;
   allowedModelIds: string[];
+  excludeUnpublished: boolean;
 };
 
 function toDraftState(params: PluginParameters): DraftState {
@@ -36,6 +38,7 @@ function toDraftState(params: PluginParameters): DraftState {
     allowedRoleIds: params.allowedRoleIds,
     restrictToModels: params.restrictToModels,
     allowedModelIds: params.allowedModelIds,
+    excludeUnpublished: params.excludeUnpublished,
   };
 }
 
@@ -46,6 +49,7 @@ function toPayload(state: DraftState): PluginParameters {
     allowedRoleIds: state.allowedRoleIds,
     restrictToModels: state.restrictToModels,
     allowedModelIds: state.allowedModelIds,
+    excludeUnpublished: state.excludeUnpublished,
   };
 }
 
@@ -118,7 +122,8 @@ function isDraftDirty(draft: DraftState, params: PluginParameters): boolean {
     draft.restrictToRoles !== params.restrictToRoles ||
     !sameIds(draft.allowedRoleIds, params.allowedRoleIds) ||
     draft.restrictToModels !== params.restrictToModels ||
-    !sameIds(draft.allowedModelIds, params.allowedModelIds)
+    !sameIds(draft.allowedModelIds, params.allowedModelIds) ||
+    draft.excludeUnpublished !== params.excludeUnpublished
   );
 }
 
@@ -427,6 +432,19 @@ export default function ConfigScreen({ ctx }: Props) {
             />
           </FieldWrapper>
         )}
+        <FieldWrapper hint="If enabled, records that were never published, or were unpublished, aren't searched. Published records with unpublished changes still are.">
+          <SwitchInput
+            label="Skip unpublished records"
+            value={draft.excludeUnpublished}
+            disabled={!canEditSchema}
+            onChange={(excludeUnpublished) =>
+              setDraft((current) => ({
+                ...current,
+                excludeUnpublished: excludeUnpublished === true,
+              }))
+            }
+          />
+        </FieldWrapper>
         {/* A role that can't change the settings has nothing to save */}
         {canEditSchema && (
           <Button

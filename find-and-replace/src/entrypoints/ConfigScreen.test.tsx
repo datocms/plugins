@@ -182,6 +182,7 @@ describe('ConfigScreen restrictions', () => {
       allowedRoleIds: ['editor'],
       restrictToModels: true,
       allowedModelIds: ['article'],
+      excludeUnpublished: false,
     });
     await waitFor(() => expect(notice).toHaveBeenCalledWith('Settings saved'));
   });
@@ -204,6 +205,7 @@ describe('ConfigScreen restrictions', () => {
       allowedRoleIds: [],
       restrictToModels: false,
       allowedModelIds: ['article'],
+      excludeUnpublished: false,
     });
 
     await waitFor(() =>
@@ -268,5 +270,24 @@ describe('ConfigScreen restrictions', () => {
     expect(
       screen.queryByRole('button', { name: 'Save' }),
     ).not.toBeInTheDocument();
+  });
+
+  it('saves the switch that skips unpublished records', async () => {
+    const user = userEvent.setup();
+    const { ctx, updatePluginParameters } = createContext();
+    render(<ConfigScreen ctx={ctx} />);
+
+    await user.click(
+      screen.getByRole('checkbox', { name: 'Skip unpublished records' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(updatePluginParameters).toHaveBeenCalledWith({
+      restrictToRoles: false,
+      allowedRoleIds: [],
+      restrictToModels: false,
+      allowedModelIds: [],
+      excludeUnpublished: true,
+    });
   });
 });

@@ -118,13 +118,21 @@ function ProjectScanner({ ctx }: PageProps) {
     const run = scanRun.current;
     // The facts name the scope only when the user narrowed it.
     const whole =
+      !next.excludeUnpublished &&
       models.length === loader.models.length &&
       locales.length === siteLocales.length;
     void scan.start(
       whole ? '' : scopeLabel(next, loader.models, siteLocales, uiLocale),
-      createProjectProducer(ctx, loader, models, locales, (total) => {
-        if (run === scanRun.current) setRecordTotal(total);
-      }),
+      createProjectProducer(
+        ctx,
+        loader,
+        models,
+        locales,
+        (total) => {
+          if (run === scanRun.current) setRecordTotal(total);
+        },
+        next.excludeUnpublished,
+      ),
     );
   };
 

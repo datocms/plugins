@@ -34,7 +34,10 @@ import {
 } from '../selection/matcher';
 import type { DiscoveryModel } from '../selection/query';
 import type { RequestPool } from '../selection/requestPool';
-import { discoveryModelsOf } from '../selection/schemaIndex';
+import {
+  discoveryModelsOf,
+  SEARCHABLE_FIELD_TYPES,
+} from '../selection/schemaIndex';
 import type {
   DiscoverySpec,
   MatcherSpec,
@@ -90,6 +93,8 @@ export type SearchSessionOptions = {
    * "Search again") does. The toggles re-run the search shown on screen.
    */
   enterToSearch?: boolean;
+  /** Leave out records in draft status (never published, or unpublished). */
+  excludeUnpublished?: boolean;
   /** Clock for the time left. Defaults to `Date.now`. */
   now?: () => number;
   /** Request slots and pace shared with the other readers of the page. */
@@ -164,15 +169,6 @@ type ScanRequest = {
 
 const NO_PROGRESS: SearchProgress = { searched: 0, total: null };
 const NO_MODELS: ReadonlyArray<ModelName> = [];
-
-/** Text, long text, slug, Structured Text and SEO: every field find and replace can write. */
-const SEARCHABLE_FIELD_TYPES: DiscoverySpec['fieldTypes'] = [
-  'string',
-  'text',
-  'slug',
-  'structured_text',
-  'seo',
-];
 
 export const INITIAL_FIND: FindInput = {
   pattern: '',
@@ -833,8 +829,10 @@ export class SearchSession {
       granularity: 'exact_match',
       rootModelIds: this.models.map((model) => model.id),
       locales: [...this.options.locales],
-      publicationStatuses: [],
-      fieldTypes: SEARCHABLE_FIELD_TYPES,
+      publicationStatuses: this.options.excludeUnpublished
+        ? ['updated', 'published']
+        : [],
+      fieldTypes: [...SEARCHABLE_FIELD_TYPES],
       matcher,
     };
   }

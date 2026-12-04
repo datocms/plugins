@@ -6,6 +6,7 @@ import FieldWrapper from 'datocms-react-ui/FieldWrapper';
 import IdText from 'datocms-react-ui/IdText';
 import RadioGroupInput from 'datocms-react-ui/RadioGroupInput';
 import SelectInput from 'datocms-react-ui/SelectInput';
+import SwitchInput from 'datocms-react-ui/SwitchInput';
 import { type FormEvent, useState } from 'react';
 import { ALL_SCOPE, isScope, type Scope } from '../report/scope';
 import { useFrameSizedToContent } from '../ui/useFrameSizedToContent';
@@ -24,10 +25,11 @@ export type ScopeModalParams = {
  * 20px body padding) before it measures itself, so the frame doesn't jump.
  * The locale field shows only on multi-locale sites. Measured in a browser on
  * the dialog as it opens on the whole project ("All models", "All locales")
- * of the primary environment, at the 600px width of `width: 's'`.
+ * of the primary environment, at the 600px width of `width: 's'`, plus 86px
+ * for the "Skip unpublished records" switch and its two-line hint.
  */
 export function scopeModalHeight(multiLocale: boolean): number {
-  return multiLocale ? 349 : 215;
+  return multiLocale ? 435 : 301;
 }
 
 type Option = { label: string; value: string };
@@ -103,6 +105,31 @@ export default function ScopeModal({ ctx }: { ctx: RenderModalCtx }) {
   );
 }
 
+/** What the scan reads; `environment` only when it isn't the primary one. */
+function Intro({
+  environment,
+  excludeUnpublished,
+}: {
+  environment: string | null;
+  excludeUnpublished: boolean;
+}) {
+  const scanned = excludeUnpublished
+    ? 'published record'
+    : 'record, drafts included';
+  return (
+    <p className={styles.intro}>
+      {environment === null ? (
+        `Scans the latest saved version of each ${scanned}.`
+      ) : (
+        <>
+          Scans the latest saved version of each {scanned} in the{' '}
+          <IdText id={environment} /> environment.
+        </>
+      )}
+    </p>
+  );
+}
+
 function ScopeForm({ ctx }: { ctx: RenderModalCtx }) {
   const params: ScopeModalParams = isModalParams(ctx.parameters)
     ? ctx.parameters
@@ -132,6 +159,9 @@ function ScopeForm({ ctx }: { ctx: RenderModalCtx }) {
   );
   const [localeIds, setLocaleIds] = useState(() =>
     knownIds(params.scope.localeIds, localeOptions),
+  );
+  const [excludeUnpublished, setExcludeUnpublished] = useState(
+    params.scope.excludeUnpublished === true,
   );
   // Errors show after a submit attempt, then follow the selection.
   const [attempted, setAttempted] = useState(false);
@@ -167,22 +197,17 @@ function ScopeForm({ ctx }: { ctx: RenderModalCtx }) {
     const scope: Scope = {
       modelIds: limitModels ? modelIds : 'all',
       localeIds: limitLocales ? localeIds : 'all',
+      excludeUnpublished,
     };
     void ctx.resolve(scope);
   };
 
   return (
     <form onSubmit={submit} noValidate>
-      <p className={styles.intro}>
-        {ctx.isEnvironmentPrimary ? (
-          'Scans the latest saved version of each record, drafts included.'
-        ) : (
-          <>
-            Scans the latest saved version of each record in the{' '}
-            <IdText id={params.environment} /> environment, drafts included.
-          </>
-        )}
-      </p>
+      <Intro
+        environment={ctx.isEnvironmentPrimary ? null : params.environment}
+        excludeUnpublished={excludeUnpublished}
+      />
       <FieldWrapper label="Models">
         <RadioGroupInput
           value={modelExtent}
@@ -242,6 +267,13 @@ function ScopeForm({ ctx }: { ctx: RenderModalCtx }) {
           />
         </FieldWrapper>
       )}
+      <FieldWrapper hint="If enabled, records that were never published, or were unpublished, aren't scanned. Published records with unpublished changes still are.">
+        <SwitchInput
+          label="Skip unpublished records"
+          value={excludeUnpublished}
+          onChange={(value) => setExcludeUnpublished(value === true)}
+        />
+      </FieldWrapper>
       <div className={styles.actions}>
         <Button tone="ghost" label="Cancel" onClick={cancel} />
         <Button tone="primary" submit label="Scan links" />

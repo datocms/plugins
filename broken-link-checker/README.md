@@ -23,11 +23,11 @@ Install **Broken Link Checker** from **Configuration → Plugins** and, when ask
 
 The list starts on **Needs attention**. Click the page title to switch to all links or to a single status, and use the search button to filter by URL, model or locale. **Export as CSV** in the **⋮** menu downloads the whole report, whatever the filters. Results disappear when you leave the page, so export them if you want to keep a copy.
 
-The scan reads the latest saved version of every record in the current environment, drafts and invalid records included, but only records your role can read. Anything it couldn't read is listed in the report.
+The scan reads the latest saved version of every record in the current environment, drafts and invalid records included, but only records your role can read. With **Skip unpublished records** on in **Choose what to scan…**, records that were never published, or were unpublished, are left out; published records with unpublished changes are still scanned at their latest version. Anything it couldn't read is listed in the report.
 
 ### Choose what to scan
 
-To scan only some models or locales, open the menu next to **Scan links** and pick **Choose what to scan…**, then start the scan from the dialog. Fields that aren't localized are always scanned.
+To scan only some models or locales, or to skip unpublished records, open the menu next to **Scan links** and pick **Choose what to scan…**, then start the scan from the dialog. Fields that aren't localized are always scanned.
 
 ![The Choose what to scan dialog with the Author and Blog Post models and the English and German locales selected](docs/choose-scope.png)
 

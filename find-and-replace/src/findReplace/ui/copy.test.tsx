@@ -3,7 +3,14 @@ import Canvas from 'datocms-react-ui/Canvas';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import type { DisabledReason, NoResultsView } from '../contract';
-import { createCopy, optionsLabel, quote, whereLabel, whereName } from './copy';
+import {
+  createCopy,
+  optionsLabel,
+  quote,
+  STRINGS,
+  whereLabel,
+  whereName,
+} from './copy';
 import { createMockCtx } from './testing/mockCtx';
 
 const copy = createCopy('en');
@@ -526,6 +533,23 @@ describe('no results and pane states', () => {
     // A plain search with no results has a title alone.
     expect(copy.noResultsLine(view({}))).toBeNull();
     expect(copy.noResultsLine(view({ regex: true }))).toBeNull();
+  });
+
+  it('says unpublished records are skipped when they are', () => {
+    const skipping = createCopy('en', true);
+    expect(skipping.idleLine(false)).toBe(
+      "Matches show here as you type. Nothing changes until you review them and confirm. Unpublished records aren't searched.",
+    );
+    expect(skipping.noResultsLine(view({}))).toBe(
+      "Unpublished records aren't searched.",
+    );
+    expect(skipping.noResultsLine(view({ wholeWord: true }))).toBe(
+      "To find more, turn off Match whole word in Options. Unpublished records aren't searched.",
+    );
+    expect(skipping.noResultsLine(view({ followsRun: true }))).toBe(
+      copy.noResultsLine(view({ followsRun: true })),
+    );
+    expect(copy.idleLine(false)).toBe(STRINGS.idleLine);
   });
 
   it('writes the pane states', () => {

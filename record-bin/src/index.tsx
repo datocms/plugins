@@ -26,12 +26,13 @@ connect({
     // The host currently sends one bulk request, whose CMA limit is 200 IDs.
     // Performing deletion here would bypass other plugins' concurrent vetoes.
     if (items.length > 200) {
-      await ctx
+      // The alert promise settles when the toast closes; awaiting it holds the hook open.
+      void ctx
         .alert(
           "Record Bin cancelled this deletion because a selection above 200 records can't be archived safely. Delete at most 200 records at a time.",
         )
         .catch((error) =>
-          debugLogger.warn('Could not display deletion limit notice', error),
+          debugLogger.warn('Could not display deletion limit alert', error),
         );
       return false;
     }

@@ -108,6 +108,7 @@ export const STRINGS = {
       them and confirm.
     </span>
   ),
+  unpublishedNotSearched: "Unpublished records aren't searched.",
   showAllModels: 'Show all models',
   everyMatchReplaced: 'Every match has been replaced',
   everyMatchRemoved: 'Every match has been removed',
@@ -297,6 +298,10 @@ function validationReason(detail: FailDetail | null): string {
       return `The new value must be unique in ${name}.`;
     case 'required':
       return `${name} can't be empty.`;
+    case 'number':
+      return `${name} only takes numbers.`;
+    case 'whole_number':
+      return `${name} only takes whole numbers.`;
     case 'other':
       return `The new value doesn't pass the validations of ${name}.`;
   }
@@ -398,6 +403,10 @@ function replacementWarningText(
       return warning.count === 1
         ? 'Slugs only allow lowercase letters, numbers, hyphens and underscores, so 1 slug change will probably fail.'
         : `Slugs only allow lowercase letters, numbers, hyphens and underscores, so ${c.fmt(warning.count)} slug changes will probably fail.`;
+    case 'number_format':
+      return warning.count === 1
+        ? "Number fields only take numbers (whole numbers for integer fields), so 1 change won't be saved."
+        : `Number fields only take numbers (whole numbers for integer fields), so ${c.fmt(warning.count)} changes won't be saved.`;
   }
 }
 
@@ -876,8 +885,26 @@ export function whereName(
 
 // ── Assembly ────────────────────────────────────────────────────────────────
 
-export function createCopy(locale: string) {
+/**
+ * The page's copy in `locale`. With `excludeUnpublished`, it says that
+ * unpublished records aren't searched.
+ */
+export function createCopy(locale: string, excludeUnpublished = false) {
   const c = createCounts(locale);
+  /** `line`, then that unpublished records aren't searched when they aren't. */
+  const unpublishedNote = (line: string | ReactElement | null) => {
+    if (!excludeUnpublished) return line;
+    if (line === null) return STRINGS.unpublishedNotSearched;
+    if (typeof line === 'string') {
+      return `${line} ${STRINGS.unpublishedNotSearched}`;
+    }
+    // One element: the description of a blank slate lays out each child apart
+    return (
+      <span>
+        {line} {STRINGS.unpublishedNotSearched}
+      </span>
+    );
+  };
   const languageName = createLanguageNames();
   const language = (code: string | null) =>
     code === null ? null : languageName(code);
@@ -956,8 +983,14 @@ export function createCopy(locale: string) {
     modelsFailed: (callout: ModelsFailedCallout) =>
       modelsFailedCopy(c, callout),
 
+    /** Before the first search; `enterToSearch` when searches start on Enter. */
+    idleLine: (enterToSearch: boolean) =>
+      unpublishedNote(enterToSearch ? STRINGS.idleLineEnter : STRINGS.idleLine),
     noResultsTitle,
-    noResultsLine,
+    noResultsLine: (view: NoResultsView) =>
+      view.followsRun || hiddenByFilter(view)
+        ? noResultsLine(view)
+        : unpublishedNote(noResultsLine(view)),
     paneState: paneStateCopy,
 
     /** `recordTitle`: the title of `plan.singleRecord`, from the host. */

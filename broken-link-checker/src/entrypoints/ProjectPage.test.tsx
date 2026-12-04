@@ -272,6 +272,30 @@ describe('project page', () => {
     expect(ctx.editItem).not.toHaveBeenCalled();
   });
 
+  it('skips unpublished records when the scope modal says so, also on Scan again', async () => {
+    const user = userEvent.setup();
+    const ctx = pageContext();
+    render(<ProjectPage ctx={ctx} />);
+
+    await chooseScope(user, ctx, {
+      modelIds: ['page'],
+      localeIds: ['en'],
+      excludeUnpublished: true,
+    });
+    await scanComplete();
+    const skipping = expect.objectContaining({
+      filter: { type: 'page', fields: { _status: { neq: 'draft' } } },
+    });
+    expect(rawList).toHaveBeenCalledWith(skipping);
+    expect(
+      screen.getByText(/^Page • English • Unpublished skipped • /),
+    ).toBeInTheDocument();
+
+    rawList.mockClear();
+    await scanAll(user);
+    await waitFor(() => expect(rawList).toHaveBeenCalledWith(skipping));
+  });
+
   it('scans only the models and locales chosen in the scope modal', async () => {
     const user = userEvent.setup();
     const ctx = pageContext();
@@ -282,7 +306,7 @@ describe('project page', () => {
       id: 'scan-scope',
       title: 'Choose what to scan',
       width: 's',
-      initialHeight: 349,
+      initialHeight: 435,
       closeDisabled: true,
       parameters: {
         environment: 'main',
@@ -341,7 +365,7 @@ describe('project page', () => {
     render(<ProjectPage ctx={ctx} />);
     await chooseScope(user, ctx, undefined);
     expect(ctx.openModal).toHaveBeenCalledWith(
-      expect.objectContaining({ initialHeight: 215 }),
+      expect.objectContaining({ initialHeight: 301 }),
     );
   });
 

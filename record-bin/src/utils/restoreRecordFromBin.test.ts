@@ -100,6 +100,43 @@ describe('restoreRecordFromBin', () => {
     expect(ctx.navigateTo).not.toHaveBeenCalled();
   });
 
+  it('finishes a failed restoration without waiting for the alert to close', async () => {
+    vi.mocked(restoreRecordWithoutLambda).mockRejectedValue(
+      new LambdaLessRestoreError('Restore failed', {
+        simplifiedError: { details: {} },
+        fullErrorPayload: '{}',
+      }),
+    );
+    const ctx = context();
+    // Error toasts stay open until the user closes them.
+    ctx.customToast.mockReturnValue(new Promise(() => {}));
+
+    await restoreRecordFromBin(ctx);
+
+    expect(ctx.customToast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'The record could not be restored.' }),
+    );
+    expect(ctx.navigateTo).not.toHaveBeenCalled();
+  });
+
+  it('opens the restored record while the cleanup alert is still open', async () => {
+    vi.mocked(restoreRecordWithoutLambda).mockResolvedValue({
+      restoredRecord: { id: 'restored-1', modelID: 'article' },
+      cleanupError: { simplifiedError: { details: {} }, fullErrorPayload: '{}' },
+    } as never);
+    const ctx = context();
+    ctx.alert.mockReturnValue(new Promise(() => {}));
+
+    await restoreRecordFromBin(ctx);
+
+    expect(ctx.alert).toHaveBeenCalledWith(
+      'The record was restored, but its archive could not be removed.',
+    );
+    expect(ctx.navigateTo).toHaveBeenCalledWith(
+      '/environments/sandbox/editor/item_types/article/items/restored-1',
+    );
+  });
+
   it('runs one restoration at a time', async () => {
     let finish: (value: unknown) => void = () => {};
     vi.mocked(restoreRecordWithoutLambda).mockReturnValue(

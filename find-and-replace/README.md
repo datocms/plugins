@@ -18,7 +18,7 @@ By default every role that can edit records can use it, on every model that role
 
 ## Find text
 
-Type in **Find**. Matches show up as you type, grouped by record, with the field, the language and a line of context. Each record shows its first three matches; **Show N more matches** reveals the rest.
+Type in **Find**. Matches show up as you type, grouped by record, with the field, the language and a line of context. Each record shows its first three matches; **Show N more matches** reveals the rest. The search covers titles, text, slugs, Structured Text, link URLs, SEO fields, the text values of JSON fields, the alt and title text set on asset fields, number fields and text inside blocks at any depth, in every language.
 
 Open **Options** to narrow the search:
 
@@ -40,7 +40,7 @@ Records are updated one at a time, and each one shows its status as it goes. Kee
 
 To delete the matched text, turn on **Replace with nothing** in **Options**. An empty **Replace with** never deletes anything on its own.
 
-Slug matches start unchecked and are marked **Changes the URL**, because changing a slug changes the record's address. In Structured Text, the text of a link is replaced, but the link itself and any linked record are left alone.
+Slug matches start unchecked and are marked **Changes the URL**, because changing a slug changes the record's address. Links to other records are left alone.
 
 ### When a record isn't replaced
 
@@ -65,6 +65,7 @@ Open **Configuration → Plugins → Find and Replace** to limit who can use the
 
 - **Who can use Find and replace**: every role that can edit records, or only the roles you pick. Other roles don't see the tab.
 - **Models it searches**: every model the role can edit, or only the models you pick.
+- **Skip unpublished records**: records that were never published, or were unpublished, aren't searched. Published records with unpublished changes still are, and their latest version is what's searched and replaced.
 
 The plugin never goes beyond a role's own permissions: a model the role can't edit is never searched.
 
@@ -74,6 +75,15 @@ The plugin never goes beyond a role's own permissions: a model the role can't ed
 - **10,000 matches per search**: a search stops there. Replace those matches, then search again for the rest.
 - **Recent searches are reused**: for a few minutes, new searches reuse the records already read, so they show up instantly. **Search again** reads everything fresh. Replacing always reads each record fresh first.
 - **Sandboxes**: the plugin works in the environment you're in, so you can try a big rename in a sandbox before doing it in your primary environment.
+
+## Matching caveats
+
+- **Encoded characters**: text is matched as editors read it. A character stored as an HTML entity (`&uuml;` for ü), a JSON escape or a letter plus a combining mark is found by the character itself, and a non-breaking space matches a plain space. Replacing keeps the stored format: a character the field already stores as an entity is written the same way.
+- **HTML text fields**: only the visible text and link URLs are searched, never the tags, so you can't search or replace markup such as `<strong>`. A match can run across inline formatting but not across paragraphs, and when it spans formatting the new text goes into the first formatted part.
+- **JSON fields**: only string values are searched. Keys, numbers and the structure are left alone, so the JSON stays valid.
+- **Number fields**: they're matched like text, on the value as written (46.9), and a search for the same number written another way, like `46.90`, also finds it. A change that doesn't leave a valid number, or leaves a decimal in an integer field, is flagged before replacing and never saved.
+- **Prices**: without whole-word matching, `46.9` also matches inside `146.9`, in text and number fields alike. Turn on whole-word matching when changing prices.
+- **Asset fields**: only the alt and title text set on the field is searched, not the defaults stored on the asset in the media area.
 
 ## Development
 

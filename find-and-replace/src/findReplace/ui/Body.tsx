@@ -140,7 +140,9 @@ function BodyContent({
 }: BodyProps) {
   switch (snapshot.body) {
     case 'idle':
-      return <IdleState enterToSearch={snapshot.findRow.enterToSearch} />;
+      return (
+        <IdleState copy={copy} enterToSearch={snapshot.findRow.enterToSearch} />
+      );
     // The progress row under the find form shows the search: one indicator.
     case 'blank':
     case 'spinner':

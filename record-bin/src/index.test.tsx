@@ -70,6 +70,8 @@ describe('delete hook decisions', () => {
     expect(captureDeletedItemsWithoutLambda).toHaveBeenCalledTimes(1);
     ctx.alert.mockRejectedValue(new Error('alert failed'));
     expect(await hook()(items, ctx)).toBe(false);
+    ctx.alert.mockReturnValue(new Promise(() => {}));
+    expect(await hook()(items, ctx)).toBe(false);
   });
   it('preserves the separately deployed Lambda runtime contract', async () => {
     expect(await hook()([{ id: 'one' }], context('lambda'))).toBe(true);

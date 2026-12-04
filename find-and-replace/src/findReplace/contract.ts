@@ -226,7 +226,9 @@ export type ReplacementWarning =
   /** Literal mode only: the replacement text itself matches the find settings (Acme → Acme Inc). The copy quotes both texts. */
   | { code: 'self_match'; pattern: string; replacement: string }
   /** Included slug matches whose new text has characters outside [a-z0-9_-]; they will probably fail validation. */
-  | { code: 'slug_format'; count: number };
+  | { code: 'slug_format'; count: number }
+  /** Included number matches whose new text isn't a number (a whole number for integer fields); they fail. */
+  | { code: 'number_format'; count: number };
 
 export type ReplacementCheck = {
   problem: ReplacementProblem | null;
@@ -313,7 +315,15 @@ export type FailReason =
 /** Validation details when the server gives them. `fieldLabel` comes from the schema by field id. */
 export type FailDetail = {
   fieldLabel: string | null;
-  code: 'length' | 'format' | 'unique' | 'required' | 'other';
+  code:
+    | 'length'
+    | 'format'
+    | 'unique'
+    | 'required'
+    /** A number field got text that isn't a number, or an integer field a fraction. */
+    | 'number'
+    | 'whole_number'
+    | 'other';
 };
 
 export type RecordRunStatus =
@@ -948,6 +958,8 @@ export type CreateFindReplaceControllerOptions = {
    * unknown. Above `limits.enterToSearchAbove`, searches start on Enter.
    */
   recordCount?: number | null;
+  /** Searches leave out records in draft status. Defaults to false. */
+  excludeUnpublished?: boolean;
   /**
    * Whether the role may publish records of this model. Defaults to never:
    * without it the page doesn't offer publishing.
@@ -979,4 +991,6 @@ export type BootView =
 export type FindReplaceAppProps = {
   ctx: RenderPageCtx;
   boot: BootView;
+  /** The copy says unpublished records aren't searched. Defaults to false. */
+  excludeUnpublished?: boolean;
 };
