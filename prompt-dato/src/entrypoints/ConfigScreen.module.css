@@ -1,6 +1,0 @@
-/* Save and Reset to default, side by side */
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-s);
-}
