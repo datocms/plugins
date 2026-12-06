@@ -84,13 +84,27 @@ export function serializeRows(rows: GlossaryPairRow[]): string {
 
 // ── Options and validation, shared with the default glossary ──────────
 
+/** A glossary with more language pairs than this shows their number instead. */
+const MAX_LISTED_PAIRS = 3;
+
 /**
- * The option label of a glossary: its name, languages and size, with the
- * separators of `locale` (the user's language, `ctx.ui.locale`).
+ * The option label of a glossary: its name, language pairs and size, with
+ * the separators of `locale` (the user's language, `ctx.ui.locale`).
  */
 function glossaryLabel(glossary: DeepLGlossary, locale?: string): string {
-  const entries = `${formatCount(glossary.entry_count, locale)} ${glossary.entry_count === 1 ? 'entry' : 'entries'}`;
-  return `${glossary.name} (${glossary.source_lang}→${glossary.target_lang}, ${entries})`;
+  const { dictionaries } = glossary;
+  const count = dictionaries.reduce((sum, d) => sum + d.entry_count, 0);
+  const entries = `${formatCount(count, locale)} ${count === 1 ? 'entry' : 'entries'}`;
+  const pairs =
+    dictionaries.length > MAX_LISTED_PAIRS
+      ? `${formatCount(dictionaries.length, locale)} language pairs`
+      : dictionaries
+          .map(
+            (d) =>
+              `${d.source_lang.toLowerCase()}→${d.target_lang.toLowerCase()}`,
+          )
+          .join(', ');
+  return `${glossary.name} (${pairs ? `${pairs}, ` : ''}${entries})`;
 }
 
 /** The select options of the glossaries of the DeepL account. */

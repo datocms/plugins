@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithCanvas } from '../../../test/renderWithCanvas';
 import GlossaryPairEditor, {
+  glossaryOptionsFrom,
   parseRows,
   serializeRows,
 } from './GlossaryPairEditor';
@@ -12,10 +13,7 @@ const GLOSSARIES: DeepLGlossary[] = [
   {
     glossary_id: 'g-1',
     name: 'Marketing',
-    ready: true,
-    source_lang: 'en',
-    target_lang: 'it',
-    entry_count: 12,
+    dictionaries: [{ source_lang: 'en', target_lang: 'it', entry_count: 12 }],
   },
 ];
 
@@ -165,5 +163,37 @@ describe('GlossaryPairEditor', () => {
     expect(screen.queryByText('English')).not.toBeInTheDocument();
     expect(screen.getByText('Italian')).toBeInTheDocument();
     expect(screen.getByText('Any locale')).toBeInTheDocument();
+  });
+});
+
+describe('glossaryOptionsFrom', () => {
+  it('lists the language pairs of a glossary, or their number past three', () => {
+    const pairs = (targets: string[]) =>
+      targets.map((target_lang) => ({
+        source_lang: 'FR',
+        target_lang,
+        entry_count: 2,
+      }));
+
+    expect(
+      glossaryOptionsFrom(
+        [
+          {
+            glossary_id: 'g-2',
+            name: 'Brand',
+            dictionaries: pairs(['EN', 'IT', 'ES']),
+          },
+          {
+            glossary_id: 'g-3',
+            name: 'Legal',
+            dictionaries: pairs(['EN', 'IT', 'ES', 'DE']),
+          },
+        ],
+        'en',
+      ),
+    ).toEqual([
+      { value: 'g-2', label: 'Brand (fr→en, fr→it, fr→es, 6 entries)' },
+      { value: 'g-3', label: 'Legal (4 language pairs, 8 entries)' },
+    ]);
   });
 });

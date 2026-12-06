@@ -8,14 +8,24 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 const CORS_PROXY = 'https://cors-proxy.datocms.com';
 
-/** Shape of a single glossary returned by the DeepL list-glossaries API. */
-export interface DeepLGlossary {
-  glossary_id: string;
-  name: string;
-  ready: boolean;
+/** One language pair of a glossary, with its number of entries. */
+export interface DeepLGlossaryDictionary {
   source_lang: string;
   target_lang: string;
   entry_count: number;
+}
+
+/**
+ * A glossary of the DeepL account, as the v3 glossary API lists it: one
+ * dictionary per language pair. The v3 endpoints list every glossary, the
+ * single-pair ones made through v2 included, while the v2 endpoints can't
+ * read a glossary with more than one pair (what the DeepL website makes once
+ * a glossary gets a second pair).
+ */
+export interface DeepLGlossary {
+  glossary_id: string;
+  name: string;
+  dictionaries: DeepLGlossaryDictionary[];
 }
 
 export type GlossaryFetchStatus = 'idle' | 'loading' | 'success' | 'error';
@@ -33,7 +43,47 @@ type FetchGlossariesResult =
   | { kind: 'error'; message: string };
 
 /**
- * Performs a single GET against the DeepL list-glossaries endpoint via the
+ * The glossary of an entry of the v3 list, or null when the entry isn't one.
+ * A dictionary without its languages is left out.
+ */
+function toGlossary(value: unknown): DeepLGlossary | null {
+  if (!value || typeof value !== 'object') return null;
+  const record = value as Record<string, unknown>;
+  if (
+    typeof record.glossary_id !== 'string' ||
+    !Array.isArray(record.dictionaries)
+  ) {
+    return null;
+  }
+  const dictionaries: DeepLGlossaryDictionary[] = [];
+  for (const entry of record.dictionaries) {
+    if (!entry || typeof entry !== 'object') continue;
+    const dictionary = entry as Record<string, unknown>;
+    if (
+      typeof dictionary.source_lang !== 'string' ||
+      typeof dictionary.target_lang !== 'string'
+    ) {
+      continue;
+    }
+    dictionaries.push({
+      source_lang: dictionary.source_lang,
+      target_lang: dictionary.target_lang,
+      entry_count:
+        typeof dictionary.entry_count === 'number' ? dictionary.entry_count : 0,
+    });
+  }
+  return {
+    glossary_id: record.glossary_id,
+    name:
+      typeof record.name === 'string' && record.name
+        ? record.name
+        : record.glossary_id,
+    dictionaries,
+  };
+}
+
+/**
+ * Performs a single GET against the DeepL v3 list-glossaries endpoint via the
  * DatoCMS CORS proxy and classifies the response into a success/error union.
  *
  * Lives outside the hook so the hook itself stays a thin orchestrator and the
@@ -49,7 +99,7 @@ async function fetchDeepLGlossariesList(
   const baseUrl = deeplUseFree
     ? 'https://api-free.deepl.com'
     : 'https://api.deepl.com';
-  const deeplApiUrl = `${baseUrl}/v2/glossaries`;
+  const deeplApiUrl = `${baseUrl}/v3/glossaries`;
   const url = `${CORS_PROXY}/?url=${encodeURIComponent(deeplApiUrl)}`;
 
   const res = await fetch(url, {
@@ -87,9 +137,9 @@ async function fetchDeepLGlossariesList(
     };
   }
 
-  const list = (responseObject.glossaries as DeepLGlossary[]).filter(
-    (g) => g.ready,
-  );
+  const list = responseObject.glossaries
+    .map(toGlossary)
+    .filter((glossary): glossary is DeepLGlossary => glossary !== null);
   return { kind: 'success', glossaries: list };
 }
 

@@ -17,10 +17,7 @@ const GLOSSARIES = [
   {
     glossary_id: 'g-1',
     name: 'Marketing',
-    ready: true,
-    source_lang: 'en',
-    target_lang: 'it',
-    entry_count: 12,
+    dictionaries: [{ source_lang: 'en', target_lang: 'it', entry_count: 12 }],
   },
 ];
 
@@ -74,7 +71,7 @@ function Harness({
 /** DeepL through the CORS proxy: the glossary list and the test request. */
 function stubDeepL(translateBody: unknown) {
   const fetchMock = vi.fn(async (url: string) => {
-    const body = url.includes(encodeURIComponent('/v2/glossaries'))
+    const body = url.includes(encodeURIComponent('/v3/glossaries'))
       ? { glossaries: GLOSSARIES }
       : translateBody;
     return new Response(JSON.stringify(body), { status: 200 });
@@ -259,6 +256,44 @@ describe('DeepLConfig', () => {
     expect(
       screen.getByRole('combobox', { name: /^Default glossary/ }),
     ).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('knows a saved default glossary that holds several language pairs', async () => {
+    const fetchMock = vi.fn(
+      async (_url: string) =>
+        new Response(
+          JSON.stringify({
+            glossaries: [
+              {
+                glossary_id: 'g-multi',
+                name: 'Brand terms',
+                dictionaries: [
+                  { source_lang: 'FR', target_lang: 'EN', entry_count: 3 },
+                  { source_lang: 'FR', target_lang: 'IT', entry_count: 3 },
+                ],
+                creation_time: '2026-01-01T00:00:00Z',
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    renderWithCanvas(
+      <Harness saved={{ deeplApiKey: 'secret', deeplGlossaryId: 'g-multi' }} />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Glossaries/ }));
+
+    expect(
+      await screen.findByText('Brand terms (fr→en, fr→it, 6 entries)'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("This glossary isn't in your DeepL account."),
+    ).toBeNull();
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain(
+      encodeURIComponent('/v3/glossaries'),
+    );
   });
 
   it('opens the glossaries when the saved default glossary is not in the account', async () => {

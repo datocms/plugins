@@ -242,11 +242,10 @@ describe('DeepLProvider', () => {
             Promise.resolve({
               glossary_id: 'gls-123',
               name: 'Test Glossary',
-              ready: true,
-              source_lang: 'en',
-              target_lang: 'de',
+              dictionaries: [
+                { source_lang: 'en', target_lang: 'de', entry_count: 10 },
+              ],
               creation_time: '2021-01-01T00:00:00Z',
-              entry_count: 10,
             }),
         })
         // Second call: translate
@@ -265,7 +264,7 @@ describe('DeepLProvider', () => {
       });
 
       // First call should be glossary info fetch (URL-encoded)
-      expect(mockFetch.mock.calls[0][0]).toContain('glossaries%2Fgls-123');
+      expect(mockFetch.mock.calls[0][0]).toContain('v3%2Fglossaries%2Fgls-123');
 
       // Second call should be translate with glossary_id
       const body = JSON.parse(mockFetch.mock.calls[1][1].body);
@@ -281,11 +280,10 @@ describe('DeepLProvider', () => {
             Promise.resolve({
               glossary_id: 'gls-enit',
               name: 'EN-IT Glossary',
-              ready: true,
-              source_lang: 'en',
-              target_lang: 'it',
+              dictionaries: [
+                { source_lang: 'en', target_lang: 'it', entry_count: 10 },
+              ],
               creation_time: '2021-01-01T00:00:00Z',
-              entry_count: 10,
             }),
         })
         // Second call: translate (without glossary since pair doesn't match)
@@ -306,11 +304,64 @@ describe('DeepLProvider', () => {
       expect(result).toEqual(['Bonjour']);
 
       // First call should be glossary info fetch (URL-encoded)
-      expect(mockFetch.mock.calls[0][0]).toContain('glossaries%2Fgls-enit');
+      expect(mockFetch.mock.calls[0][0]).toContain(
+        'v3%2Fglossaries%2Fgls-enit',
+      );
 
       // Second call should be translate WITHOUT glossary_id
       const body = JSON.parse(mockFetch.mock.calls[1][1].body);
       expect(body.glossary_id).toBeUndefined();
+    });
+
+    it('applies a glossary with several language pairs to each of its pairs', async () => {
+      mockFetch
+        // First call: glossary info, cached for the next translation
+        .mockResolvedValueOnce({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              glossary_id: 'gls-multi',
+              name: 'Brand terms',
+              dictionaries: [
+                { source_lang: 'fr', target_lang: 'en', entry_count: 4 },
+                { source_lang: 'fr', target_lang: 'it', entry_count: 4 },
+                { source_lang: 'fr', target_lang: 'es', entry_count: 4 },
+              ],
+              creation_time: '2026-01-01T00:00:00Z',
+            }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: () => Promise.resolve({ translations: [{ text: 'Ciao' }] }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: () => Promise.resolve({ translations: [{ text: 'Hallo' }] }),
+        });
+
+      // FR→IT has a dictionary in the glossary
+      await provider.translateArray(['Bonjour'], {
+        sourceLang: 'FR',
+        targetLang: 'IT',
+        glossaryId: 'gls-multi',
+      });
+      // FR→DE doesn't, so the glossary is left out
+      await provider.translateArray(['Bonjour'], {
+        sourceLang: 'FR',
+        targetLang: 'DE',
+        glossaryId: 'gls-multi',
+      });
+
+      expect(mockFetch).toHaveBeenCalledTimes(3);
+      expect(mockFetch.mock.calls[0][0]).toContain(
+        'v3%2Fglossaries%2Fgls-multi',
+      );
+      expect(JSON.parse(mockFetch.mock.calls[1][1].body).glossary_id).toBe(
+        'gls-multi',
+      );
+      expect(
+        JSON.parse(mockFetch.mock.calls[2][1].body).glossary_id,
+      ).toBeUndefined();
     });
 
     it('should return translated texts in order', async () => {
@@ -414,11 +465,10 @@ describe('DeepLProvider', () => {
                 Promise.resolve({
                   glossary_id: 'gls-wrong',
                   name: 'Test Glossary',
-                  ready: true,
-                  source_lang: 'en',
-                  target_lang: 'de',
+                  dictionaries: [
+                    { source_lang: 'en', target_lang: 'de', entry_count: 10 },
+                  ],
                   creation_time: '2021-01-01T00:00:00Z',
-                  entry_count: 10,
                 }),
             });
           }

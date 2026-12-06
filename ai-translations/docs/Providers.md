@@ -18,7 +18,7 @@ Open **Glossaries** to enforce your own terminology. The plugin lists the glossa
 - **Default glossary** is used when no language pair below matches the translation.
 - **Glossaries by language pair → Add language pair** adds a row with **From**, **To** and **Glossary**. **From** and **To** can be a project locale or **Any locale**.
 
-For each translation, the plugin picks the first match among: the exact language pair, any language into the target, the source into any language, and finally the default glossary. A glossary whose languages don't match the translation is skipped, and if DeepL still rejects it, the text is translated again without it. Glossaries are read through DeepL's v2 glossary API and only apply to DeepL.
+For each translation, the plugin picks the first match among: the exact language pair, any language into the target, the source into any language, and finally the default glossary. A glossary can hold several language pairs, as the DeepL website makes them: DeepL applies the pair of the translation, and a glossary without that pair is skipped. If DeepL still rejects a glossary, the text is translated again without it. Glossaries only apply to DeepL.
 
 ## OpenAI, Google Gemini and Anthropic
 
