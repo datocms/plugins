@@ -4,7 +4,7 @@
   margin-bottom: var(--form-field-gap);
 }
 
-/* The export in progress: the bar, the status line and the note, then
+/* The export or import in progress: the bar, the status line and the note, then
    Cancel, one field gap below */
 .readout {
   display: flex;
@@ -28,4 +28,65 @@
    the frame, so the section keeps no margin of its own */
 .endSection {
   margin-bottom: 0;
+}
+
+/* The import of a dump */
+
+/* Where the dump is dropped or chosen */
+.drop {
+  display: grid;
+  justify-items: start;
+  gap: var(--spacing-s);
+  padding: var(--spacing-l);
+  border: 1px dashed var(--color--border);
+  border-radius: var(--radius-m);
+}
+
+.subtle {
+  color: var(--color--ink-subtle);
+}
+
+/* One row per check: its state in a word, then what was found */
+.checks {
+  display: grid;
+  gap: var(--spacing-m);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check {
+  display: grid;
+  grid-template-columns: 7em 1fr;
+  gap: var(--spacing-m);
+}
+
+.state {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-s);
+  font-weight: var(--font-weight-strong);
+}
+
+.details {
+  margin: var(--spacing-s) 0 0;
+  padding-left: var(--spacing-l);
+  color: var(--color--ink-subtle);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-s);
+}
+
+/* Why an import stopped, in the API's own words */
+.reason {
+  margin: 0 0 var(--form-field-gap);
+  overflow-wrap: anywhere;
+}
+
+/* A section with something after it keeps one field gap below */
+.section {
+  margin-bottom: var(--form-field-gap);
 }

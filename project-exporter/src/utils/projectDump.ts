@@ -1,5 +1,6 @@
 import { buildClient, type Client } from '@datocms/cma-client-browser';
 import { BlobReader, TextReader, type ZipWriter } from '@zip.js/zip.js';
+import { DUMP_FORMAT, DUMP_VERSION } from '../import/dump/format';
 import { downloadAssetFile, originalFileUrl } from './assetDownload';
 import { mapWithConcurrency, throwIfAborted } from './exportRuntime';
 import { ExportWorkspace } from './exportWorkspace';
@@ -9,8 +10,7 @@ import { PLUGIN_VERSION } from './recordExport';
 // `datocms content:diff --source-dump` reads it. Keep this file in step with
 // the content diff plugin's engine/dump.ts and engine/capture.ts.
 
-export const DUMP_FORMAT = 'datocms-project-dump';
-export const DUMP_VERSION = 1;
+export { DUMP_FORMAT, DUMP_VERSION };
 /** Entries of JSON lines are split at this size, as content:export does. */
 export const DUMP_ENTRY_BYTES = 64 * 1024 * 1024;
 const BLOCK_FIELD_TYPES = ['rich_text', 'single_block', 'structured_text'];

@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from 'react';
 import downloadAllAssets from '../utils/downloadAllAssets';
 import downloadAllRecords from '../utils/downloadAllRecords';
 import { exportProjectDump } from '../utils/projectDump';
+import { ImportScreen, useImport } from './ImportScreen';
 import s from './styles.module.css';
 
 type Props = {
@@ -92,6 +93,7 @@ export default function ConfigScreen({ ctx }: Props) {
   );
   const [textQuery, setTextQuery] = useState('');
   const activeExport = useRef<AbortController | null>(null);
+  const importer = useImport(ctx);
 
   useEffect(() => () => activeExport.current?.abort(), []);
 
@@ -229,6 +231,9 @@ export default function ConfigScreen({ ctx }: Props) {
             setLoadingStatus('Cancelling export...');
           }}
         />
+      ) : importer.view.kind !== 'idle' ? (
+        // From the moment a dump is chosen, its import is the whole screen
+        <ImportScreen {...importer} />
       ) : (
         <>
           <Page.Section>
@@ -255,6 +260,8 @@ export default function ConfigScreen({ ctx }: Props) {
               onClick={() => runExport({ kind: 'dump' })}
             />
           </Page.Section>
+
+          <ImportScreen {...importer} />
 
           <Page.Section className={s.endSection}>
             <Page.SectionTitle
