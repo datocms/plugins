@@ -54,6 +54,26 @@ const Notes = ({ ctx }: PropTypes) => {
     });
   };
 
+  const moveNoteHandler = (timestamp: string, offset: -1 | 1) => {
+    setSavedNotes((oldNotes: NoteType[]) => {
+      const from = oldNotes.findIndex((note) => note.timestamp === timestamp);
+      const to = from + offset;
+      if (from === -1 || to < 0 || to >= oldNotes.length) return oldNotes;
+      const newNotes = [...oldNotes];
+      [newNotes[from], newNotes[to]] = [newNotes[to], newNotes[from]];
+      return newNotes;
+    });
+  };
+
+  const copyNoteHandler = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      ctx.notice('Note copied to the clipboard.');
+    } catch {
+      await ctx.alert('Could not copy the note. Select the text and copy it.');
+    }
+  };
+
   // to avoid unecessary field value updates:
   useEffect(() => {
     const arrayIsEmpty = !savedNotes.length;
@@ -73,12 +93,16 @@ const Notes = ({ ctx }: PropTypes) => {
   return (
     <Canvas ctx={ctx}>
       {savedNotes.length === 0 && <SidebarPanel.Blank message="No notes yet" />}
-      {savedNotes?.map((note) => {
+      {savedNotes?.map((note, index) => {
         return (
           <Note
             key={note.timestamp}
             deleteNotes={deleteNoteHandler}
             editNotes={editNoteHandler}
+            moveNote={moveNoteHandler}
+            copyNote={copyNoteHandler}
+            canMoveUp={index > 0}
+            canMoveDown={index < savedNotes.length - 1}
             value={note.comment}
             date={note.timestamp}
           />

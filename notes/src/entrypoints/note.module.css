@@ -6,7 +6,7 @@
 }
 
 /* Under the textarea: when the note was written, in the subtle ink of a hint,
-   and its trash at the end */
+   and the ⋮ of its actions at the end */
 .footer {
   display: flex;
   align-items: center;

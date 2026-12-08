@@ -28,7 +28,7 @@ Records of that model now show a panel named after the field in their sidebar. T
 
 - Click **Add note** at the bottom of the panel and type. The note keeps the date and time it was added.
 - Click into any note to change it.
-- Click the trash icon under a note to delete it.
+- Click the **⋮** under a note to move it up or down, copy its text to the clipboard, or delete it.
 
 Notes are part of the record, so **save the record** to keep them. Leaving the record without saving discards the changes, like any other field.
 
