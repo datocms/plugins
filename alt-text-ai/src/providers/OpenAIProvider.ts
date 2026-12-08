@@ -1,4 +1,5 @@
 import { AltTextProviderError, isAltTextProviderError } from './errors';
+import { listOpenAIModels } from './modelDiscovery';
 import {
   asRecord,
   fetchProviderJson,
@@ -301,6 +302,33 @@ export function extractOpenAIAltText(payload: unknown): string {
   return outputText || extractLegacyChoice(response);
 }
 
+// OpenAI answers a rejected key (expired, revoked, out of credit) on
+// /responses without a CORS header, so the browser only sees a failed request
+// and the plugin would report a network problem. The model list sends the
+// header, so after a failed request ask it why: an auth or quota answer
+// replaces the network error.
+async function explainBlockedFailure(
+  error: unknown,
+  apiKey: string,
+  baseUrl: string,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  if (!isAltTextProviderError(error) || error.code !== 'network') {
+    return error;
+  }
+  try {
+    await listOpenAIModels(apiKey, signal, baseUrl);
+  } catch (probeError) {
+    if (
+      isAltTextProviderError(probeError) &&
+      (probeError.code === 'auth' || probeError.code === 'quota')
+    ) {
+      return probeError;
+    }
+  }
+  return error;
+}
+
 export default class OpenAIProvider implements AltTextProvider {
   public readonly id = 'openai' as const;
   private readonly apiKey: string;
@@ -362,7 +390,12 @@ export default class OpenAIProvider implements AltTextProvider {
         ? supportedEffortAfterRejection(error, reasoningEffort)
         : undefined;
       if (!supported) {
-        throw error;
+        throw await explainBlockedFailure(
+          error,
+          this.apiKey,
+          this.baseUrl,
+          prepared.signal,
+        );
       }
       payload = await request(supported);
       acceptedEffortByModel.set(this.model, supported);

@@ -55,7 +55,7 @@ Or open a single image and use the actions menu (⋮) next to **Asset details**.
 
 ![An open image asset with an empty Alternate text field and the asset actions menu showing the two alt text actions above Delete](docs/asset-actions.png)
 
-In the Media Area, the plugin writes the asset's default alt text in every locale of the project and saves it right away. **Regenerate all alt texts** first asks you to confirm, because it replaces saved alt text and can't be undone. Larger runs show a progress notice every few seconds, and the final notice says how many alt texts were generated for how many assets. Files that aren't images are skipped.
+In the Media Area, the plugin writes the asset's default alt text in every locale of the project and saves it right away. **Regenerate all alt texts** first asks you to confirm, because it replaces saved alt text and can't be undone. One notice says the run has started, and a final one says how many alt texts were generated for how many assets. Files that aren't images are skipped.
 
 ![The asset's Default metadata switched to Italian, with the Alternate text written in Italian](docs/asset-locales.png)
 

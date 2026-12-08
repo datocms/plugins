@@ -206,7 +206,7 @@ describe('runAltGenerationForUploads', () => {
     expect(openConfirm).not.toHaveBeenCalled();
   });
 
-  it('shows throttled aggregate progress without one toast per asset', async () => {
+  it('shows one toast while generating, with no progress toasts', async () => {
     const first = cmaUpload('first', { alts: { en: null, it: null } });
     const second = cmaUpload('second', { alts: { en: null, it: null } });
     const uploadsById = new Map(
@@ -226,35 +226,17 @@ describe('runAltGenerationForUploads', () => {
     );
     mockDependencies(uploadsFind, uploadsUpdate, generate);
     const { ctx, customToast } = uploadContext();
-    const now = vi
-      .spyOn(Date, 'now')
-      .mockReturnValueOnce(0)
-      .mockReturnValueOnce(1_000)
-      .mockReturnValueOnce(6_500)
-      .mockReturnValueOnce(7_000)
-      .mockReturnValueOnce(7_500);
 
-    try {
-      await runAltGenerationForUploads(
-        ctx,
-        [selectedUpload('first'), selectedUpload('second')],
-        'missing-only',
-      );
-    } finally {
-      now.mockRestore();
-    }
+    await runAltGenerationForUploads(
+      ctx,
+      [selectedUpload('first'), selectedUpload('second')],
+      'missing-only',
+    );
 
-    expect(customToast).toHaveBeenCalledTimes(2);
-    expect(customToast).toHaveBeenNthCalledWith(1, {
+    expect(customToast).toHaveBeenCalledOnce();
+    expect(customToast).toHaveBeenCalledWith({
       type: 'warning',
       message: 'Generating 4 alt texts for 2 assets across 2 locales…',
-      dismissOnPageChange: true,
-      dismissAfterTimeout: 5000,
-    });
-    expect(customToast).toHaveBeenNthCalledWith(2, {
-      type: 'warning',
-      message:
-        'Generating alt texts… 2 of 2 assets checked; 4 locale versions processed; 2 assets finished; 4 alt texts saved.',
       dismissOnPageChange: true,
       dismissAfterTimeout: 5000,
     });

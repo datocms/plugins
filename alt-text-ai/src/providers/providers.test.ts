@@ -378,6 +378,63 @@ describe('alt text providers', () => {
     await expect(request).rejects.not.toThrow('do-not-expose-this');
   });
 
+  it('reports an expired OpenAI key when the browser blocks the generation response', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (url) => {
+      if (String(url).endsWith('/responses')) {
+        throw new TypeError('Failed to fetch');
+      }
+      return jsonResponse(
+        {
+          error: {
+            message:
+              'Your API key has expired. Create a new API key to continue.',
+          },
+        },
+        401,
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = createAltTextProvider({
+      provider: 'openai',
+      apiKey: 'expired-key',
+      model: 'gpt-5.4-mini',
+    });
+
+    await expect(provider.generate(input)).rejects.toMatchObject({
+      provider: 'openai',
+      code: 'auth',
+      status: 401,
+      message: expect.stringContaining('Your API key has expired'),
+    });
+    expect(String(fetchMock.mock.calls[1]?.[0])).toBe(
+      'https://api.openai.com/v1/models',
+    );
+  });
+
+  it('keeps the network error when the OpenAI key still works', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (url) => {
+        if (String(url).endsWith('/responses')) {
+          throw new TypeError('Failed to fetch');
+        }
+        return jsonResponse({ data: [{ id: 'gpt-5.4-mini' }] });
+      }),
+    );
+
+    const provider = createAltTextProvider({
+      provider: 'openai',
+      apiKey: 'working-key',
+      model: 'gpt-5.4-mini',
+    });
+
+    await expect(provider.generate(input)).rejects.toMatchObject({
+      provider: 'openai',
+      code: 'network',
+    });
+  });
+
   it('rejects successful responses that contain no alt text', async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
