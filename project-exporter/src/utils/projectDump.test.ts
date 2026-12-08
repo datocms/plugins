@@ -80,6 +80,8 @@ function createClient(
     actor?: Record<string, unknown>;
     role?: Record<string, unknown>;
     totals?: (modelId: string) => number | undefined;
+    /** Uploads besides the photo. */
+    uploads?: Record<string, unknown>[];
   } = {},
 ) {
   const current: Record<string, Resource[]> = {
@@ -101,7 +103,10 @@ function createClient(
       md5,
       size: assetBytes.byteLength,
       upload_collection: null,
+      mux_playback_id: null,
+      mux_mp4_highest_res: null,
     },
+    ...(options.uploads ?? []),
   ];
   const request = vi.fn(async ({ queryParams }: { queryParams: unknown }) => {
     const query = queryParams as {
@@ -349,6 +354,67 @@ test('refuses a role that cannot read everything before writing anything', async
     new IncompleteAccessError('every record of the tag model'),
   );
   expect(workspace.files.size).toBe(0);
+  expect(workspace.downloads).toEqual([]);
+});
+
+const blockedVideo = {
+  id: 'u2',
+  url: 'https://www.datocms-assets.com/1/clip.mp4',
+  filename: 'clip.mp4',
+  md5: 'f'.repeat(32),
+  size: 3,
+  upload_collection: null,
+  mux_playback_id: 'playback',
+  mux_mp4_highest_res: 'high',
+};
+const streamingCopy = new TextEncoder().encode('streaming copy');
+
+/** Answers as a project that blocks original videos, with a streaming copy. */
+function blockOriginalVideos() {
+  fetchMock.mockImplementation(async (input: string) => {
+    const url = new URL(input);
+    if (url.host === 'stream.mux.com') return new Response(streamingCopy);
+    if (url.pathname.endsWith('.mp4'))
+      return new Response('Serving raw videos is disabled by admin', {
+        status: 422,
+      });
+    return new Response(assetBytes);
+  });
+}
+
+test('stores the streaming copy of a video whose original the project blocks, and says so', async () => {
+  fixture.client = createClient({ uploads: [blockedVideo] });
+  blockOriginalVideos();
+  const progress: string[] = [];
+
+  const { manifest, streamingCopies } = await exportProjectDump({
+    ...exportArgs,
+    onProgress: (_, message) => progress.push(message),
+  });
+
+  const zip = await readZip(workspace.downloads[0].blob);
+  expect(await zip.bytes('assets/u2/clip.mp4')).toEqual(streamingCopy);
+  expect(await zip.bytes('assets/u1/photo.jpg')).toEqual(assetBytes);
+  // The upload's line still describes the original.
+  expect((await zip.lines('uploads/000001.jsonl'))[1]).toEqual(
+    expect.objectContaining({ id: 'u2', md5: blockedVideo.md5, size: 3 }),
+  );
+  expect(streamingCopies).toBe(1);
+  expect(manifest.counts.uploads).toBe(2);
+  expect(progress.at(-1)).toMatch(
+    /exported: 3 records and 2 assets\. 1 video was exported as its streaming copy, because the project blocks original video files\.$/,
+  );
+});
+
+test('stops, naming the video, when a blocked video has no streaming copy', async () => {
+  fixture.client = createClient({
+    uploads: [{ ...blockedVideo, mux_mp4_highest_res: null }],
+  });
+  blockOriginalVideos();
+
+  await expect(exportProjectDump(exportArgs)).rejects.toThrow(
+    'Asset u2 could not be downloaded: The project blocks the original file of the video clip.mp4, and the video has no streaming copy to export instead.',
+  );
   expect(workspace.downloads).toEqual([]);
 });
 

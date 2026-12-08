@@ -16,6 +16,8 @@ type FixtureUpload = {
   size?: number;
   md5?: string;
   url?: string;
+  mux_playback_id?: string | null;
+  mux_mp4_highest_res?: string | null;
   default_field_metadata?: Record<string, unknown>;
   custom_data?: Record<string, unknown>;
 };
@@ -56,6 +58,13 @@ const upload = (index: number, bytes: number[]): FixtureUpload => ({
   url: `https://www.datocms-assets.com/${index}.bin`,
 });
 
+const bodies: Record<string, number[]> = {
+  '1.bin': [0, 1, 255],
+  '2.bin': [128, 4],
+};
+const original = (input: string) =>
+  new Response(new Uint8Array(bodies[new URL(input).pathname.slice(1)] ?? []));
+
 beforeEach(() => {
   workspace = new MemoryWorkspace();
   fixtures.workspace = workspace;
@@ -77,14 +86,7 @@ beforeEach(() => {
       async ({ page }: { page: { limit: number; offset: number } }) =>
         fixtures.uploads.slice(page.offset, page.offset + page.limit),
     );
-  const bodies: Record<string, number[]> = {
-    '1.bin': [0, 1, 255],
-    '2.bin': [128, 4],
-  };
-  fetchMock = vi.fn(async (input: string) => {
-    const name = new URL(input).pathname.slice(1);
-    return new Response(new Uint8Array(bodies[name] ?? []));
-  });
+  fetchMock = vi.fn(async (input: string) => original(input));
   vi.stubGlobal('fetch', fetchMock);
   vi.stubGlobal('window', {
     localStorage: {
@@ -180,6 +182,73 @@ test('lists an asset that cannot be downloaded and still delivers the others', a
     }),
   ]);
   expect(fixtures.storage.has(LAST_ASSET_EXPORT_STORAGE_KEY)).toBe(false);
+});
+
+const blockedVideo: FixtureUpload = {
+  id: 'upload-3',
+  filename: 'clip.mp4',
+  size: 3,
+  md5: 'f'.repeat(32),
+  url: 'https://www.datocms-assets.com/clip.mp4',
+  mux_playback_id: 'playback',
+  mux_mp4_highest_res: 'high',
+};
+
+/** Answers as a project that blocks original videos, with a streaming copy. */
+function blockOriginalVideos() {
+  fetchMock.mockImplementation(async (input: string) => {
+    const url = new URL(input);
+    if (url.host === 'stream.mux.com')
+      return new Response(new Uint8Array([7, 7, 7, 7, 7]));
+    if (url.pathname.endsWith('.mp4'))
+      return new Response('Serving raw videos is disabled by admin', {
+        status: 422,
+      });
+    return original(input);
+  });
+}
+
+test('exports the streaming copy of a video whose original the project blocks, and says so', async () => {
+  fixtures.uploads.push(blockedVideo);
+  blockOriginalVideos();
+  const progress: string[] = [];
+
+  await downloadAllAssets('token', 'sandbox', undefined, (_, message) =>
+    progress.push(message),
+  );
+
+  const zip = await readZip(workspace.downloads[0].blob);
+  expect(await zip.bytes('u_upload-3__clip.mp4')).toEqual(
+    new Uint8Array([7, 7, 7, 7, 7]),
+  );
+  const manifest = await zip.manifest();
+  expect(manifest.streamingCopies).toEqual(['upload-3']);
+  expect(manifest.failedAssets).toEqual([]);
+  expect(progress.at(-1)).toMatch(
+    /^Completed asset export: 3 assets in allAssets\..+\.zip\. 1 video was exported as its streaming copy, because the project blocks original video files\.$/,
+  );
+  expect(fetchMock.mock.calls.map(([input]) => input)).toContain(
+    'https://stream.mux.com/playback/high.mp4',
+  );
+});
+
+test('lists a blocked video with no streaming copy by name and still delivers the others', async () => {
+  fixtures.uploads.push({ ...blockedVideo, mux_playback_id: null });
+  blockOriginalVideos();
+
+  await expect(
+    downloadAllAssets('token', 'sandbox', undefined),
+  ).rejects.toThrow('Asset export incomplete: 2/3 assets exported; 1 failed.');
+  const manifest = await (await readZip(workspace.downloads[0].blob)).manifest();
+  expect(manifest.streamingCopies).toEqual([]);
+  expect(manifest.failedAssets).toEqual([
+    expect.objectContaining({
+      sourceUploadId: 'upload-3',
+      message: expect.stringContaining(
+        'The project blocks the original file of the video clip.mp4, and the video has no streaming copy to export instead.',
+      ),
+    }),
+  ]);
 });
 
 test('stops without downloading when the asset list changes while it is read', async () => {

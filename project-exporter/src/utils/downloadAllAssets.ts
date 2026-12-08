@@ -1,6 +1,6 @@
 import { buildClient, type Client } from '@datocms/cma-client-browser';
 import { BlobReader } from '@zip.js/zip.js';
-import { downloadAssetFile, originalFileUrl } from './assetDownload';
+import { downloadAsset, streamingCopiesNote } from './assetDownload';
 import {
   ASSET_EXPORT_VERSION,
   ASSET_MANIFEST_FILENAME,
@@ -26,6 +26,8 @@ type PendingAsset = {
   url: string | null;
   size: number | null;
   md5: string | null;
+  mux_playback_id: string | null;
+  mux_mp4_highest_res: string | null;
 };
 
 // Workspace files besides the zip: the manifest, written while uploads are
@@ -90,6 +92,8 @@ async function scanAssets(
         url: entry.url,
         size: entry.size,
         md5: entry.checksum,
+        mux_playback_id: upload.mux_playback_id,
+        mux_mp4_highest_res: upload.mux_mp4_highest_res,
       });
     }
     offset += uploads.length;
@@ -131,7 +135,8 @@ async function verifyFinalAssetCount(
 /**
  * Writes every asset file and the manifest into the workspace zip `filename`.
  * An asset that cannot be downloaded is listed in the manifest's
- * `failedAssets`; anything else stops the export.
+ * `failedAssets`, and a video written as its streaming copy in
+ * `streamingCopies`; anything else stops the export.
  */
 async function writeAssetZip(args: {
   client: ExportClient;
@@ -156,6 +161,7 @@ async function writeAssetZip(args: {
 
   const zip = await workspace.zip(args.filename);
   const failures: AssetExportFailure[] = [];
+  const streamingCopies: string[] = [];
   for (let index = 0; index < assets.length; index++) {
     throwIfAborted(signal);
     const asset = assets[index];
@@ -163,12 +169,21 @@ async function writeAssetZip(args: {
     try {
       if (!asset.url) throw new Error('Asset does not have a downloadable URL');
       // biome-ignore lint/performance/noAwaitInLoops: One download at a time keeps a single asset file on disk besides the zip.
-      file = await downloadAssetFile(
-        originalFileUrl(asset.url),
+      const download = await downloadAsset(
+        {
+          url: asset.url,
+          filename: asset.originalFilename,
+          size: asset.size,
+          md5: asset.md5,
+          mux_playback_id: asset.mux_playback_id,
+          mux_mp4_highest_res: asset.mux_mp4_highest_res,
+        },
         workspace,
         ASSET_FILE,
-        { signal, expectedBytes: asset.size, md5: asset.md5 },
+        signal,
       );
+      file = download.file;
+      if (download.streamingCopy) streamingCopies.push(asset.sourceUploadId);
     } catch (error) {
       throwIfAborted(signal);
       failures.push({
@@ -191,7 +206,7 @@ async function writeAssetZip(args: {
   throwIfAborted(signal);
   const issues = await verifyFinalAssetCount(client, expectedAssets, signal);
   await write(
-    `],"failedAssets":${JSON.stringify(failures)},"issues":${JSON.stringify(issues)}}`,
+    `],"failedAssets":${JSON.stringify(failures)},"streamingCopies":${JSON.stringify(streamingCopies)},"issues":${JSON.stringify(issues)}}`,
   );
   await manifest.close();
   onProgress?.(95, 'Finishing the zip file...');
@@ -201,7 +216,7 @@ async function writeAssetZip(args: {
   );
   await zip.close();
   await workspace.remove(MANIFEST_FILE);
-  return { totalAssets: assets.length, failures, issues };
+  return { totalAssets: assets.length, failures, streamingCopies, issues };
 }
 
 export default async function downloadAllAssets(
@@ -252,7 +267,7 @@ export default async function downloadAllAssets(
   }
   await workspace.download(filename);
 
-  const { totalAssets, failures, issues } = result;
+  const { totalAssets, failures, streamingCopies, issues } = result;
   if (failures.length || issues.length) {
     throw new Error(
       `Asset export incomplete: ${totalAssets - failures.length}/${totalAssets} assets exported; ${failures.length} failed.${issues.length ? ` ${issues.join('; ')}.` : ''} The zip's ${ASSET_MANIFEST_FILENAME} lists them.`,
@@ -269,6 +284,6 @@ export default async function downloadAllAssets(
   });
   onProgress?.(
     100,
-    `Completed asset export: ${totalAssets} assets in ${filename}.`,
+    `Completed asset export: ${totalAssets} assets in ${filename}.${streamingCopiesNote(streamingCopies.length)}`,
   );
 }

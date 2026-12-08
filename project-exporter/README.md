@@ -28,6 +28,8 @@ The progress bar shows each step, and **Cancel export** stops it without downloa
 
 When it's done, the dump downloads as one zip, such as `1791556200_main.dump-records.zip`, and a notice sums it up: "Project dump … exported: 82 records and 108 assets." Without asset files, the dump holds asset metadata and URLs only, so it can't bring back an asset deleted from the project.
 
+A project hands out the original file of a video only while **Block serving URLs for raw video assets** is off in its **Asset CDN settings**, and it is on by default. With it on, a dump with asset files holds each video's streaming copy, which is another encoding of the same video and can be of lower quality, and the notice says how many. To export the originals, turn the setting off for the time of the export; it takes about a minute to apply.
+
 Use the dump as the source of a content diff with any environment that has the same schema (the same locales, models and fields):
 
 ```sh
@@ -104,7 +106,7 @@ Different on purpose, or not possible through the API:
 - **Update and publication dates, version history and creators** are those of the import. The API can set a creator only to someone who exists in the destination, and a duplicated project gets new collaborators and API tokens.
 - **Empty booleans**: in a project without the *Improved boolean fields* update, a boolean field that was never set reads as `false` after the import, because the API stores an empty boolean as `false`.
 - **Numeric IDs**: older projects have records and assets with numeric IDs, which the API does not accept for new content. Each of those gets a new ID, every link and reference to it is updated, and when the import ends you can download a CSV with each old ID next to its new one. Download it before leaving the screen.
-- **Videos**: a project hands out the original file of a video only while **Block serving URLs for raw video assets** is off in its **Asset CDN settings**, and it is on by default. With it on, videos are imported from their streaming copy, which is another encoding of the same video and can be of lower quality; the plugin tells you before the import and lists them afterwards. To import the originals, turn the setting off in the source project for the time of the import; it takes about a minute to apply. A video's poster frame is set once the destination has processed the video; if its plan has no video processing, the plugin lists the videos left without one.
+- **Videos**: a project hands out the original file of a video only while **Block serving URLs for raw video assets** is off in its **Asset CDN settings**, and it is on by default. With it on, a dump with asset files already holds the streaming copy of each video, and a dump without them makes the import download that copy. It is another encoding of the same video and can be of lower quality; the plugin says how many videos it exported that way, tells you before an import that downloads them, and lists them afterwards. To keep the originals, turn the setting off in the source project for the time of the export or the import; it takes about a minute to apply. A video's poster frame is set once the destination has processed the video; if its plan has no video processing, the plugin lists the videos left without one.
 - **Webhooks** of the destination project are called for every imported record and asset. Disable them first if that is not wanted.
 
 ## Export in other formats
@@ -141,7 +143,7 @@ A project dump is a zip of JSON Lines, the same `content:export` writes:
 └── assets/<id>/<filename>    asset files, only in a dump with asset files
 ```
 
-Record versions are the CMA's resources exactly as `GET /items?nested=true` returns them, with scheduled publication and unpublishing in the current version's `meta`. Asset files are the originals, checked against their MD5.
+Record versions are the CMA's resources exactly as `GET /items?nested=true` returns them, with scheduled publication and unpublishing in the current version's `meta`. Asset files are the originals, checked against their MD5. A video whose original the project blocks is stored as its streaming copy (`https://stream.mux.com/<mux_playback_id>/<mux_mp4_highest_res>.mp4`), which has neither the `md5` nor the `size` of its upload.
 
 The other formats are not dumps. A JSON file holds the `records` as the Content Management API returns them, nested blocks included, plus:
 
@@ -154,7 +156,7 @@ CSV, XML and XLSX files hold only the records. In CSV and XLSX, each top-level r
 
 Big record exports are split into parts and download as one ZIP with every part and a `.manifest.json` listing them. In a split JSON export, every part repeats the schema and configuration, and reference paths point into that part's `records`. Configuration the plugin couldn't read is listed in `projectConfiguration.warnings`.
 
-The asset ZIP names files `u_<uploadId>__<filename>` and includes a `manifest.json` that maps every file to its upload ID, filename and metadata. Assets that can't be downloaded are left out and listed in its `failedAssets`. To rebuild a project from these files, import the assets first and map old upload IDs to new ones, then create the records, then resolve links with `referenceIndex`.
+The asset ZIP names files `u_<uploadId>__<filename>` and includes a `manifest.json` that maps every file to its upload ID, filename and metadata. Assets that can't be downloaded are left out and listed in its `failedAssets`. Videos stored as their streaming copy, because the project blocks their original files, are listed by upload ID in its `streamingCopies`. To rebuild a project from these files, import the assets first and map old upload IDs to new ones, then create the records, then resolve links with `referenceIndex`.
 
 ## Good to know
 

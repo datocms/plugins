@@ -58,7 +58,9 @@ export type UploadLine = {
 };
 
 /** Where a video's streaming copy can be downloaded as one file, if any. */
-export function streamingCopyUrl(upload: UploadLine): string | null {
+export function streamingCopyUrl(
+  upload: Pick<UploadLine, 'mux_playback_id' | 'mux_mp4_highest_res'>,
+): string | null {
   return upload.mux_playback_id && upload.mux_mp4_highest_res
     ? `https://stream.mux.com/${upload.mux_playback_id}/${upload.mux_mp4_highest_res}.mp4`
     : null;

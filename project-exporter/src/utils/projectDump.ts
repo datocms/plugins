@@ -1,7 +1,11 @@
 import { buildClient, type Client } from '@datocms/cma-client-browser';
 import { BlobReader, TextReader, type ZipWriter } from '@zip.js/zip.js';
 import { DUMP_FORMAT, DUMP_VERSION } from '../import/dump/format';
-import { downloadAssetFile, originalFileUrl } from './assetDownload';
+import {
+  type AssetSource,
+  downloadAsset,
+  streamingCopiesNote,
+} from './assetDownload';
 import { mapWithConcurrency, throwIfAborted } from './exportRuntime';
 import { ExportWorkspace } from './exportWorkspace';
 import { PLUGIN_VERSION } from './recordExport';
@@ -44,13 +48,7 @@ type Model = {
   workflowId: string | null;
   nested: boolean;
 };
-type Asset = {
-  id: string;
-  url: string;
-  filename: string;
-  md5: string;
-  size: number;
-};
+type Asset = AssetSource & { id: string };
 
 class ContentChangedError extends Error {
   constructor(detail: string) {
@@ -389,6 +387,8 @@ async function writeUploads({ client, zip, signal }: DumpWriter) {
           filename: upload.filename,
           md5: upload.md5,
           size: upload.size,
+          mux_playback_id: upload.mux_playback_id,
+          mux_mp4_highest_res: upload.mux_mp4_highest_res,
         });
       }
     },
@@ -407,12 +407,17 @@ async function writeUploads({ client, zip, signal }: DumpWriter) {
   return { assets, uploads: uploads.count, collections: collections.count };
 }
 
-/** Every asset's original file, checked against its MD5. */
+/**
+ * Every asset's original file, checked against its MD5, or the streaming copy
+ * of a video whose original the project does not serve. Resolves with how
+ * many videos were written as their streaming copy.
+ */
 async function writeAssetFiles(
   { workspace, zip, signal }: DumpWriter,
   assets: Asset[],
   progress: PhaseProgress,
-): Promise<void> {
+): Promise<number> {
+  let streamingCopies = 0;
   for (let index = 0; index < assets.length; index++) {
     throwIfAborted(signal);
     const asset = assets[index];
@@ -423,12 +428,14 @@ async function writeAssetFiles(
     let file: File;
     try {
       // biome-ignore lint/performance/noAwaitInLoops: One download at a time keeps a single asset file on disk besides the zip.
-      file = await downloadAssetFile(
-        originalFileUrl(asset.url),
+      const download = await downloadAsset(
+        asset,
         workspace,
         ASSET_FILE,
-        { signal, expectedBytes: asset.size, md5: asset.md5 },
+        signal,
       );
+      file = download.file;
+      if (download.streamingCopy) streamingCopies++;
     } catch (error) {
       throwIfAborted(signal);
       throw new Error(
@@ -442,6 +449,7 @@ async function writeAssetFiles(
     );
   }
   await workspace.remove(ASSET_FILE);
+  return streamingCopies;
 }
 
 async function writeDump(args: {
@@ -453,7 +461,7 @@ async function writeDump(args: {
   includeAssets: boolean;
   onProgress?: Progress;
   signal?: AbortSignal;
-}): Promise<DumpManifest> {
+}): Promise<{ manifest: DumpManifest; streamingCopies: number }> {
   const { client, workspace, includeAssets, onProgress } = args;
   const recordsEnd = includeAssets ? 45 : 85;
   const uploadsEnd = includeAssets ? 50 : 98;
@@ -479,8 +487,9 @@ async function writeDump(args: {
   );
   onProgress?.(recordsEnd, 'Reading asset metadata...');
   const { assets, uploads, collections } = await writeUploads(writer);
-  if (includeAssets)
-    await writeAssetFiles(writer, assets, phase(uploadsEnd, 98, onProgress));
+  const streamingCopies = includeAssets
+    ? await writeAssetFiles(writer, assets, phase(uploadsEnd, 98, onProgress))
+    : 0;
 
   onProgress?.(98, 'Finishing the dump...');
   const { data } = site as unknown as { data: Resource };
@@ -499,7 +508,7 @@ async function writeDump(args: {
     new TextReader(`${JSON.stringify(manifest, null, 2)}\n`),
   );
   await zip.close();
-  return manifest;
+  return { manifest, streamingCopies };
 }
 
 /**
@@ -516,7 +525,12 @@ export async function exportProjectDump(args: {
   includeAssets: boolean;
   onProgress?: Progress;
   signal?: AbortSignal;
-}): Promise<{ filename: string; manifest: DumpManifest }> {
+}): Promise<{
+  filename: string;
+  manifest: DumpManifest;
+  /** Videos whose file in the dump is their streaming copy. */
+  streamingCopies: number;
+}> {
   const client = buildClient({
     apiToken: args.apiToken,
     environment: args.environment,
@@ -524,17 +538,18 @@ export async function exportProjectDump(args: {
   });
   const workspace = await ExportWorkspace.open();
   const filename = `${Math.floor(Date.now() / 1000)}_${args.environment}.dump-records${args.includeAssets ? '-assets' : ''}.zip`;
-  let manifest: DumpManifest;
+  let dump: Awaited<ReturnType<typeof writeDump>>;
   try {
-    manifest = await writeDump({ ...args, client, workspace, filename });
+    dump = await writeDump({ ...args, client, workspace, filename });
   } catch (error) {
     await workspace.clear();
     throw error;
   }
   await workspace.download(filename);
+  const { manifest, streamingCopies } = dump;
   args.onProgress?.(
     100,
-    `Project dump ${filename} exported: ${manifest.counts.records} records and ${manifest.counts.uploads} assets.`,
+    `Project dump ${filename} exported: ${manifest.counts.records} records and ${manifest.counts.uploads} assets.${streamingCopiesNote(streamingCopies)}`,
   );
-  return { filename, manifest };
+  return { filename, manifest, streamingCopies };
 }
