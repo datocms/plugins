@@ -2,7 +2,7 @@
 
 Store a date and time together with the time zone it belongs to. Editors pick a date, a time and an IANA time zone, and a JSON field saves the moment with its zone, its UTC offset and ready-made date and time strings.
 
-![An Event record whose Starts at field shows 18/03/2027 10:00 next to the America/Los_Angeles (UTC-8, Pacific Time) time zone](docs/record-editor.png)
+![An Event record whose Starts at field shows 03/18/2027 10:00:00 next to the America/Los_Angeles (UTC-8, Pacific Time) time zone](docs/record-editor.png)
 
 - **Keeps the original time zone**: the zone and offset you pick stay as entered, for every editor and every API.
 - **Every IANA time zone**: grouped by region, with current offsets and local names, and a search box.
@@ -26,7 +26,7 @@ The plugin has no settings.
 
 ## Picking a date, time and time zone
 
-1. Set **Date & time** with your browser's date and time picker, or type it in.
+1. Set **Date & time** in DatoCMS's own date and time input: type it in, or pick the day from its calendar.
 2. Open **Time zone** and pick the zone the date and time belong to.
 
 The list starts with three suggestions: **UTC**, **This project** (the time zone set in the environment's **Locales & timezone** settings) and **Your browser**. Then come all the IANA time zones, grouped by region and sorted by UTC offset. Type to search: the search matches the zone ID, the offset and the zone's name, so "pacific", "rome" or "utc+9" all work.
@@ -67,7 +67,7 @@ new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeStyle: 'short', timeZo
 
 ## Languages
 
-The labels and the time zone names follow the editor's DatoCMS interface language: English, Italian, German, French, Czech, Dutch, Portuguese and Spanish, with English for any other language. The date and time input is your browser's own, so its format follows your browser's language settings.
+The labels and the time zone names follow the editor's DatoCMS interface language: English, Italian, German, French, Czech, Dutch, Portuguese and Spanish, with English for any other language. The date and time input is DatoCMS's own, so its date format follows the editor's date settings in DatoCMS.
 
 ## Good to know
 
