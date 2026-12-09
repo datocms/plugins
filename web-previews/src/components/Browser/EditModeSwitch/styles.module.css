@@ -7,31 +7,38 @@
   gap: var(--spacing-m);
 }
 
-/* A text and its widest version in one cell: the cell is as wide as the
-   widest, and only the text shows, next to the switch (the label starts
-   there, the hint ends there). The widest is hidden from screen readers too */
-.stable,
-.stableEnd {
+/* The label and the text that gives it its width, in one cell: the cell is
+   as wide as the hidden text, and the label, which counts for no width,
+   starts next to the switch. The hidden text is hidden from screen readers
+   too */
+.stable {
   display: grid;
   align-items: center;
   justify-items: start;
 }
 
-.stableEnd {
-  justify-items: end;
-}
-
-.stable > *,
-.stableEnd > * {
+.stable > * {
   grid-area: 1 / 1;
+  white-space: nowrap;
 }
 
-.widest {
+.stable > :first-child {
+  width: 0;
+}
+
+.room {
   visibility: hidden;
 }
 
-/* The hint of a switch that doesn't work yet keeps its place, so the bar
-   doesn't move when the page connects, and doesn't show */
-.idle {
+/* The hint is a box of its own, so its smaller text is in the middle of
+   the bar, not on the baseline of a larger line */
+.hint,
+.idleHint {
+  display: flex;
+}
+
+/* The hint of a page that loads keeps its place, so the bar doesn't move
+   when the page connects, and doesn't show */
+.idleHint {
   visibility: hidden;
 }

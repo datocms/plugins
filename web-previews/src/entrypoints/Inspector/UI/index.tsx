@@ -2,7 +2,7 @@ import type { RenderInspectorCtx } from 'datocms-plugin-sdk';
 import { useCtx } from 'datocms-react-ui/Canvas';
 import Pane from 'datocms-react-ui/Pane';
 import Toolbar from 'datocms-react-ui/Toolbar';
-import { useEffect, useMemo } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 import {
   useCompactVisualTabBar,
   useNarrowVisualTabBar,
@@ -21,6 +21,7 @@ import {
   normalizeParameters,
   type Parameters,
 } from '../../../types';
+import { useButtonInk } from '../../../utils/ink';
 import { normalizePathForVisualEditing } from '../../../utils/normalizePathForVisualEditing';
 import { useContentLink } from '../ContentLinkContext';
 import AddressBar from './AddressBar';
@@ -63,6 +64,22 @@ function useLogStalledPreview(contentLink: ContentLink) {
       );
     }
   }, [stalled]);
+}
+
+/**
+ * The cell of a ghost button of the bar: refresh, a menu. It measures where
+ * the drawing of its button starts and ends, so its padding puts what shows,
+ * not the box of the button, at the distance of the bar from a hairline
+ */
+function ButtonCell({ children }: { children: ReactNode }) {
+  const cell = useRef<HTMLDivElement>(null);
+  useButtonInk(cell);
+
+  return (
+    <div ref={cell} className={styles.buttons}>
+      {children}
+    </div>
+  );
 }
 
 /**
@@ -164,13 +181,13 @@ const UI = () => {
           <div className={styles.row}>
             {visualEditingFrontends.length > 1 && (
               <>
-                <div className={styles.buttons}>
+                <ButtonCell>
                   <FrontendSelector
                     frontends={visualEditingFrontends}
                     currentFrontend={selectedFrontend}
                     onChange={changeFrontend}
                   />
-                </div>
+                </ButtonCell>
                 <Toolbar.Divider />
               </>
             )}
@@ -183,14 +200,14 @@ const UI = () => {
               />
             </div>
             <Toolbar.Divider />
-            <div className={styles.buttons}>
+            <ButtonCell>
               <Toolbar.Button
                 iconOnly
                 icon={ReloadIcon}
                 label="Refresh the preview"
                 onClick={reloadIframe}
               />
-            </div>
+            </ButtonCell>
             {/* A menu that hides has no cell and no hairline. It still
                 renders, to bring the preview back to the fit */}
             {viewportMenuHidden ? (
@@ -198,7 +215,7 @@ const UI = () => {
             ) : (
               <>
                 <Toolbar.Divider />
-                <div className={styles.buttons}>{viewportMenu}</div>
+                <ButtonCell>{viewportMenu}</ButtonCell>
               </>
             )}
             <Toolbar.Divider />
@@ -215,6 +232,7 @@ const UI = () => {
                 }
                 onToggle={handleToggleClickToEdit}
                 disabledReason={disabledReason(contentLink)}
+                loading={contentLink.type === 'connecting'}
               />
             </div>
           </div>

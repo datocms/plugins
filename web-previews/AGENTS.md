@@ -91,7 +91,7 @@ Use the custom DatoCMS admin origin instead when applicable. If `frame-ancestors
 1. Add a `Toolbar.Button` in `SidebarFrame/WebsitePreview.tsx` or `Inspector/UI/index.tsx`
 2. Use Lucide icons from `lucide-react`, exported under a plugin name from `src/icons.tsx` (`utils/render.tsx` draws them at 1em through a `LucideProvider`)
 3. Follow pattern: `<Toolbar.Button iconOnly icon={...} label="..." onClick={...} />`
-4. In the bar of the Visual tab every control has a cell of its own, with a `Toolbar.Divider` between two cells. The comment at the top of `Inspector/UI/styles.module.css` gives the one rule for every empty space of that bar: keep it
+4. In the bar of the Visual tab every control has a cell of its own, with a `Toolbar.Divider` between two cells. The comment at the top of `Inspector/UI/styles.module.css` gives the one rule for every empty space of that bar: keep it. The distances count from what shows (the stroke of an icon, a letter), not from a box: a button goes in a `ButtonCell`, which measures the drawing of its button (`src/utils/ink.ts`)
 
 ### Fetching Preview Links
 See `utils/common.ts` `useStatusByFrontend()`:

@@ -11,11 +11,17 @@
 }
 
 /* The globe is quiet, as the host that follows it: the path is the part to
-   read. The icon is 1em of the text of the address */
+   read. The icon is 1em of the text of the address.
+
+   The globe is a circle of radius 10 with a stroke of 2, in a box of 24: it
+   leaves 1/24 of the box empty on each side. The box gives that back, so
+   the distances of the bar count from the circle: its distance from the
+   start of the bar, and the gap before the address */
 .icon {
   display: inline-flex;
   flex: none;
   align-items: center;
+  margin-inline: calc(-1em / 24);
   font-size: var(--font-size-m);
   color: var(--color--ink-subtle);
 }

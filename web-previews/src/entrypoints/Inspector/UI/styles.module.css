@@ -1,12 +1,13 @@
 /* The bar of the Visual tab: one row of cells, one control in each, with a
    hairline of the full height of the bar between two cells.
 
-   One rule gives every empty space of the row. What shows (a text, an icon)
-   stays --spacing-l away from every vertical edge: a hairline, or an end of
-   the bar. A ghost button draws nothing around its content until the pointer
-   is over it, and its own padding is --spacing-m: the box of a button stays
-   --spacing-m away from a hairline, so its content is --spacing-l away too,
-   and its hover surface never touches the line.
+   One rule gives every empty space of the row. What shows (a text, the
+   stroke of an icon) is --spacing-l away from every vertical edge: a
+   hairline, or an end of the bar. The distance counts from the drawing, not
+   from a box: a ghost button draws nothing around its content until the
+   pointer is over it, and an icon leaves a part of its box empty. So a cell
+   takes off its padding the distance between the box of its control and the
+   drawing in it (--ink-start, --ink-end).
 
    Inside a cell, the parts that make one control keep --spacing-m between
    them: the globe and the address; the hint, the switch and its label. */
@@ -18,18 +19,27 @@
   min-width: 0;
 }
 
-/* A cell of text: the address, edit mode */
 .address,
-.text {
+.text,
+.buttons {
   --edge-distance: var(--spacing-l);
+  --ink-start: 0px;
+  --ink-end: 0px;
+  --pad-floor: 0px;
+  --pad-start: max(
+    var(--pad-floor),
+    calc(var(--edge-distance) - var(--ink-start))
+  );
+  --pad-end: max(var(--pad-floor), calc(var(--edge-distance) - var(--ink-end)));
 
   display: flex;
   align-items: center;
-  padding-inline: var(--edge-distance);
+  padding-inline: var(--pad-start) var(--pad-end);
 }
 
-/* The address takes the free width, and gets narrower before the other
-   cells do */
+/* A cell of text: the address, edit mode. The drawing starts where the box
+   does. The address takes the free width, and gets narrower before the
+   other cells do */
 .address {
   flex: 1;
   min-width: 0;
@@ -39,14 +49,16 @@
   flex: none;
 }
 
-/* A cell of a ghost button: the frontend, refresh, the size */
+/* A cell of a ghost button: the frontend, refresh, the size. The cell
+   measures the two distances of its button (see useButtonInk); until then
+   they are the padding of a toolbar button. The box of the button, which
+   shows under the pointer, keeps --spacing-s from a hairline at least */
 .buttons {
-  --edge-distance: var(--spacing-m);
+  --ink-start: 0.8em;
+  --ink-end: 0.8em;
+  --pad-floor: var(--spacing-s);
 
-  display: flex;
   flex: none;
-  align-items: center;
-  padding-inline: var(--edge-distance);
 }
 
 /* At an end of the bar the toolbar gives its own inset to the row: there a
@@ -54,16 +66,17 @@
    the end of the bar is its distance from a hairline. */
 .row > :first-child {
   padding-inline-start: 0;
-  margin-inline-start: calc(var(--edge-distance) - var(--Toolbar-inset));
+  margin-inline-start: calc(var(--pad-start) - var(--Toolbar-inset));
 }
 
 .row > :last-child {
   padding-inline-end: 0;
-  margin-inline-end: calc(var(--edge-distance) - var(--Toolbar-inset));
+  margin-inline-end: calc(var(--pad-end) - var(--Toolbar-inset));
 }
 
-/* In a narrow frame the two distances halve, so the path of the page keeps a
-   width that shows a path. The query reads the width of the frame. */
+/* In a narrow frame the distance halves, and a button keeps only the least
+   room around its box, so the path of the page keeps a width that shows a
+   path. The query reads the width of the frame. */
 @media (max-width: 599.98px) {
   .address,
   .text {
@@ -71,6 +84,6 @@
   }
 
   .buttons {
-    --edge-distance: var(--spacing-s);
+    --edge-distance: 0px;
   }
 }
