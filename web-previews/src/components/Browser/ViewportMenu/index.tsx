@@ -56,6 +56,16 @@ function describe(choice: ViewportChoice) {
 }
 
 /**
+ * A frame narrower than `minWidth` has no room for the sizes: the menu hides,
+ * and the preview fits the frame. A bar that gives the menu a cell of its
+ * own reads this to hide the cell too. The query reads the width of the
+ * frame. With no minimum it never matches
+ */
+export function useViewportMenuHidden(minWidth = 0): boolean {
+  return useMediaQuery(`(max-width: ${minWidth - 0.02}px)`).matches;
+}
+
+/**
  * The menu of the sizes of the preview: fit to the free space, the presets
  * of the plugin settings, or a size that the user types.
  */
@@ -72,8 +82,7 @@ export function ViewportMenu({
   );
   const { icon, label, named } = describe(value);
 
-  // The query reads the width of the frame. With no minimum it never matches
-  const tooNarrow = useMediaQuery(`(max-width: ${minWidth - 0.02}px)`).matches;
+  const tooNarrow = useViewportMenuHidden(minWidth);
 
   useEffect(() => {
     if (tooNarrow && value !== 'responsive') {

@@ -9,7 +9,10 @@ import {
 } from '../../../components/Browser/compactBar';
 import { EditModeSwitch } from '../../../components/Browser/EditModeSwitch';
 import { PreviewFrame } from '../../../components/Browser/PreviewFrame';
-import { ViewportMenu } from '../../../components/Browser/ViewportMenu';
+import {
+  useViewportMenuHidden,
+  ViewportMenu,
+} from '../../../components/Browser/ViewportMenu';
 import { useViewport } from '../../../components/Browser/viewport';
 import { ReloadIcon } from '../../../icons';
 import {
@@ -64,7 +67,8 @@ function useLogStalledPreview(contentLink: ContentLink) {
 
 /**
  * The Visual tab: the toolbar with the address of the page and the controls
- * of the preview, then the website.
+ * of the preview, then the website. The address has no box, so the bar is a
+ * plain toolbar, with buttons of the size of every other toolbar.
  */
 const UI = () => {
   const ctx = useCtx<RenderInspectorCtx>();
@@ -113,10 +117,23 @@ const UI = () => {
   // changes
   const viewport = useViewport();
   // In a narrow frame the viewport trigger shows only its icon (the icon of
-  // its choice), and in a very narrow one edit mode drops the hint of the Alt
+  // its choice), and in a narrower one edit mode drops the hint of the Alt
   // key: the address keeps the width. The frontend trigger keeps its name
   const compactBar = useCompactVisualTabBar();
   const narrowBar = useNarrowVisualTabBar();
+  // The viewport menu hides, and the preview fits the frame, while the frame
+  // is narrower than the default width of the Website preview tab
+  const viewportMenuMinWidth =
+    previewLinksSidebar?.defaultWidth ?? DEFAULT_SIDEBAR_WIDTH;
+  const viewportMenuHidden = useViewportMenuHidden(viewportMenuMinWidth);
+  const viewportMenu = (
+    <ViewportMenu
+      viewport={viewport}
+      fitLabel="Fit to window"
+      iconOnly={compactBar}
+      minWidth={viewportMenuMinWidth}
+    />
+  );
 
   const handleToggleClickToEdit = async () => {
     if (contentLink.type !== 'connected') {
@@ -138,28 +155,35 @@ const UI = () => {
   return (
     <Pane
       header={
-        <Toolbar fields>
-          {/* The parts stay in line with the address field, also while it
-                shows its error under it */}
+        <Toolbar>
+          {/* The cells of the bar, one control in each, with a hairline
+              between two cells: the frontend (with more than one), the
+              address, refresh, the size of the preview, then edit mode.
+              While the page connects, the frame and the records panel say
+              that they load: the bar adds no spinner of its own */}
           <div className={styles.row}>
             {visualEditingFrontends.length > 1 && (
-              <div className={styles.cell}>
-                <FrontendSelector
-                  frontends={visualEditingFrontends}
-                  currentFrontend={selectedFrontend}
-                  onChange={changeFrontend}
-                />
-              </div>
+              <>
+                <div className={styles.buttons}>
+                  <FrontendSelector
+                    frontends={visualEditingFrontends}
+                    currentFrontend={selectedFrontend}
+                    onChange={changeFrontend}
+                  />
+                </div>
+                <Toolbar.Divider />
+              </>
             )}
-            {/* A new frontend starts a new address, with no error. While
-                  the page connects, the frame and the records panel say that
-                  they load: the bar adds no spinner of its own */}
-            <AddressBar
-              key={selectedFrontend.name}
-              frontend={selectedFrontend}
-              disabledReason={disabledReason(contentLink)}
-            />
-            <div className={styles.cell}>
+            <div className={styles.address}>
+              {/* A new frontend starts a new address */}
+              <AddressBar
+                key={selectedFrontend.name}
+                frontend={selectedFrontend}
+                disabledReason={disabledReason(contentLink)}
+              />
+            </div>
+            <Toolbar.Divider />
+            <div className={styles.buttons}>
               <Toolbar.Button
                 iconOnly
                 icon={ReloadIcon}
@@ -167,39 +191,31 @@ const UI = () => {
                 onClick={reloadIframe}
               />
             </div>
-            {/* The viewport menu hides, and the preview fits the frame,
-                  while the frame is narrower than the default width of the
-                  Website preview tab */}
-            <div className={styles.part}>
-              <Toolbar.Divider />
-              <div className={styles.cell}>
-                <ViewportMenu
-                  viewport={viewport}
-                  fitLabel="Fit to window"
-                  iconOnly={compactBar}
-                  minWidth={
-                    previewLinksSidebar?.defaultWidth ?? DEFAULT_SIDEBAR_WIDTH
-                  }
-                />
-              </div>
-            </div>
-            <div className={styles.part}>
-              <Toolbar.Divider />
-              <div className={styles.cell}>
-                <EditModeSwitch
-                  showHint={!narrowBar}
-                  pressed={
-                    contentLink.type === 'connected' &&
-                    contentLink.state.clickToEditEnabled
-                  }
-                  temporary={
-                    contentLink.type === 'connected' &&
-                    contentLink.clickToEditTemporary
-                  }
-                  onToggle={handleToggleClickToEdit}
-                  disabledReason={disabledReason(contentLink)}
-                />
-              </div>
+            {/* A menu that hides has no cell and no hairline. It still
+                renders, to bring the preview back to the fit */}
+            {viewportMenuHidden ? (
+              viewportMenu
+            ) : (
+              <>
+                <Toolbar.Divider />
+                <div className={styles.buttons}>{viewportMenu}</div>
+              </>
+            )}
+            <Toolbar.Divider />
+            <div className={styles.text}>
+              <EditModeSwitch
+                showHint={!narrowBar}
+                pressed={
+                  contentLink.type === 'connected' &&
+                  contentLink.state.clickToEditEnabled
+                }
+                temporary={
+                  contentLink.type === 'connected' &&
+                  contentLink.clickToEditTemporary
+                }
+                onToggle={handleToggleClickToEdit}
+                disabledReason={disabledReason(contentLink)}
+              />
             </div>
           </div>
         </Toolbar>

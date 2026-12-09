@@ -1,11 +1,82 @@
-/* The part of the toolbar with the address can get narrower than the
-   address, thus the field shrinks with it */
-.fill {
+/* The address takes the free width of its cell, and can get narrower than
+   its text: the path then scrolls in its input. The globe and the text keep
+   the gap between two parts of a toolbar, as the magnifier of a filter */
+.address,
+.disabledAddress {
+  display: flex;
+  flex: 1;
+  gap: var(--spacing-m);
+  align-items: center;
   min-width: 0;
 }
 
-/* The form takes all the width of its part: the field fills it */
-.form {
+/* The globe is quiet, as the host that follows it: the path is the part to
+   read. The icon is 1em of the text of the address */
+.icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  font-size: var(--font-size-m);
+  color: var(--color--ink-subtle);
+}
+
+/* The host and the path are one text of one line: no gap between them.
+
+   The path keeps the width of about twenty characters at least. When the
+   host doesn't fit in the rest of the line, the path wraps to a second line,
+   and the lines stay at the bottom of the box, which is one line high: the
+   line of the host is then out of the box, and the path has all the width.
+   So the host shows whole or not at all, and never ends with an ellipsis. */
+.url {
+  display: flex;
   flex: 1;
+  flex-wrap: wrap;
+  align-content: flex-end;
   min-width: 0;
+  height: 1.4em;
+  overflow: hidden;
+  font-size: var(--font-size-m);
+  line-height: 1.4;
+}
+
+.host {
+  flex: none;
+  color: var(--color--ink-subtle);
+  white-space: nowrap;
+}
+
+/* The path has no field look: the toolbar is its container. The selectors
+   with a state win over the global styles of the text inputs for that state */
+.path,
+.path:hover,
+.path:focus {
+  flex: 1 0 10em;
+  width: auto;
+  min-width: 0;
+  height: 1.4em;
+  padding: 0;
+  font: inherit;
+  color: var(--color--ink);
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  outline: none;
+}
+
+/* A path that doesn't open (a page of another website) */
+.path[aria-invalid="true"] {
+  color: var(--color--ink-danger);
+}
+
+/* While the page is not connected the address only dims, with no gray box */
+.path[disabled][disabled] {
+  color: var(--color--disabled-field--ink);
+  cursor: not-allowed;
+  background: transparent;
+}
+
+.disabledAddress .icon,
+.disabledAddress .host {
+  color: var(--color--ink-disabled);
 }

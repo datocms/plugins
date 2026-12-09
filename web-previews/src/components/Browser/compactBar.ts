@@ -13,11 +13,11 @@ import { useMediaQuery } from 'datocms-react-ui/hooks/useMediaQuery';
 const COMPACT_VISUAL_TAB_BAR = '(max-width: 799.98px)';
 
 /**
- * In a very narrow Visual tab, edit mode drops the hint of the Alt key and
- * keeps its switch and its label, so the path of the page keeps a width that
- * shows a path.
+ * In a narrow Visual tab, edit mode drops the hint of the Alt key and keeps
+ * its switch and its label, so the path of the page keeps a width that shows
+ * a path: with the hint, two frontends leave it under 100px below 700px.
  */
-const NARROW_VISUAL_TAB_BAR = '(max-width: 585.98px)';
+const NARROW_VISUAL_TAB_BAR = '(max-width: 699.98px)';
 
 export function useCompactVisualTabBar(): boolean {
   return useMediaQuery(COMPACT_VISUAL_TAB_BAR).matches;

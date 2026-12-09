@@ -1,44 +1,76 @@
-/* The parts of the bar of the Visual tab, in one row. When the address shows
-   its error under the field, the bar grows, and the other parts stay at the
-   top, in line with the field (as the filter form of the Toolbar page does).
-   The padding keeps the space above the field that the bar has without the
-   error: a field is a little lower than the bar. */
+/* The bar of the Visual tab: one row of cells, one control in each, with a
+   hairline of the full height of the bar between two cells.
+
+   One rule gives every empty space of the row. What shows (a text, an icon)
+   stays --spacing-l away from every vertical edge: a hairline, or an end of
+   the bar. A ghost button draws nothing around its content until the pointer
+   is over it, and its own padding is --spacing-m: the box of a button stays
+   --spacing-m away from a hairline, so its content is --spacing-l away too,
+   and its hover surface never touches the line.
+
+   Inside a cell, the parts that make one control keep --spacing-m between
+   them: the globe and the address; the hint, the switch and its label. */
 .row {
   display: flex;
   flex: 1;
-  gap: var(--spacing-m);
-  align-items: flex-start;
+  align-self: stretch;
+  align-items: center;
   min-width: 0;
-  padding-block: max(
-    0px,
-    calc((var(--Toolbar-height) - var(--control-height)) / 2)
-  );
 }
 
-/* A part that isn't the address: the height of a field of one line, with
-   its control in the middle */
-.cell {
+/* A cell of text: the address, edit mode */
+.address,
+.text {
+  --edge-distance: var(--spacing-l);
+
+  display: flex;
+  align-items: center;
+  padding-inline: var(--edge-distance);
+}
+
+/* The address takes the free width, and gets narrower before the other
+   cells do */
+.address {
+  flex: 1;
+  min-width: 0;
+}
+
+.text {
+  flex: none;
+}
+
+/* A cell of a ghost button: the frontend, refresh, the size */
+.buttons {
+  --edge-distance: var(--spacing-m);
+
   display: flex;
   flex: none;
   align-items: center;
-  min-height: var(--control-height);
+  padding-inline: var(--edge-distance);
 }
 
-/* A control that hides itself (the viewport menu in a narrow frame) leaves
-   no gap */
-.cell:empty {
-  display: none;
+/* At an end of the bar the toolbar gives its own inset to the row: there a
+   cell takes the difference in place of its padding, so its distance from
+   the end of the bar is its distance from a hairline. */
+.row > :first-child {
+  padding-inline-start: 0;
+  margin-inline-start: calc(var(--edge-distance) - var(--Toolbar-inset));
 }
 
-/* A group of the bar after a hairline: the size of the preview, then edit
-   mode. A group with no control (the viewport menu in a narrow frame) hides
-   with its hairline */
-.part {
-  display: flex;
-  flex: none;
-  gap: var(--spacing-m);
+.row > :last-child {
+  padding-inline-end: 0;
+  margin-inline-end: calc(var(--edge-distance) - var(--Toolbar-inset));
 }
 
-.part:has(> .cell:empty) {
-  display: none;
+/* In a narrow frame the two distances halve, so the path of the page keeps a
+   width that shows a path. The query reads the width of the frame. */
+@media (max-width: 599.98px) {
+  .address,
+  .text {
+    --edge-distance: var(--spacing-m);
+  }
+
+  .buttons {
+    --edge-distance: var(--spacing-s);
+  }
 }

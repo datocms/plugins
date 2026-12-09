@@ -24,6 +24,10 @@ type Props = {
 // which stays hidden under it, so the bar doesn't move
 const WIDEST_LABEL = 'Visual editing off';
 
+// The switch changes the hint. It keeps the width of its widest text too, so
+// the hairline before edit mode and the cells before it stay where they are
+const VERBS = ['hide', 'show'] as const;
+
 const MAC =
   typeof navigator !== 'undefined' &&
   /Mac|iPod|iPhone|iPad/.test(navigator.platform);
@@ -55,6 +59,7 @@ export function EditModeSwitch({
   // Link script of the website, not to an action of the plugin
   const chosen = temporary ? !pressed : pressed;
   const verb = chosen ? 'hide' : 'show';
+  const altKey = MAC ? '⌥' : 'Alt';
 
   // The Tooltip tells why the switch is off limits now: the hint of the Alt
   // key, which works only on a connected page, keeps its place but doesn't
@@ -68,7 +73,18 @@ export function EditModeSwitch({
         {showHint && (
           <span className={disabledReason ? styles.idle : undefined}>
             <Toolbar.Note>
-              Hold {MAC ? '⌥' : 'Alt'} to {verb}
+              {/* The text ends next to the switch: the room of a shorter
+                  text is before it */}
+              <span className={styles.stableEnd}>
+                {VERBS.map((each) => (
+                  <span
+                    key={each}
+                    className={each === verb ? undefined : styles.widest}
+                  >
+                    Hold {altKey} to {each}
+                  </span>
+                ))}
+              </span>
             </Toolbar.Note>
           </span>
         )}

@@ -7,16 +7,22 @@
   gap: var(--spacing-m);
 }
 
-/* A label and its widest version in one cell: the cell is as wide as the
-   widest, and only the label shows, next to the switch. The widest is hidden
-   from screen readers too */
-.stable {
+/* A text and its widest version in one cell: the cell is as wide as the
+   widest, and only the text shows, next to the switch (the label starts
+   there, the hint ends there). The widest is hidden from screen readers too */
+.stable,
+.stableEnd {
   display: grid;
   align-items: center;
   justify-items: start;
 }
 
-.stable > * {
+.stableEnd {
+  justify-items: end;
+}
+
+.stable > *,
+.stableEnd > * {
   grid-area: 1 / 1;
 }
 

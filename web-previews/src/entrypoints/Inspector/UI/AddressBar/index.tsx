@@ -1,16 +1,16 @@
-import FieldWrapper from 'datocms-react-ui/FieldWrapper';
-import { useElementLayout } from 'datocms-react-ui/hooks/useElementLayout';
-import InputGroup from 'datocms-react-ui/InputGroup';
-import Toolbar from 'datocms-react-ui/Toolbar';
+import type { RenderInspectorCtx } from 'datocms-plugin-sdk';
+import { useCtx } from 'datocms-react-ui/Canvas';
 import Tooltip from 'datocms-react-ui/Tooltip';
 import {
   type ClipboardEvent,
   type FormEvent,
   type KeyboardEvent,
   useEffect,
+  useId,
   useRef,
   useState,
 } from 'react';
+import { GlobeIcon } from '../../../../icons';
 import type { Frontend } from '../../../../types';
 import { useContentLink } from '../../ContentLinkContext';
 import styles from './styles.module.css';
@@ -59,13 +59,6 @@ function pathOfWebsiteUrl(text: string, origin: string): string | undefined {
   return isRelativeUrl(text) ? undefined : pathToOpen(text, origin);
 }
 
-/**
- * The field shows the host of the website before the path only from this
- * width. The kit cuts a long addon at half the field: in a narrower field a
- * common host would end with an ellipsis, and the path would lose its room.
- */
-const HOST_MIN_FIELD_WIDTH = 400;
-
 interface AddressBarProps {
   frontend: Frontend;
   /**
@@ -78,8 +71,15 @@ interface AddressBarProps {
 /**
  * The address of the page that the preview shows: the origin of the website
  * is fixed, and the user types the path of another page. Enter opens it.
+ *
+ * The address has no box, as the text filter of a list: the toolbar is its
+ * only container. A globe marks it, the host is quiet text, and the path is
+ * the input, which takes the free width of the cell. The host shows whole or
+ * not at all: it hides when it would leave too little width to the path.
  */
 function AddressBar({ frontend, disabledReason }: AddressBarProps) {
+  const ctx = useCtx<RenderInspectorCtx>();
+  const hostId = useId();
   const enableDraftModeUrl = frontend.visualEditing?.enableDraftModeUrl;
 
   if (!enableDraftModeUrl) {
@@ -91,9 +91,6 @@ function AddressBar({ frontend, disabledReason }: AddressBarProps) {
   const visualEditingOrigin = new URL(enableDraftModeUrl).origin;
   // The host, as a browser shows it
   const host = new URL(visualEditingOrigin).host;
-
-  const formRef = useRef<HTMLFormElement>(null);
-  const showHost = useElementLayout(formRef).width >= HOST_MIN_FIELD_WIDTH;
 
   const { contentLink, iframeState } = useContentLink();
 
@@ -158,7 +155,11 @@ function AddressBar({ frontend, disabledReason }: AddressBarProps) {
     const path = pathToOpen(inputValue, visualEditingOrigin);
 
     if (path === undefined) {
+      // The address has no room for a text under it: the host says why the
+      // page doesn't open, and the path stays red until the user changes it.
+      // The promise of the alert settles when the toast closes: no await
       setHasError(true);
+      ctx.alert(`Only pages of ${host} open here`);
       return;
     }
 
@@ -192,35 +193,48 @@ function AddressBar({ frontend, disabledReason }: AddressBarProps) {
     }
   };
 
+  // The host shows only before a path: a full URL that the user types or
+  // pastes shows alone, as it is. In a narrow address the host hides too,
+  // and leaves the width to the path: see the styles
+  const showHost = isRelativeUrl(inputValue);
+
   return (
-    <Toolbar.Fill className={styles.fill}>
-      {/* A disabled input takes no focus: the tooltip opens on hover */}
-      <Tooltip label={disabled && disabledReason}>
-        <form ref={formRef} className={styles.form} onSubmit={handleSubmit}>
-          {/* The input names itself, so the field has no label: a hidden one
-              would still take room above the box, and the box would sit lower
-              than the buttons of the bar */}
-          <FieldWrapper
-            error={hasError ? `Only pages of ${host} open here` : undefined}
-          >
-            {/* The host shows only before a path: a full URL that the user
-                types or pastes shows alone, as it is */}
-            <InputGroup
-              aria-label="Page"
-              pre={showHost && isRelativeUrl(inputValue) ? host : undefined}
-              placeholder="/"
-              value={inputValue}
-              onChange={(value) => setInputValue(value ?? '')}
-              onKeyDown={handleKeyDown}
-              onPaste={handlePaste}
-              disabled={disabled}
-              autoComplete="off"
-              spellCheck={false}
-            />
-          </FieldWrapper>
-        </form>
-      </Tooltip>
-    </Toolbar.Fill>
+    // A disabled input takes no focus: the tooltip opens on hover
+    <Tooltip label={disabled && disabledReason}>
+      <form
+        className={disabled ? styles.disabledAddress : styles.address}
+        onSubmit={handleSubmit}
+      >
+        <span className={styles.icon}>
+          <GlobeIcon />
+        </span>
+        <span className={styles.url}>
+          {showHost && (
+            <span id={hostId} className={styles.host}>
+              {host}
+            </span>
+          )}
+          <input
+            className={styles.path}
+            type="text"
+            aria-label="Page"
+            aria-describedby={showHost ? hostId : undefined}
+            aria-invalid={hasError || undefined}
+            placeholder="/"
+            value={inputValue}
+            onChange={(event) => {
+              setInputValue(event.target.value);
+              setHasError(false);
+            }}
+            onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
+            disabled={disabled}
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </span>
+      </form>
+    </Tooltip>
   );
 }
 
