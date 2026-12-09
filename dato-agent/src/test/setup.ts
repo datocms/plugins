@@ -29,6 +29,10 @@ globalThis.IntersectionObserver = class {
   }
 } as unknown as typeof IntersectionObserver;
 
+// The kit's menus scroll the option that the arrow keys or a search highlight
+// into view; jsdom has no scrollIntoView.
+Element.prototype.scrollIntoView = () => {};
+
 globalThis.ResizeObserver = class {
   observe() {}
   unobserve() {}

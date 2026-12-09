@@ -180,7 +180,7 @@ export function MentionDropdownBase<T>({
                         onMouseEnter={() => onSelectedIndexChange?.(index)}
                         ref={isSelected ? selectedRef : undefined}
                         role="menuitem"
-                        selected={isSelected}
+                        highlighted={isSelected ? 'keyboard' : undefined}
                       >
                         {view.content ?? (
                           <MentionDropdownOptionContent

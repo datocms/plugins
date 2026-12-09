@@ -1,7 +1,7 @@
 {
   "name": "datocms-plugin-conditional-fields",
   "homepage": "https://github.com/datocms/plugins/tree/master/conditional-fields#readme",
-  "version": "4.0.0-next.0",
+  "version": "5.0.0",
   "author": "DatoCMS <support@datocms.com>",
   "license": "ISC",
   "description": "Show/hide fields when you toggle a checkbox boolean field",
@@ -31,8 +31,8 @@
   "dependencies": {
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
-    "datocms-plugin-sdk": "^3.0.0-next.5",
-    "datocms-react-ui": "^3.1.0-next.10",
+    "datocms-plugin-sdk": "^3.0.0",
+    "datocms-react-ui": "^3.1.0",
     "lodash-es": "^4.17.23",
     "react": "^19.2.4",
     "react-dom": "^19.2.4"
@@ -44,11 +44,6 @@
     "globals": "^17.4.0",
     "typescript": "^5.9.3",
     "vite": "^7.3.1"
-  },
-  "overrides": {
-    "datocms-react-ui": {
-      "datocms-plugin-sdk": "$datocms-plugin-sdk"
-    }
   },
   "allowScripts": {
     "esbuild": true,

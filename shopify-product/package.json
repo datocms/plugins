@@ -1,6 +1,6 @@
 {
   "name": "datocms-plugin-shopify-product",
-  "version": "4.0.0-next.0",
+  "version": "5.0.0",
   "description": "Pick Shopify products, variants and collections in DatoCMS",
   "type": "module",
   "author": "DatoCMS <support@datocms.com>",
@@ -40,8 +40,8 @@
     "coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "datocms-plugin-sdk": "^3.0.0-next.5",
-    "datocms-react-ui": "^3.1.0-next.10",
+    "datocms-plugin-sdk": "^3.0.0",
+    "datocms-react-ui": "^3.1.0",
     "lodash-es": "^4.17.23",
     "lucide-react": "^1.74.0",
     "react": "^19.2.4",
@@ -68,11 +68,6 @@
     "coverImage": "docs/cover.png",
     "entryPoint": "dist/index.html",
     "permissions": []
-  },
-  "overrides": {
-    "datocms-react-ui": {
-      "datocms-plugin-sdk": "$datocms-plugin-sdk"
-    }
   },
   "allowScripts": {
     "esbuild": true,

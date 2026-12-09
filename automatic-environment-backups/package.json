@@ -1,7 +1,7 @@
 {
   "name": "datocms-plugin-automatic-environment-backups",
   "homepage": "https://github.com/datocms/plugins/tree/master/automatic-environment-backups#readme",
-  "version": "4.0.0-next.0",
+  "version": "5.0.0",
   "author": "DatoCMS <support@datocms.com>",
   "description": "A plugin that creates daily and weekly backups of your main environment on DatoCMS automatically.",
   "keywords": [
@@ -26,8 +26,8 @@
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "date-fns": "^4.1.0",
-    "datocms-plugin-sdk": "^3.0.0-next.5",
-    "datocms-react-ui": "^3.1.0-next.10",
+    "datocms-plugin-sdk": "^3.0.0",
+    "datocms-react-ui": "^3.1.0",
     "lucide-react": "^1.74.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
@@ -64,11 +64,6 @@
     "cross-env": "^10.1.0",
     "vite": "^7.3.1",
     "vitest": "^4.1.2"
-  },
-  "overrides": {
-    "datocms-react-ui": {
-      "datocms-plugin-sdk": "$datocms-plugin-sdk"
-    }
   },
   "allowScripts": {
     "esbuild": true,

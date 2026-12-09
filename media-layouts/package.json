@@ -3,7 +3,7 @@
   "description": "A DatoCMS plugin that adds a field to pick images, each with a named format: the crop and the size your website shows it at",
   "homepage": "https://github.com/datocms/plugins/media-layouts",
   "private": false,
-  "version": "4.0.0-next.0",
+  "version": "5.0.0",
   "author": "Marcelo Finamor Vieira <marcelofinamorvieira@gmail.com>",
   "type": "module",
   "keywords": [
@@ -30,8 +30,8 @@
   },
   "dependencies": {
     "@datocms/cma-client-browser": "^6.1.0",
-    "datocms-plugin-sdk": "^3.0.0-next.5",
-    "datocms-react-ui": "^3.1.0-next.10",
+    "datocms-plugin-sdk": "^3.0.0",
+    "datocms-react-ui": "^3.1.0",
     "lucide-react": "^1.74.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4"
@@ -43,11 +43,6 @@
     "globals": "^17.4.0",
     "typescript": "^5.9.3",
     "vite": "^7.3.1"
-  },
-  "overrides": {
-    "datocms-react-ui": {
-      "datocms-plugin-sdk": "$datocms-plugin-sdk"
-    }
   },
   "allowScripts": {
     "esbuild": true,

@@ -120,7 +120,7 @@ export function MentionMenuItem({
   return (
     <Dropdown.MenuItem
       ref={selected ? highlightRef : undefined}
-      selected={selected}
+      highlighted={selected ? 'keyboard' : undefined}
       clickable
       icon={icon}
       before={before}

@@ -1,6 +1,6 @@
 {
   "name": "datocms-plugin-lorem-ipsum",
-  "version": "4.0.0-next.0",
+  "version": "5.0.0",
   "description": "Fill your textual fields with dummy content",
   "keywords": [
     "datocms-plugin"
@@ -19,8 +19,8 @@
   "dependencies": {
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
-    "datocms-plugin-sdk": "^3.0.0-next.5",
-    "datocms-react-ui": "^3.1.0-next.10",
+    "datocms-plugin-sdk": "^3.0.0",
+    "datocms-react-ui": "^3.1.0",
     "datocms-structured-text-slate-utils": "^6.0.1",
     "intersperse": "^1.0.0",
     "lorem-ipsum": "^2.0.8",
@@ -42,11 +42,6 @@
     "vite": "^7.3.1"
   },
   "type": "module",
-  "overrides": {
-    "datocms-react-ui": {
-      "datocms-plugin-sdk": "$datocms-plugin-sdk"
-    }
-  },
   "allowScripts": {
     "esbuild": true,
     "fsevents": true

@@ -3,7 +3,7 @@
   "description": "Zoned DateTime Picker is a DatoCMS plugin that stores datetime timestamps with time zone information. Outputs a JSON with ISO8601 and IXDTF strings, the IANA time zone string, UTC offset, and more.",
   "homepage": "https://github.com/datocms/plugins/tree/master/zoned-datetime-picker",
   "private": false,
-  "version": "4.0.0-next.0",
+  "version": "5.0.0",
   "author": "DatoCMS <support@datocms.com>",
   "type": "module",
   "keywords": [
@@ -35,8 +35,8 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "datocms-plugin-sdk": "^3.0.0-next.5",
-    "datocms-react-ui": "^3.1.0-next.10",
+    "datocms-plugin-sdk": "^3.0.0",
+    "datocms-react-ui": "^3.1.0",
     "lucide-react": "^1.74.0",
     "luxon": "^3.7.2",
     "react": "^19.2.7",
@@ -49,11 +49,6 @@
     "@vitejs/plugin-react": "^6.0.2",
     "typescript": "^6.0.3",
     "vite": "^8.0.16"
-  },
-  "overrides": {
-    "datocms-react-ui": {
-      "datocms-plugin-sdk": "$datocms-plugin-sdk"
-    }
   },
   "allowScripts": {
     "fsevents": true

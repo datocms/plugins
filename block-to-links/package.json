@@ -1,7 +1,7 @@
 {
   "name": "datocms-plugin-block-to-links",
   "homepage": "https://github.com/datocms/plugins/tree/master/block-to-links#readme",
-  "version": "4.0.0-next.0",
+  "version": "5.0.0",
   "author": "DatoCMS <support@datocms.com>",
   "description": "A plugin that allows you to convert blocks to links",
   "keywords": [
@@ -32,8 +32,8 @@
   },
   "dependencies": {
     "@datocms/cma-client-browser": "^6.1.0",
-    "datocms-plugin-sdk": "^3.0.0-next.5",
-    "datocms-react-ui": "^3.1.0-next.10",
+    "datocms-plugin-sdk": "^3.0.0",
+    "datocms-react-ui": "^3.1.0",
     "datocms-structured-text-utils": "^6.0.1",
     "lucide-react": "^1.74.0",
     "react": "^19.2.4",
@@ -49,11 +49,6 @@
     "vitest": "^4.1.10"
   },
   "packageManager": "npm@11.11.0",
-  "overrides": {
-    "datocms-react-ui": {
-      "datocms-plugin-sdk": "$datocms-plugin-sdk"
-    }
-  },
   "allowScripts": {
     "esbuild": true,
     "fsevents": true
