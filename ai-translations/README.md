@@ -31,6 +31,8 @@ Open a localized field's menu (**⋮** next to its label) and choose **Translate
 
 ![The Title field menu open on Translate into, listing All other locales, Italian, German, French and Spanish](docs/field-menu.png)
 
+For a localized Modular Content field, choose **Translate one block into**, pick the target locale, then select a source block. **Translate and append** adds a new block after the existing target blocks. You can reorder it before saving.
+
 The translation goes into the form. Review it, then save the record.
 
 ## Translate a whole record
