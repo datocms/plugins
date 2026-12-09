@@ -28,8 +28,6 @@ export type AvailableFormats = 'JSON' | 'CSV' | 'XML' | 'XLSX';
 
 const FORMATS: AvailableFormats[] = ['JSON', 'CSV', 'XML', 'XLSX'];
 
-const CLI_README_URL = 'https://github.com/datocms/cli#readme';
-
 const ASSET_OPTIONS = [
   {
     value: 'without',
@@ -239,13 +237,7 @@ export default function ConfigScreen({ ctx }: Props) {
           <Page.Section>
             <Page.SectionDescription>
               A project dump is one zip with every record, asset and asset
-              folder of the <code>{ctx.environment}</code> environment, which
-              the DatoCMS CLI can compare with any environment and restore from.
-              See the{' '}
-              <a href={CLI_README_URL} target="_blank" rel="noreferrer">
-                DatoCMS CLI readme
-              </a>
-              .
+              folder of the <code>{ctx.environment}</code> environment.
             </Page.SectionDescription>
             <FieldWrapper label="Asset files">
               <RadioGroupInput
@@ -275,9 +267,7 @@ export default function ConfigScreen({ ctx }: Props) {
             {isOtherFormatsOpen && (
               <>
                 <Page.SectionDescription>
-                  For reading your content in other tools. The DatoCMS CLI can't
-                  import these files: to restore or compare content, export a
-                  project dump.
+                  For reading your content in other tools.
                 </Page.SectionDescription>
                 <FieldWrapper
                   label="Record format"

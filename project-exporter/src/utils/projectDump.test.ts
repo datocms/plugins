@@ -215,7 +215,7 @@ const exportArgs = {
   includeAssets: true,
 };
 
-test('writes the content:export dump layout and downloads it once', async () => {
+test('writes the dump layout and downloads it once', async () => {
   const { filename, manifest } = await exportProjectDump(exportArgs);
 
   expect(filename).toMatch(/^\d+_main\.dump-records-assets\.zip$/);
@@ -262,7 +262,7 @@ test('keeps each record as the CMA returns it, with its published version', asyn
   const queries = client.request.mock.calls.map(
     ([{ queryParams }]) => queryParams as Record<string, unknown>,
   );
-  // Only models with block fields are read nested, as content:export does.
+  // Only models with block fields are read nested.
   expect(queries).toContainEqual(
     expect.objectContaining({
       filter: { type: 'article' },

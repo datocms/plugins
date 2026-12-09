@@ -1,9 +1,9 @@
 {
   "name": "datocms-plugin-project-exporter",
   "homepage": "https://github.com/datocms/plugins/tree/master/project-exporter#readme",
-  "version": "5.0.0",
+  "version": "5.0.1",
   "author": "DatoCMS <support@datocms.com>",
-  "description": "Export an environment as a project dump for the DatoCMS CLI, import a dump into an empty project with the same schema, or download records and assets in other formats, straight from your browser",
+  "description": "Export an environment as a project dump and import it into an empty project with the same schema, or download records and assets in other formats, straight from your browser",
   "keywords": [
     "datocms",
     "datocms-plugin"

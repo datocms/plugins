@@ -1,10 +1,10 @@
 # Project Exporter
 
-Export a DatoCMS environment straight from the dashboard: as a project dump the DatoCMS CLI can compare with any environment and restore from, or as JSON, CSV, XML or XLSX files and an asset ZIP for reading your content in other tools. A dump can also be imported into an empty project that has the same schema, with every ID kept.
+Export a DatoCMS environment straight from the dashboard: as a project dump, which the plugin can import into an empty project that has the same schema, with every ID kept, or as JSON, CSV, XML or XLSX files and an asset ZIP for reading your content in other tools.
 
 ![The Project Exporter settings: the Asset files choice set to Without asset files and the Export project dump button, the Import a project dump section with its Choose a dump button and drop area, and a collapsed Other export formats section](docs/plugin-settings.png)
 
-- **Project dumps for the CLI**: every record (current and published versions), asset and asset folder in one zip, in the format `datocms content:export` writes.
+- **Project dumps**: every record (current and published versions), asset and asset folder in one zip.
 - **With or without asset files**: store each asset's file too, so a dump can bring back deleted assets.
 - **Import a dump**: bring its records, assets and asset folders into an empty project with the same schema, with the same IDs, after checks that say what is in the way.
 - **Other formats**: every record as JSON, CSV, XML or XLSX, every asset as a ZIP, or only the records of some models or of a text search.
@@ -29,14 +29,6 @@ The progress bar shows each step, and **Cancel export** stops it without downloa
 When it's done, the dump downloads as one zip, such as `1791556200_main.dump-records.zip`, and a notice sums it up: "Project dump … exported: 82 records and 108 assets." Without asset files, the dump holds asset metadata and URLs only, so it can't bring back an asset deleted from the project.
 
 A project hands out the original file of a video only while **Block serving URLs for raw video assets** is off in its **Asset CDN settings**, and it is on by default. With it on, a dump with asset files holds each video's streaming copy, which is another encoding of the same video and can be of lower quality, and the notice says how many. To export the originals, turn the setting off for the time of the export; it takes about a minute to apply.
-
-Use the dump as the source of a content diff with any environment that has the same schema (the same locales, models and fields):
-
-```sh
-npx datocms content:diff restore --source-dump=./1791556200_main.dump-records.zip --destination=main
-```
-
-See the [DatoCMS CLI readme](https://github.com/datocms/cli#readme) for the commands that read dumps.
 
 ## Import a project dump
 
@@ -111,7 +103,7 @@ Different on purpose, or not possible through the API:
 
 ## Export in other formats
 
-Open **Other export formats**, below the dump, to export files for other tools. The DatoCMS CLI can't import them: to restore or compare content, export a project dump.
+Open **Other export formats**, at the bottom of the plugin settings, to export files for other tools. Only a project dump can be imported.
 
 <img src="https://raw.githubusercontent.com/datocms/plugins/master/project-exporter/docs/other-formats.png" width="710" alt="The Other export formats section: Record format set to CSV, Download records and Download assets buttons, Blog Post and Author picked under Records of some models, and pricing typed under Records matching a text search">
 
@@ -131,7 +123,7 @@ Open a record and click **Download this record** in the **Record downloader** pa
 
 ## What's in the files
 
-A project dump is a zip of JSON Lines, the same `content:export` writes:
+A project dump is a zip of JSON Lines:
 
 ```
 1791556200_main.dump-records-assets.zip

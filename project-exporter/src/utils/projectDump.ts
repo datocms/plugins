@@ -10,12 +10,10 @@ import { mapWithConcurrency, throwIfAborted } from './exportRuntime';
 import { ExportWorkspace } from './exportWorkspace';
 import { PLUGIN_VERSION } from './recordExport';
 
-// The dump is the one `datocms content:export` writes, so that
-// `datocms content:diff --source-dump` reads it. Keep this file in step with
-// the content diff plugin's engine/dump.ts and engine/capture.ts.
+// The dump the import reads: keep this file in step with src/import/dump/.
 
 export { DUMP_FORMAT, DUMP_VERSION };
-/** Entries of JSON lines are split at this size, as content:export does. */
+/** Entries of JSON lines are split at this size. */
 export const DUMP_ENTRY_BYTES = 64 * 1024 * 1024;
 const BLOCK_FIELD_TYPES = ['rich_text', 'single_block', 'structured_text'];
 const ASSET_FILE = 'asset.download';
