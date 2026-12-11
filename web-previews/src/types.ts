@@ -1,6 +1,6 @@
 export type FirstInstallationParameters = Record<string, never>;
 
-type CustomHeader = {
+export type CustomHeader = {
   name: string;
   value: string;
 };
@@ -8,6 +8,8 @@ type CustomHeader = {
 export type RawFrontend = {
   name: string;
   previewWebhook?: string;
+  seoPreviewWebhook?: string;
+  /** Sent to the Preview Links endpoint and to the SEO Previews endpoint */
   customHeaders?: CustomHeader[];
   disabled?: boolean;
   visualEditing?: {
@@ -59,6 +61,10 @@ export type Frontend = {
     enableDraftModeUrl: string;
     initialPath?: string;
   };
+  seoPreview?: {
+    apiEndpointUrl: string;
+    customHeaders: CustomHeader[];
+  };
 };
 
 export type VisualEditingSettings = {
@@ -106,6 +112,12 @@ export function normalizeParameters({
         previewLinks: frontend.previewWebhook
           ? {
               apiEndpointUrl: frontend.previewWebhook,
+              customHeaders: frontend.customHeaders || [],
+            }
+          : undefined,
+        seoPreview: frontend.seoPreviewWebhook
+          ? {
+              apiEndpointUrl: frontend.seoPreviewWebhook,
               customHeaders: frontend.customHeaders || [],
             }
           : undefined,
@@ -173,9 +185,20 @@ export function denormalizeParameters({
 
       if (frontend.previewLinks) {
         rawFrontend.previewWebhook = frontend.previewLinks.apiEndpointUrl;
-        if (frontend.previewLinks.customHeaders.length > 0) {
-          rawFrontend.customHeaders = frontend.previewLinks.customHeaders;
-        }
+      }
+
+      if (frontend.seoPreview) {
+        rawFrontend.seoPreviewWebhook = frontend.seoPreview.apiEndpointUrl;
+      }
+
+      // Both endpoints get the same headers. The settings keep them only
+      // while one of the endpoints is set
+      const customHeaders =
+        frontend.previewLinks?.customHeaders ??
+        frontend.seoPreview?.customHeaders ??
+        [];
+      if (customHeaders.length > 0) {
+        rawFrontend.customHeaders = customHeaders;
       }
 
       if (frontend.visualEditing) {

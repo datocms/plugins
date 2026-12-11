@@ -6,6 +6,7 @@ This plugin enables side-by-side website previews within the DatoCMS editor. It 
 - **Sidebar previews**: iframe-based previews of web pages alongside record editing
 - **Visual editing mode**: full-screen inspector with draft mode integration
 - **Preview links**: quick access to published/draft versions via API endpoint integration
+- **SEO previews**: the `overrideSeoPreview` hook asks the SEO Previews endpoint of each frontend for its preview of an SEO field
 
 **Not handled here**: The preview API endpoints themselves live in frontend applications (Next.js, Nuxt, etc.). This plugin consumes those endpoints but doesn't implement them.
 
@@ -14,6 +15,7 @@ This plugin enables side-by-side website previews within the DatoCMS editor. It 
 ```
 main.tsx                     → Plugin entry point, registers all DatoCMS hooks
 types.ts                     → Central type definitions and parameter normalization
+src/utils/seoPreviews.ts     → The previews that the overrideSeoPreview hook returns
 src/entrypoints/            → Four distinct UI surfaces (each is a DatoCMS entry point)
   ├── ConfigScreen/         → Plugin configuration UI in DatoCMS settings
   ├── SidebarPanel/         → Collapsed panel showing preview link list
@@ -23,7 +25,7 @@ src/components/             → Shared UI components (Browser, ButtonGroup)
 src/utils/                  → Shared utilities (rendering, persisted width)
 ```
 
-### The Five Entry Points
+### The Entry Points
 
 DatoCMS plugins use a hook-based system. This plugin implements:
 
@@ -32,6 +34,7 @@ DatoCMS plugins use a hook-based system. This plugin implements:
 3. **`renderItemFormSidebar`** → `SidebarFrame/` - Main preview iframe with toolbar
 4. **`renderInspector`** → `Inspector/` - Visual editing mode (draft mode integration)
 5. **`mainNavigationTabs`** → Conditionally adds "Visual" tab when visual editing is enabled
+6. **`overrideSeoPreview`** → `utils/seoPreviews.ts` - Each frontend that editors see and that has SEO Previews on adds one entry to the preview of an SEO field, labeled with the name of the frontend, in the order of the settings. The hook runs in the boot frame, which stays open for the session: the module-level maps of the file (the cache of the `basedOn: 'item'` answers, the requests in progress) last between calls
 
 Each entry point receives a DatoCMS context object (`ctx`) with access to the current record, site, plugin parameters, etc.
 
@@ -67,6 +70,12 @@ Frontend API endpoints must:
 - Return `200` with `{ previewLinks: PreviewLink[] }`
 - Be CORS-ready (plugin runs from `https://plugins-cdn.datocms.com`)
 - Implement validation via `isValidResponse()` guard
+
+The SEO Previews endpoint (README, "The SEO Previews API endpoint"):
+- Accepts POST with the Preview Links payload plus `field` and `form: { changed, item, seoPreview }`
+- Returns `200` with `{ seoPreview: Partial<SeoPreview> | null, basedOn?: 'item' | 'form' }`, checked by `isValidSeoPreviewResponse()`
+- `basedOn: 'item'` (the default): the answer is cached by frontend, record version, locale and field, and the entry gets `savedVersionOnly: true`. `basedOn: 'form'`: no cache, and a newer call aborts the older request of the same frontend, record, field and locale
+- Gets the same `customHeaders` as the Preview Links endpoint: the settings keep one list for each frontend, shown while either endpoint is on
 
 ### CSP Requirements
 If the frontend sends a `frame-ancestors` directive, it must allow both the exact DatoCMS project origin and the plugin CDN because browsers check every ancestor in the nested iframe chain:

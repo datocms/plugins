@@ -22,7 +22,11 @@ export type HeaderErrors = { key?: CellError; value?: CellError };
  * The switches of the features of a frontend. They keep their own state: a
  * URL that the user clears doesn't turn its feature off.
  */
-export type FeatureSwitches = { previewLinks: boolean; visualEditing: boolean };
+export type FeatureSwitches = {
+  previewLinks: boolean;
+  visualEditing: boolean;
+  seoPreview: boolean;
+};
 
 export type FrontendErrors = {
   name?: string;
@@ -31,6 +35,7 @@ export type FrontendErrors = {
   previewWebhook?: string;
   customHeaders?: HeaderErrors[];
   draftModeUrl?: string;
+  seoPreviewWebhook?: string;
 };
 
 export type ViewportErrors = {
@@ -82,12 +87,37 @@ function validateCustomHeaders(headers: CustomHeader[]): HeaderErrors[] {
   });
 }
 
+/** A feature that is on needs its URL: an empty one is no valid URL either */
+function validateFeatureUrls(
+  frontend: RawFrontend,
+  switches: FeatureSwitches,
+): FrontendErrors {
+  const errors: FrontendErrors = {};
+
+  if (switches.previewLinks && !isValidUrl(frontend.previewWebhook ?? '')) {
+    errors.previewWebhook = ENTER_URL;
+  }
+
+  if (
+    switches.visualEditing &&
+    !isValidUrl(frontend.visualEditing?.enableDraftModeUrl ?? '')
+  ) {
+    errors.draftModeUrl = ENTER_URL;
+  }
+
+  if (switches.seoPreview && !isValidUrl(frontend.seoPreviewWebhook ?? '')) {
+    errors.seoPreviewWebhook = ENTER_URL;
+  }
+
+  return errors;
+}
+
 export function validateFrontend(
   frontend: RawFrontend,
   allFrontends: RawFrontend[],
   switches: FeatureSwitches,
 ): FrontendErrors {
-  const errors: FrontendErrors = {};
+  const errors: FrontendErrors = validateFeatureUrls(frontend, switches);
 
   if (!frontend.name) {
     errors.name = 'Enter a name';
@@ -97,30 +127,18 @@ export function validateFrontend(
     errors.name = 'Use a name that no other frontend has';
   }
 
-  if (!switches.previewLinks && !switches.visualEditing && !frontend.disabled) {
+  if (!Object.values(switches).some(Boolean) && !frontend.disabled) {
     errors.feature =
-      'Enable Preview Links or Visual Editing, or hide this frontend.';
+      'Enable Preview Links, Visual Editing or SEO Previews, or hide this frontend.';
   }
 
-  // A feature that is on needs its URL: an empty one is no valid URL either
-  if (switches.previewLinks) {
-    if (!isValidUrl(frontend.previewWebhook ?? '')) {
-      errors.previewWebhook = ENTER_URL;
-    }
-
-    // The headers show only while preview links are on: hidden headers would
-    // block the save with nothing to fix in sight
+  // The headers show only while an endpoint is on: hidden headers would
+  // block the save with nothing to fix in sight
+  if (switches.previewLinks || switches.seoPreview) {
     const headerErrors = validateCustomHeaders(frontend.customHeaders ?? []);
     if (headerErrors.some(hasErrors)) {
       errors.customHeaders = headerErrors;
     }
-  }
-
-  if (
-    switches.visualEditing &&
-    !isValidUrl(frontend.visualEditing?.enableDraftModeUrl ?? '')
-  ) {
-    errors.draftModeUrl = ENTER_URL;
   }
 
   return errors;

@@ -10,16 +10,61 @@ import {
   useDeepCompareMemo,
 } from 'use-deep-compare';
 import {
+  type CustomHeader,
   type Frontend,
   isValidResponse,
   normalizeParameters,
   type Parameters,
   type PreviewLink,
-  type Response,
 } from '../types';
 export type FrontendStatus =
   | { previewLinks: PreviewLink[] }
   | { error: unknown };
+
+export type Endpoint = {
+  apiEndpointUrl: string;
+  customHeaders: CustomHeader[];
+};
+
+/**
+ * Sends a JSON payload to an endpoint of a frontend, and returns the JSON of
+ * its answer. An answer that is not a 200 is an error.
+ */
+export async function postToEndpoint(
+  { apiEndpointUrl, customHeaders }: Endpoint,
+  payload: string,
+  describe: { endpointName: string; frontendName: string },
+  signal?: AbortSignal,
+): Promise<unknown> {
+  const url = new URL(apiEndpointUrl);
+  const { hostname } = url;
+
+  const headers = new Headers({ 'Content-Type': 'application/json' });
+  for (const { name, value } of customHeaders) {
+    headers.set(name, value);
+  }
+
+  const isLoopback: boolean =
+    hostname === 'localhost' || hostname === '127.0.0.1';
+
+  const request = await fetch(url.toString(), {
+    method: 'POST',
+    headers,
+    body: payload,
+    signal,
+    //@ts-expect-error targetAddressSpace is a Chromium thing
+    // See https://github.com/WICG/local-network-access/blob/main/explainer.md
+    targetAddressSpace: isLoopback ? 'loopback' : undefined, // e.g. localhost or 127.0.0.1
+  });
+
+  if (request.status !== 200) {
+    throw new Error(
+      `[Web Previews] ${describe.endpointName} for frontend "${describe.frontendName}" returned a ${request.status} status!`,
+    );
+  }
+
+  return request.json();
+}
 
 export async function makeRequest(
   frontend: Frontend,
@@ -30,34 +75,10 @@ export async function makeRequest(
       throw new Error(`Missing "Preview Links API endpoint" option!`);
     }
 
-    const { apiEndpointUrl, customHeaders } = frontend.previewLinks;
-    const url = new URL(apiEndpointUrl);
-    const { hostname } = url;
-
-    const headers = new Headers({ 'Content-Type': 'application/json' });
-    for (const { name, value } of customHeaders) {
-      headers.set(name, value);
-    }
-
-    const isLoopback: boolean =
-      hostname === 'localhost' || hostname === '127.0.0.1';
-
-    const request = await fetch(url.toString(), {
-      method: 'POST',
-      headers,
-      body: payload,
-      //@ts-expect-error targetAddressSpace is a Chromium thing
-      // See https://github.com/WICG/local-network-access/blob/main/explainer.md
-      targetAddressSpace: isLoopback ? 'loopback' : undefined, // e.g. localhost or 127.0.0.1
+    const response = await postToEndpoint(frontend.previewLinks, payload, {
+      endpointName: 'API endpoint',
+      frontendName: frontend.name,
     });
-
-    if (request.status !== 200) {
-      throw new Error(
-        `[Web Previews] API endpoint for frontend "${frontend.name}" returned a ${request.status} status!`,
-      );
-    }
-
-    const response: Response = await request.json();
 
     if (!isValidResponse(response)) {
       throw new Error(

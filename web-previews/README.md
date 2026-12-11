@@ -7,20 +7,23 @@ Web Previews shows your website inside DatoCMS. Editors see the page of the reco
 - **Visual Editing tab**: browse your website in draft mode and click any text or image to open the record and the field behind it.
 - **Website preview tab**: the page of a record next to its form, at the size of a phone, a tablet or a desktop.
 - **Preview links**: the pages of a record, at the top of its form and in its sidebar.
+- **SEO previews**: the search and social previews of an SEO field, as your website builds them.
 - **Several frontends**: production, staging or several websites, each with the features you choose.
 
-> **Your website needs some setup.** Preview links come from an endpoint on your website, and Visual Editing needs a route that turns on draft mode. A developer adds them once: see [The Preview Links API endpoint](#the-preview-links-api-endpoint) and [The Enable Draft Mode route](#the-enable-draft-mode-route).
+> **Your website needs some setup.** Preview links and SEO previews come from endpoints on your website, and Visual Editing needs a route that turns on draft mode. A developer adds them once: see [The Preview Links API endpoint](#the-preview-links-api-endpoint), [The SEO Previews API endpoint](#the-seo-previews-api-endpoint) and [The Enable Draft Mode route](#the-enable-draft-mode-route).
 
 ## Installation
 
 1. Install Web Previews from the marketplace.
 2. In its settings, click **Add frontend** and give it a name, like "Production".
 3. Turn on what your website supports:
-   - **Enable Preview Links for this frontend**: enter the **Preview Links endpoint URL**, and any **Custom headers sent to the endpoint**. Use the headers to authenticate the request, for example `Authorization: Bearer <your-secret-token>`.
+   - **Enable Preview Links for this frontend**: enter the **Preview Links endpoint URL**.
    - **Enable Visual Editing for this frontend**: enter the **Draft mode URL**. The **Start page** is the page the Visual Editing tab opens first (`/` when empty).
+   - **Enable SEO Previews for this frontend**: enter the **SEO Previews endpoint URL**.
+   - With Preview Links or SEO Previews on, add any **Custom headers sent to the endpoints**. Both endpoints get the same headers. Use them to authenticate the request, for example `Authorization: Bearer <your-secret-token>`.
 4. Click **Save**.
 
-A frontend can offer Preview Links, Visual Editing or both. **Hide this frontend from editors** keeps its settings but removes it from the editors' screens.
+A frontend can offer any mix of Preview Links, Visual Editing and SEO Previews. **Hide this frontend from editors** keeps its settings but removes it from the editors' screens.
 
 ### Where editors find it
 
@@ -157,6 +160,105 @@ If a preview already updates itself when the record changes (e.g. a draft page u
   "realtimeUpdates": true
 }
 ```
+
+## The SEO Previews API endpoint
+
+DatoCMS shows a preview of each SEO field: how the record looks in search results and when someone shares it. DatoCMS computes it from the values of the form. With **Enable SEO Previews for this frontend**, your website can replace parts of it, for example the full URL of the page or the title with the suffix your website adds.
+
+Each frontend with SEO Previews on adds its own preview to the SEO field, named after the frontend. With several of them, the editor picks one in a menu. A frontend that fails or returns no preview adds nothing; the others still show.
+
+The plugin performs a POST request to the SEO Previews endpoint URL, with the custom headers of the frontend:
+
+```json
+{
+  "item": {…},
+  "itemType": {…},
+  "currentUser": {…},
+  "siteId": "123",
+  "environmentId": "main",
+  "locale": "en",
+  "field": {…},
+  "form": {
+    "changed": true,
+    "item": {…},
+    "seoPreview": {
+      "title": "My article",
+      "description": "A short summary of the article.",
+      "url": "https://mysite.com",
+      "imageUrl": "https://www.datocms-assets.com/…/cover.png",
+      "twitterCard": "summary_large_image"
+    }
+  }
+}
+```
+
+- `item`: the saved record, as the [CMA](https://www.datocms.com/docs/content-management-api/resources/item) returns it, with the blocks as IDs. `null` for a record that was never saved
+- `itemType`, `currentUser`, `siteId`, `environmentId`, `locale`: as for [the Preview Links API endpoint](#the-preview-links-api-endpoint)
+- `field`: [CMA entity](https://www.datocms.com/docs/content-management-api/resources/field) of the SEO field
+- `form.changed`: `true` when the form has changes that are not saved
+- `form.item`: the values of the form, as a save would send them: the nested blocks in full, without `id` and `meta`
+- `form.seoPreview`: the preview that DatoCMS computes from the values of the form, with its fallbacks already applied (the title of the record, the global SEO settings)
+
+The endpoint is expected to return a `200` response, with the following JSON structure:
+
+```json
+{
+  "seoPreview": {
+    "title": "My article | My Site",
+    "url": "https://mysite.com/blog/my-article"
+  },
+  "basedOn": "item"
+}
+```
+
+- `seoPreview`: the keys to replace, all optional: `title`, `description`, `url`, `imageUrl` and `twitterCard` (`"summary"` or `"summary_large_image"`). A key you leave out keeps the value of DatoCMS. Return `null` to add no preview.
+- `basedOn`: the key of the request that the endpoint read, `"item"` (the default) or `"form"`.
+  - `"item"`: the plugin calls the endpoint once for each saved version of the record, and keeps the answer. When the form has changes, the editor sees "Save the record to update it."
+  - `"form"`: the plugin calls the endpoint at each change of the form, each time with the full record. Use it only when the endpoint really reads `form`.
+
+As for the Preview Links endpoint, the endpoint must be CORS-ready: the plugin runs on `https://plugins-cdn.datocms.com`.
+
+### Example handler
+
+A Next.js route handler that gives the full URL of the page, from the slug of the saved record:
+
+```ts
+// app/api/seo-preview/route.ts
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+};
+
+export function OPTIONS() {
+  return new Response(null, { status: 204, headers: corsHeaders });
+}
+
+export async function POST(request: Request) {
+  if (request.headers.get('Authorization') !== `Bearer ${process.env.SEO_PREVIEW_SECRET}`) {
+    return new Response('Unauthorized', { status: 401, headers: corsHeaders });
+  }
+
+  const { item, itemType, locale } = await request.json();
+
+  // A record that was never saved has no path yet
+  if (!item || itemType.attributes.api_key !== 'article') {
+    return Response.json({ seoPreview: null }, { headers: corsHeaders });
+  }
+
+  const slug = item.attributes.slug?.[locale] ?? item.attributes.slug;
+
+  return Response.json(
+    {
+      seoPreview: { url: `https://mysite.com/${locale}/blog/${slug}` },
+      basedOn: 'item',
+    },
+    { headers: corsHeaders },
+  );
+}
+```
+
+The handler reads only `item`, thus it declares `"item"`: the plugin calls it again only after a save. An endpoint that reads `form` (for example to add a suffix to `form.seoPreview.title`) declares `"form"`.
 
 ## The Enable Draft Mode route
 

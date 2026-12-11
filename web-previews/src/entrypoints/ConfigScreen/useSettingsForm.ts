@@ -41,6 +41,7 @@ function newFrontend(): RawFrontend {
     name: '',
     disabled: false,
     previewWebhook: '',
+    seoPreviewWebhook: '',
     customHeaders: [],
     visualEditing: { enableDraftModeUrl: '', initialPath: '' },
   };
@@ -51,7 +52,33 @@ function switchesOf(frontend: RawFrontend): FeatureSwitches {
   return {
     previewLinks: Boolean(frontend.previewWebhook),
     visualEditing: Boolean(frontend.visualEditing?.enableDraftModeUrl),
+    seoPreview: Boolean(frontend.seoPreviewWebhook),
   };
+}
+
+/** The field of the URL of each feature, as the touched paths name it */
+const URL_FIELD_OF_FEATURE = {
+  previewLinks: 'previewWebhook',
+  visualEditing: 'draftModeUrl',
+  seoPreview: 'seoPreviewWebhook',
+} as const satisfies Record<keyof FeatureSwitches, string>;
+
+/** The frontend without the URL of a feature */
+function withoutUrlOf(
+  frontend: RawFrontend,
+  feature: keyof FeatureSwitches,
+): RawFrontend {
+  switch (feature) {
+    case 'previewLinks':
+      return { ...frontend, previewWebhook: '' };
+    case 'seoPreview':
+      return { ...frontend, seoPreviewWebhook: '' };
+    case 'visualEditing':
+      return {
+        ...frontend,
+        visualEditing: { ...frontend.visualEditing, enableDraftModeUrl: '' },
+      };
+  }
 }
 
 /** The settings as the form starts from them: normalized, then raw again */
@@ -263,24 +290,12 @@ export function useSettingsForm(ctx: RenderConfigScreenCtx) {
 
     setDraft((current) => ({
       ...current,
-      frontends: (current.frontends ?? []).map((frontend, i) => {
-        if (i !== index) {
-          return frontend;
-        }
-
-        return feature === 'previewLinks'
-          ? { ...frontend, previewWebhook: '' }
-          : {
-              ...frontend,
-              visualEditing: {
-                ...frontend.visualEditing,
-                enableDraftModeUrl: '',
-              },
-            };
-      }),
+      frontends: (current.frontends ?? []).map((frontend, i) =>
+        i === index ? withoutUrlOf(frontend, feature) : frontend,
+      ),
     }));
 
-    const urlPath = `${key}.${feature === 'previewLinks' ? 'previewWebhook' : 'draftModeUrl'}`;
+    const urlPath = `${key}.${URL_FIELD_OF_FEATURE[feature]}`;
     setTouchedFields((touched) => {
       if (!touched.has(urlPath)) {
         return touched;

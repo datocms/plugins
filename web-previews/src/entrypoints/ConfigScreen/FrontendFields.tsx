@@ -14,7 +14,11 @@ import type { FeatureSwitches, FrontendErrors } from './validation';
 
 type CustomHeader = NonNullable<RawFrontend['customHeaders']>[number];
 
-export type FrontendField = 'name' | 'previewWebhook' | 'draftModeUrl';
+export type FrontendField =
+  | 'name'
+  | 'previewWebhook'
+  | 'draftModeUrl'
+  | 'seoPreviewWebhook';
 
 const HEADER_TEXTS: KeyValueListTexts = {
   key: 'Header',
@@ -93,37 +97,19 @@ export function FrontendFields({
         />
       </FieldWrapper>
       {switches.previewLinks && (
-        <>
-          <FieldWrapper
-            label="Preview Links endpoint URL"
-            error={errorOf('previewWebhook')}
-            docs={DOCS.previewLinksEndpoint}
-          >
-            <StringInput
-              code
-              placeholder="https://www.example.com/api/preview-links"
-              value={frontend.previewWebhook ?? ''}
-              onChange={(url) => onChange({ previewWebhook: url ?? '' })}
-              onBlur={() => onBlur('previewWebhook')}
-            />
-          </FieldWrapper>
-          <FieldWrapper
-            label="Custom headers sent to the endpoint"
-            labelExtras={{ optional: true }}
-          >
-            <KeyValueList
-              texts={HEADER_TEXTS}
-              value={toTuples(frontend.customHeaders ?? [])}
-              onChange={(tuples, change) => {
-                onChange({ customHeaders: fromTuples(tuples) });
-                onHeadersChange(change);
-              }}
-              errors={errors.customHeaders}
-              touched={headersTouched}
-              onCellBlur={onHeaderCellBlur}
-            />
-          </FieldWrapper>
-        </>
+        <FieldWrapper
+          label="Preview Links endpoint URL"
+          error={errorOf('previewWebhook')}
+          docs={DOCS.previewLinksEndpoint}
+        >
+          <StringInput
+            code
+            placeholder="https://www.example.com/api/preview-links"
+            value={frontend.previewWebhook ?? ''}
+            onChange={(url) => onChange({ previewWebhook: url ?? '' })}
+            onBlur={() => onBlur('previewWebhook')}
+          />
+        </FieldWrapper>
       )}
       <FieldWrapper docs={DOCS.visualEditing}>
         <SwitchInput
@@ -170,6 +156,47 @@ export function FrontendFields({
             />
           </FieldWrapper>
         </>
+      )}
+      <FieldWrapper>
+        <SwitchInput
+          label="Enable SEO Previews for this frontend"
+          value={switches.seoPreview}
+          onChange={(on) => onFeatureChange('seoPreview', Boolean(on))}
+        />
+      </FieldWrapper>
+      {switches.seoPreview && (
+        <FieldWrapper
+          label="SEO Previews endpoint URL"
+          error={errorOf('seoPreviewWebhook')}
+          docs={DOCS.seoPreviewEndpoint}
+        >
+          <StringInput
+            code
+            placeholder="https://www.example.com/api/seo-preview"
+            value={frontend.seoPreviewWebhook ?? ''}
+            onChange={(url) => onChange({ seoPreviewWebhook: url ?? '' })}
+            onBlur={() => onBlur('seoPreviewWebhook')}
+          />
+        </FieldWrapper>
+      )}
+      {/* Both endpoints get the same headers */}
+      {(switches.previewLinks || switches.seoPreview) && (
+        <FieldWrapper
+          label="Custom headers sent to the endpoints"
+          labelExtras={{ optional: true }}
+        >
+          <KeyValueList
+            texts={HEADER_TEXTS}
+            value={toTuples(frontend.customHeaders ?? [])}
+            onChange={(tuples, change) => {
+              onChange({ customHeaders: fromTuples(tuples) });
+              onHeadersChange(change);
+            }}
+            errors={errors.customHeaders}
+            touched={headersTouched}
+            onCellBlur={onHeaderCellBlur}
+          />
+        </FieldWrapper>
       )}
       <FieldWrapper>
         <SwitchInput

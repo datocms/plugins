@@ -19,8 +19,12 @@ import {
 } from './types';
 import { readSidebarWidth } from './utils/persistedWidth';
 import { render } from './utils/render';
+import { loadSeoPreviews } from './utils/seoPreviews';
 
 connect({
+  overrideSeoPreview(preview, ctx) {
+    return loadSeoPreviews(preview, ctx);
+  },
   mainNavigationTabs(ctx) {
     const params = normalizeParameters(
       ctx.plugin.attributes.parameters as Parameters,

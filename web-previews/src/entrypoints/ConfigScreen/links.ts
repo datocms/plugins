@@ -8,6 +8,10 @@ export const DOCS = {
     label: 'How to build the endpoint',
     to: `${MARKETPLACE_URL}#the-preview-links-api-endpoint`,
   },
+  seoPreviewEndpoint: {
+    label: 'How to build the endpoint',
+    to: `${MARKETPLACE_URL}#the-seo-previews-api-endpoint`,
+  },
   draftModeRoute: {
     label: 'How to build the draft mode route',
     to: `${MARKETPLACE_URL}#the-enable-draft-mode-route`,

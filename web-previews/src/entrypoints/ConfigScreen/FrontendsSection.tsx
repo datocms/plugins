@@ -12,6 +12,7 @@ function featureSummary(switches: FeatureSwitches) {
   const features = [
     switches.previewLinks ? 'Preview Links' : undefined,
     switches.visualEditing ? 'Visual Editing' : undefined,
+    switches.seoPreview ? 'SEO Previews' : undefined,
   ].filter(Boolean);
 
   return features.length > 0 ? features.join(' · ') : 'Nothing turned on';
@@ -30,7 +31,8 @@ export function FrontendsSection({ form }: Props) {
       <Page.SectionDescription>
         <p>
           Frontends are the websites that show your records. Each one can return
-          preview links, offer visual editing, or both.
+          preview links, offer visual editing, or both. Each one can also add
+          its own preview, named after it, to the SEO fields.
         </p>
       </Page.SectionDescription>
       <CardList
