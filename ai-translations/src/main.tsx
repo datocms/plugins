@@ -38,6 +38,9 @@ import {
   reportTranslationOutcome,
 } from './components/BulkTranslations/bulkCopy';
 import InvalidModalParameters from './components/InvalidModalParameters';
+import SingleBlockTranslationModal, {
+  isSingleBlockParams,
+} from './components/SingleBlockTranslationModal';
 import TranslationConfirmModal, {
   isTranslationConfirmModalParams,
 } from './components/TranslationConfirmModal';
@@ -78,6 +81,10 @@ import {
   isFieldExcluded,
   isFieldTranslatable,
 } from './utils/translation/SharedFieldUtils';
+import {
+  appendTranslatedBlock,
+  singleBlockSource,
+} from './utils/translation/singleBlockAction';
 import TranslateField from './utils/translation/TranslateField';
 import { isEmptyStructuredText } from './utils/translation/utils';
 
@@ -236,6 +243,18 @@ function getPluginParams(ctx: {
 const EDITOR_NOT_SET_UP_MESSAGE =
   "Translation isn't set up yet. Ask an admin to set it up.";
 
+function showProviderSetup(ctx: ExecuteFieldDropdownActionCtx) {
+  if (ctx.currentRole.meta.final_permissions.can_edit_schema) {
+    ctx.navigateTo(buildPluginSettingsPath(ctx));
+    return;
+  }
+  void ctx.customToast({
+    type: 'warning',
+    message: EDITOR_NOT_SET_UP_MESSAGE,
+    dismissOnPageChange: true,
+  });
+}
+
 /**
  * Checks, before the records picker opens, the problems the picker can't fix:
  * no AI provider set up, or a project with a single locale. Each shows a
@@ -332,7 +351,7 @@ function getValueAtPath(
  */
 function isFieldDropdownSuppressed(
   pluginParams: ctxParamsType,
-  ctx: FieldDropdownActionsCtx,
+  ctx: FieldDropdownActionsCtx | ExecuteFieldDropdownActionCtx,
 ): boolean {
   const isModelExcluded =
     pluginParams.modelsToBeExcludedFromThisPlugin.includes(
@@ -769,6 +788,20 @@ connect({
       } as DropdownActionGroup);
     }
 
+    if (hasOtherLocales && singleBlockSource(ctx).length > 0) {
+      actionsArray.push({
+        label: 'Translate one block into',
+        icon: 'languages',
+        actions: availableLocales
+          .filter((locale) => locale !== ctx.locale)
+          .map((locale) => ({
+            id: `translateBlockTo.${locale}`,
+            label: formatLocaleLabel(locale),
+            icon: 'globe',
+          })),
+      });
+    }
+
     // "Translate from" actions: only the other locales that have a value,
     // since an empty one has nothing to translate from.
     const sourceLocales =
@@ -819,6 +852,19 @@ connect({
     const locales = ctx.formValues.internalLocales as string[];
     const fieldType = ctx.field.attributes.appearance.editor;
     const fieldValue = ctx.formValues[ctx.field.attributes.api_key];
+
+    if (actionId.startsWith('translateBlockTo.')) {
+      if (
+        isProviderConfigured(pluginParams) &&
+        !isFieldDropdownSuppressed(pluginParams, ctx)
+      ) {
+        await appendTranslatedBlock(
+          ctx,
+          actionId.slice('translateBlockTo.'.length),
+        );
+      }
+      return;
+    }
 
     // "translateFrom" flow
     if (actionId.startsWith('translateFrom')) {
@@ -1008,19 +1054,7 @@ connect({
       return;
     }
 
-    // If the plugin is not configured, a role that can open its settings
-    // goes there; the others are told who to ask.
-    if (actionId === 'not-configured') {
-      if (ctx.currentRole.meta.final_permissions.can_edit_schema) {
-        ctx.navigateTo(buildPluginSettingsPath(ctx));
-        return;
-      }
-      void ctx.customToast({
-        type: 'warning',
-        message: EDITOR_NOT_SET_UP_MESSAGE,
-        dismissOnPageChange: true,
-      });
-    }
+    if (actionId === 'not-configured') showProviderSetup(ctx);
   },
 
   /**
@@ -1044,6 +1078,21 @@ connect({
           ctx,
           <TranslationProgressModal ctx={ctx} parameters={ctx.parameters} />,
           { noAutoResizer: true, onClose: close },
+        );
+      }
+      case 'translateSingleBlock': {
+        const close = () => ctx.resolve(null);
+        if (!isSingleBlockParams(ctx.parameters)) {
+          return renderFrame(ctx, <InvalidModalParameters onClose={close} />);
+        }
+        return renderFrame(
+          ctx,
+          <SingleBlockTranslationModal
+            ctx={ctx}
+            params={ctx.parameters}
+            settings={getPluginParams(ctx)}
+          />,
+          { onClose: close },
         );
       }
       case 'aiTranslationsPickerModal':
