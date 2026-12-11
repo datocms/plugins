@@ -415,83 +415,85 @@ const Main = ({ ctx }: PropTypes) => {
     !workerError && !analysisError && (pageFetchingInProgress || page !== null);
 
   return (
-    <Tabs
-      ariaLabel="Analysis"
-      activeTabId={activeTab}
-      onChange={setActiveTab}
-      extraInfo={
-        <div className={s.status}>
-          {!workerError && !isWorkerReady && (
-            <span className={s.statusText}>
-              <Spinner inline label={false} /> Loading the analyzer
-            </span>
-          )}
-          {analysisInProgress && (
-            <span className={s.statusText}>
-              <Spinner inline label={false} /> Analyzing the content
-            </span>
-          )}
-          <Button
-            tone="ghost"
-            icon={RefreshIcon}
-            label="Reload content"
-            onClick={refetchPage}
-            busy={pageFetchingInProgress}
-          />
-        </div>
-      }
-      beforeContent={
-        workerError ? (
-          <Callout tone="danger">
-            The analyzer couldn't load. The browser console has the details.
-          </Callout>
-        ) : (
-          (pageError || analysisError) && (
+    <div className={s.box}>
+      <Tabs
+        ariaLabel="Analysis"
+        activeTabId={activeTab}
+        onChange={setActiveTab}
+        extraInfo={
+          <div className={s.status}>
+            {!workerError && !isWorkerReady && (
+              <span className={s.statusText}>
+                <Spinner inline label={false} /> Loading the analyzer
+              </span>
+            )}
+            {analysisInProgress && (
+              <span className={s.statusText}>
+                <Spinner inline label={false} /> Analyzing the content
+              </span>
+            )}
+            <Button
+              tone="ghost"
+              icon={RefreshIcon}
+              label="Reload content"
+              onClick={refetchPage}
+              busy={pageFetchingInProgress}
+            />
+          </div>
+        }
+        beforeContent={
+          workerError ? (
             <Callout tone="danger">
-              The analysis failed. The browser console has the details.
+              The analyzer couldn't load. The browser console has the details.
             </Callout>
-          )
-        )
-      }
-      tabs={[
-        {
-          id: 'seo',
-          label: 'SEO',
-          content: (
-            <Seo
-              keyword={keyword}
-              synonyms={synonyms}
-              setKeyword={setKeyword}
-              setSynonyms={setSynonyms}
-              relatedKeywords={relatedKeywords}
-              setRelatedKeywords={setRelatedKeywords}
-              analysis={analysis}
-            />
-          ),
-        },
-        {
-          id: 'readability',
-          label: 'Readability',
-          content: analysis ? (
-            <Results assessment={analysis.readability} />
-          ) : firstAnalysisPending ? (
-            <BlankSlate
-              placement="inline"
-              small
-              loading
-              title="Loading the analysis"
-            />
           ) : (
-            <BlankSlate
-              placement="inline"
-              small
-              title="No analysis yet"
-              description="The analysis runs on the frontend page of the saved record."
-            />
-          ),
-        },
-      ]}
-    />
+            (pageError || analysisError) && (
+              <Callout tone="danger">
+                The analysis failed. The browser console has the details.
+              </Callout>
+            )
+          )
+        }
+        tabs={[
+          {
+            id: 'seo',
+            label: 'SEO',
+            content: (
+              <Seo
+                keyword={keyword}
+                synonyms={synonyms}
+                setKeyword={setKeyword}
+                setSynonyms={setSynonyms}
+                relatedKeywords={relatedKeywords}
+                setRelatedKeywords={setRelatedKeywords}
+                analysis={analysis}
+              />
+            ),
+          },
+          {
+            id: 'readability',
+            label: 'Readability',
+            content: analysis ? (
+              <Results assessment={analysis.readability} />
+            ) : firstAnalysisPending ? (
+              <BlankSlate
+                placement="inline"
+                small
+                loading
+                title="Loading the analysis"
+              />
+            ) : (
+              <BlankSlate
+                placement="inline"
+                small
+                title="No analysis yet"
+                description="The analysis runs on the frontend page of the saved record."
+              />
+            ),
+          },
+        ]}
+      />
+    </div>
   );
 };
 

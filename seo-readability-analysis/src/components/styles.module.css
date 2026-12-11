@@ -1,8 +1,21 @@
-/* The end of the row of tabs: what runs, and the reload */
+/* The editor is one field of the form, framed like its inputs: the border
+   and the radius of a field box, no shadow. It holds fields of its own, so
+   its inside stays the page and the inputs in it keep their contrast. The
+   tabs give the space inside: their row spans the box, and their content
+   has the inset of the tabs on every side. */
+.box {
+  border: 1px solid var(--color--border);
+  border-radius: var(--radius-s);
+}
+
+/* The end of the row of tabs: what runs, and the reload. The negative margin
+   puts the text of the ghost button on the right edge of the content, the
+   same distance from the border of the box as the first tab */
 .status {
   display: flex;
   align-items: center;
   gap: var(--spacing-m);
+  margin-right: -0.8em;
 }
 
 .statusText {
