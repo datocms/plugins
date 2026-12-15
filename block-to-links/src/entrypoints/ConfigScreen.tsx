@@ -24,27 +24,33 @@ import ProgressBar from 'datocms-react-ui/ProgressBar';
 import SelectInput from 'datocms-react-ui/SelectInput';
 import Spinner from 'datocms-react-ui/Spinner';
 import SwitchInput from 'datocms-react-ui/SwitchInput';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BlockIcon, CircleExclamationIcon, OpenInNewTabIcon } from '../icons';
 import type {
   BlockAnalysis,
+  BlockFieldType,
+  Conversion,
   ConversionProgress,
   ConversionResult,
-  ModularContentFieldInfo,
+  ItemType,
+  RecordIssue,
 } from '../types';
-import { analyzeBlock } from '../utils/analyzer';
 import { createClient } from '../utils/client';
-import { convertBlockToModel } from '../utils/converter';
+import {
+  hiddenBlocksMessage,
+  loadConversion,
+  RecordIssuesError,
+  runConversion,
+  startConversion,
+  undoConversion,
+} from '../utils/conversion';
+import { hasFullAccess } from '../utils/permissions';
+import { analyzeBlock } from '../utils/records';
+import { directFields } from '../utils/usage';
 import s from './styles.module.css';
 
 type Props = {
   ctx: RenderConfigScreenCtx;
-};
-
-type BlockModel = {
-  id: string;
-  name: string;
-  api_key: string;
 };
 
 type Option = {
@@ -52,11 +58,18 @@ type Option = {
   value: string;
 };
 
-const FIELD_TYPES: Record<ModularContentFieldInfo['fieldType'], string> = {
+const FIELD_TYPES: Record<BlockFieldType, string> = {
   rich_text: 'Modular content',
   structured_text: 'Structured text',
   single_block: 'Single block',
 };
+
+/** The issues that fit on the screen. The API gives the titles of these only */
+const MAX_VISIBLE_ISSUES = 30;
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 // =============================================================================
 // Sub-components (extracted to reduce cognitive complexity of ConfigScreen)
@@ -93,9 +106,9 @@ function BlockPicker({
         small
         error
         icon={<CircleExclamationIcon />}
-        title="The blocks didn't load"
+        title="The connection doesn't work"
         code={loadError}
-        description="Reload the page to try again."
+        description="Reload the page to try again. If a conversion was running, you can continue it or undo it."
         actions={
           <Button label="Reload" onClick={() => window.location.reload()} />
         }
@@ -124,7 +137,7 @@ function BlockPicker({
       hint={
         converting
           ? 'You can pick another block when the conversion ends.'
-          : 'The conversion makes a model from the block, moves every block into a record of that model, and links the records where the blocks were.'
+          : 'The conversion makes a model from the block, copies every block into a record of that model, and links the records where the blocks are.'
       }
     >
       <SelectInput
@@ -138,28 +151,110 @@ function BlockPicker({
   );
 }
 
+type IssuesSectionProps = {
+  title: string;
+  issues: RecordIssue[];
+  modelName: (modelId: string) => string | undefined;
+  envPrefix: string;
+};
+
+/** Records with the reason why they can't be converted, each with its link */
+function IssuesSection({
+  title,
+  issues,
+  modelName,
+  envPrefix,
+}: IssuesSectionProps) {
+  if (issues.length === 0) return null;
+  const hiddenCount = issues.length - MAX_VISIBLE_ISSUES;
+
+  return (
+    <Page.Section>
+      <Page.SectionTitle>{title}</Page.SectionTitle>
+      <CardList actionsVisibility="always">
+        {issues.slice(0, MAX_VISIBLE_ISSUES).map((issue) => (
+          <CardList.Item
+            key={issue.recordId}
+            row={{
+              summary: (
+                <EntityRow
+                  layout="row"
+                  title={issue.title || `Record ${issue.recordId}`}
+                >
+                  {[modelName(issue.modelId), issue.reason]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </EntityRow>
+              ),
+              actions: (
+                <Button
+                  tone="ghost"
+                  size="micro"
+                  iconOnly
+                  icon={OpenInNewTabIcon}
+                  label="Open the record"
+                  to={`${envPrefix}/editor/item_types/${issue.modelId}/items/${issue.recordId}/edit`}
+                  newTab
+                />
+              ),
+            }}
+          />
+        ))}
+      </CardList>
+      {hiddenCount > 0 && (
+        <p className={s.more}>
+          And {hiddenCount} more {hiddenCount === 1 ? 'record' : 'records'}.
+        </p>
+      )}
+    </Page.Section>
+  );
+}
+
 type AnalyzedSectionsProps = {
   analysis: BlockAnalysis;
   envPrefix: string;
+  canReplace: boolean;
   fullyReplaceBlock: boolean;
   setFullyReplaceBlock: (v: boolean) => void;
   publishAfterChanges: boolean;
   setPublishAfterChanges: (v: boolean) => void;
   handleReset: () => void;
+  handleRecheck: () => void;
   handleConvert: () => Promise<void>;
 };
 
 function AnalyzedSections({
   analysis,
   envPrefix,
+  canReplace,
   fullyReplaceBlock,
   setFullyReplaceBlock,
   publishAfterChanges,
   setPublishAfterChanges,
   handleReset,
+  handleRecheck,
   handleConvert,
 }: AnalyzedSectionsProps) {
-  const noFields = analysis.modularContentFields.length === 0;
+  const { usage, recordsCount, hiddenBlocksCount } = analysis;
+  const fields = directFields(usage);
+  const issues = analysis.issues.filter(
+    ({ onlyOnReplace }) => fullyReplaceBlock || !onlyOnReplace,
+  );
+  const mustFixFirst = fullyReplaceBlock && issues.length > 0;
+
+  const disabledReason = () => {
+    if (fields.length === 0) {
+      return 'No field uses this block, so there is nothing to convert.';
+    }
+    if (fullyReplaceBlock && !canReplace) {
+      return 'To delete the block from every record, your role needs full access to all of them.';
+    }
+    if (fullyReplaceBlock && hiddenBlocksCount > 0) {
+      return hiddenBlocksMessage(hiddenBlocksCount);
+    }
+    return undefined;
+  };
+  const reason = disabledReason();
 
   return (
     <>
@@ -167,14 +262,10 @@ function AnalyzedSections({
         <Page.SectionTitle>Analysis</Page.SectionTitle>
         <InfoList>
           <InfoList.Row title="Block">
-            {analysis.block.name} <ApiKey>{analysis.block.apiKey}</ApiKey>
+            {usage.block.name} <ApiKey>{usage.block.api_key}</ApiKey>
           </InfoList.Row>
-          <InfoList.Row title="Affected records">
-            {analysis.totalAffectedRecords}
-          </InfoList.Row>
-          <InfoList.Row title="Fields">
-            {analysis.modularContentFields.length}
-          </InfoList.Row>
+          <InfoList.Row title="Affected records">{recordsCount}</InfoList.Row>
+          <InfoList.Row title="Fields">{fields.length}</InfoList.Row>
         </InfoList>
       </Page.Section>
 
@@ -184,77 +275,87 @@ function AnalyzedSections({
           actionsVisibility="always"
           empty={<EmptySlot message="No field uses this block" />}
         >
-          {analysis.modularContentFields.map((field) => (
-            <CardList.Item
-              key={field.id}
-              row={{
-                summary: (
-                  <EntityRow
-                    layout="row"
-                    title={field.label}
-                    afterTitle={
-                      <>
-                        {field.parentIsBlock && <Pill>In a block</Pill>}
-                        {field.localized && <Pill>Localized</Pill>}
-                      </>
-                    }
-                  >
-                    <ApiKey>{`${field.parentModelApiKey}.${field.apiKey}`}</ApiKey>{' '}
-                    · {FIELD_TYPES[field.fieldType]}
-                  </EntityRow>
-                ),
-                actions: (
-                  <Button
-                    tone="ghost"
-                    size="micro"
-                    iconOnly
-                    icon={OpenInNewTabIcon}
-                    label={`Open “${field.label}” in the schema`}
-                    to={`${envPrefix}/schema/item_types/${field.parentModelId}#f${field.id}`}
-                    newTab
-                  />
-                ),
-              }}
-            />
-          ))}
+          {fields.map((field) => {
+            const parent = usage.itemTypes.get(field.itemTypeId);
+            return (
+              <CardList.Item
+                key={field.id}
+                row={{
+                  summary: (
+                    <EntityRow
+                      layout="row"
+                      title={field.label}
+                      afterTitle={
+                        <>
+                          {parent?.modular_block && <Pill>In a block</Pill>}
+                          {field.localized && <Pill>Localized</Pill>}
+                        </>
+                      }
+                    >
+                      <ApiKey>{`${parent?.api_key}.${field.apiKey}`}</ApiKey> ·{' '}
+                      {FIELD_TYPES[field.type]}
+                    </EntityRow>
+                  ),
+                  actions: (
+                    <Button
+                      tone="ghost"
+                      size="micro"
+                      iconOnly
+                      icon={OpenInNewTabIcon}
+                      label={`Open “${field.label}” in the schema`}
+                      to={`${envPrefix}/schema/item_types/${field.itemTypeId}#f${field.id}`}
+                      newTab
+                    />
+                  ),
+                }}
+              />
+            );
+          })}
         </CardList>
       </Page.Section>
 
       <Page.Section>
         <Page.SectionTitle>Options</Page.SectionTitle>
-        <FieldWrapper hint="Deletes the original block model and its data after the conversion. The new links field takes its place.">
+        <FieldWrapper hint="Deletes the original block model and its data after the conversion. The new links field takes its place, and the published records are published again with their links.">
           <SwitchInput
             label="Replace the original block"
             value={fullyReplaceBlock}
             onChange={(v) => setFullyReplaceBlock(v === true)}
           />
         </FieldWrapper>
-        <FieldWrapper hint="Publishes every record that the conversion creates or updates.">
-          <SwitchInput
-            label="Publish the records after the conversion"
-            value={publishAfterChanges}
-            onChange={(v) => setPublishAfterChanges(v === true)}
-          />
-        </FieldWrapper>
-        <div className={s.buttons}>
-          <Button tone="ghost" label="Cancel" onClick={handleReset} />
+        {!fullyReplaceBlock && (
+          <FieldWrapper hint="Publishes again the records that are already published, with their links. Drafts and records with unpublished changes aren't published.">
+            <SwitchInput
+              label="Publish the records after the conversion"
+              value={publishAfterChanges}
+              onChange={(v) => setPublishAfterChanges(v === true)}
+            />
+          </FieldWrapper>
+        )}
+      </Page.Section>
+
+      <IssuesSection
+        title={mustFixFirst ? 'Fix these records first' : 'Records to skip'}
+        issues={issues}
+        modelName={(id) => usage.itemTypes.get(id)?.name}
+        envPrefix={envPrefix}
+      />
+
+      <div className={s.buttons}>
+        <Button tone="ghost" label="Cancel" onClick={handleReset} />
+        {mustFixFirst && !reason ? (
+          <Button tone="primary" label="Check again" onClick={handleRecheck} />
+        ) : (
           <Button
             tone={fullyReplaceBlock ? 'alert' : 'primary'}
             label={
               fullyReplaceBlock ? 'Convert and replace' : 'Convert to model'
             }
             onClick={handleConvert}
-            disabled={
-              noFields
-                ? {
-                    reason:
-                      'No field uses this block, so there is nothing to convert.',
-                  }
-                : undefined
-            }
+            disabled={reason ? { reason } : undefined}
           />
-        </div>
-      </Page.Section>
+        )}
+      </div>
     </>
   );
 }
@@ -266,7 +367,7 @@ type ReadoutProps = {
   task: string;
   /** What runs now */
   status: string;
-  /** The step and the percentage, after the status */
+  /** The percentage, after the status */
   meta: string;
   details?: string;
 };
@@ -292,22 +393,79 @@ function Readout({ percentage, task, status, meta, details }: ReadoutProps) {
   );
 }
 
-type ConvertingSectionProps = {
-  progress: ConversionProgress;
+type UnfinishedSectionProps = {
+  conversion: Conversion;
+  /** Why it stopped. Empty when the page was closed in the meantime */
+  error: string | null;
+  issues: RecordIssue[];
+  modelName: (modelId: string) => string | undefined;
+  envPrefix: string;
+  handleUndo: () => Promise<void>;
+  handleContinue: () => Promise<void>;
 };
 
-function ConvertingSection({ progress }: ConvertingSectionProps) {
+const UNFINISHED: Record<
+  Conversion['stage'],
+  { text: string; action: string }
+> = {
+  copying: {
+    text: 'The original blocks are all in their place. Continue from where the conversion stopped, or undo it.',
+    action: 'Continue',
+  },
+  replacing: {
+    text: 'Every block has its record, and the original block is partly deleted. Finish the conversion to complete it.',
+    action: 'Finish the conversion',
+  },
+  undoing: {
+    text: 'The original blocks are all in their place. Finish removing what the conversion added.',
+    action: 'Finish undoing',
+  },
+};
+
+/** A conversion that stopped halfway, because of an error or a closed page */
+function UnfinishedSection({
+  conversion,
+  error,
+  issues,
+  modelName,
+  envPrefix,
+  handleUndo,
+  handleContinue,
+}: UnfinishedSectionProps) {
+  const { text, action } = UNFINISHED[conversion.stage];
+
   return (
-    <Page.Section>
-      <Page.SectionTitle>Conversion</Page.SectionTitle>
-      <Readout
-        percentage={progress.percentage}
-        task="Conversion of the block"
-        status={progress.stepDescription}
-        meta={`Step ${progress.currentStep} of ${progress.totalSteps} · ${Math.round(progress.percentage)}%`}
-        details={progress.details}
+    <>
+      <div className={s.lastSection}>
+        <Callout
+          tone="warning"
+          title={`The conversion of “${conversion.block.name}” isn't finished`}
+        >
+          {text}
+          {error === null &&
+            ' If it still runs in another tab, or for someone else, let it end.'}
+        </Callout>
+      </div>
+      {error !== null && (
+        <div className={s.lastSection}>
+          <Callout tone="danger" title="Why it stopped">
+            <span className={s.error}>{error}</span>
+          </Callout>
+        </div>
+      )}
+      <IssuesSection
+        title="Fix these records, then continue"
+        issues={issues}
+        modelName={modelName}
+        envPrefix={envPrefix}
       />
-    </Page.Section>
+      <div className={s.buttons}>
+        {conversion.stage === 'copying' && (
+          <Button tone="ghost" label="Undo" onClick={handleUndo} />
+        )}
+        <Button tone="primary" label={action} onClick={handleContinue} />
+      </div>
+    </>
   );
 }
 
@@ -318,96 +476,58 @@ function ConvertingSection({ progress }: ConvertingSectionProps) {
 /**
  * Opens a confirmation dialog for the conversion operation.
  */
-async function openConversionConfirmDialog(
+async function confirmConversion(
   ctx: Props['ctx'],
   fullyReplaceBlock: boolean,
-): Promise<unknown> {
-  const confirmTitle = fullyReplaceBlock
-    ? 'Convert and replace the block?'
-    : 'Convert the block to a model?';
-  const confirmContent = fullyReplaceBlock
-    ? "This creates a model from the block, moves every block into a record, replaces the block fields with links fields, and deletes the original block model and its data. You can't undo this."
-    : 'This creates a model from the block, moves every block into a record, and adds a links field next to each block field. The original block model stays, and you can delete it later.';
-  const confirmLabel = fullyReplaceBlock ? 'Convert and replace' : 'Convert';
-  const confirmIntent = fullyReplaceBlock ? 'negative' : 'positive';
-
-  return ctx.openConfirm({
-    title: confirmTitle,
-    content: confirmContent,
-    choices: [{ label: confirmLabel, value: 'convert', intent: confirmIntent }],
+): Promise<boolean> {
+  const sandboxHint = ctx.isEnvironmentPrimary
+    ? ' This is your primary environment: try the conversion in a sandbox first.'
+    : '';
+  const result = await ctx.openConfirm({
+    title: fullyReplaceBlock
+      ? 'Convert and replace the block?'
+      : 'Convert the block to a model?',
+    content: fullyReplaceBlock
+      ? `This makes a record from every block and puts links in place of the blocks. Then it deletes the original block and its data, also from the older versions of the records. You can't undo this. Make sure nobody edits these records until it ends.${sandboxHint}`
+      : `This makes a record from every block and adds a links field next to each block field. The original block stays, and you can delete it later.${sandboxHint}`,
+    choices: [
+      {
+        label: fullyReplaceBlock ? 'Convert and replace' : 'Convert',
+        value: 'convert',
+        intent: fullyReplaceBlock ? 'negative' : 'positive',
+      },
+    ],
     cancel: { label: 'Cancel', value: false },
   });
+  return result === 'convert';
 }
 
-/**
- * Builds the success notification message based on conversion mode.
- */
-function buildSuccessMessage(
-  newModelApiKey: string,
-  fullyReplaceBlock: boolean,
-): string {
-  if (fullyReplaceBlock) {
-    return `The block was converted and replaced by the model “${newModelApiKey}”.`;
-  }
-  return `The block was converted to the model “${newModelApiKey}”. The original block was kept.`;
-}
-
-/**
- * Applies the conversion result to the component state and shows a notification.
- */
-async function applyConversionResult(
-  result: ConversionResult,
-  fullyReplaceBlock: boolean,
-  setConversionState: (state: ConversionState) => void,
+async function confirmUndo(
   ctx: Props['ctx'],
-): Promise<void> {
-  if (result.success) {
-    setConversionState({
-      status: 'success',
-      result: {
-        newModelId: result.newModelId || '',
-        newModelApiKey: result.newModelApiKey || '',
-        migratedRecords: result.migratedRecordsCount,
-        convertedFields: result.convertedFieldsCount,
-        originalBlockName: result.originalBlockName,
-        originalBlockApiKey: result.originalBlockApiKey,
-      },
-    });
-    const successMessage = buildSuccessMessage(
-      result.newModelApiKey || '',
-      fullyReplaceBlock,
-    );
-    await ctx.notice(successMessage);
-  } else {
-    setConversionState({
-      status: 'error',
-      message: result.error || 'Unknown error occurred',
-    });
-    await ctx.alert(`The conversion failed: ${result.error}`);
-  }
+  { model }: Conversion,
+): Promise<boolean> {
+  const result = await ctx.openConfirm({
+    title: 'Undo the conversion?',
+    content: `This deletes the model “${model.name}” with its records, and the links to them. The original blocks stay as they are.`,
+    choices: [{ label: 'Undo', value: 'undo', intent: 'negative' }],
+    cancel: { label: 'Cancel', value: false },
+  });
+  return result === 'undo';
 }
 
 /** Discriminated union for tracking conversion state */
 type ConversionState =
   | { status: 'idle' }
-  | {
-      status: 'analyzing';
-      progressMessage?: string;
-      progressPercentage?: number;
-    }
+  | { status: 'analyzing'; readCount: number }
   | { status: 'analyzed'; analysis: BlockAnalysis }
-  | { status: 'converting'; progress: ConversionProgress }
+  | { status: 'running'; title: string; progress: ConversionProgress }
   | {
-      status: 'success';
-      result: {
-        newModelId: string;
-        newModelApiKey: string;
-        migratedRecords: number;
-        convertedFields: number;
-        originalBlockName?: string;
-        originalBlockApiKey?: string;
-      };
+      status: 'unfinished';
+      conversion: Conversion;
+      error: string | null;
+      issues: RecordIssue[];
     }
+  | { status: 'success'; result: ConversionResult }
   | { status: 'error'; message: string };
 
 export default function ConfigScreen({ ctx }: Props) {
@@ -415,153 +535,207 @@ export default function ConfigScreen({ ctx }: Props) {
   const [conversionState, setConversionState] = useState<ConversionState>({
     status: 'idle',
   });
-  const [blockModels, setBlockModels] = useState<BlockModel[]>([]);
+  const [itemTypes, setItemTypes] = useState<ItemType[]>([]);
   const [loadingBlocks, setLoadingBlocks] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const lastAnalysis = useRef(0);
 
   // Replacement mode - if true, fully replaces original block; if false, adds link field alongside
   const [fullyReplaceBlock, setFullyReplaceBlock] = useState(false);
 
-  // Publish mode - if true, publishes records after creating/updating them
+  // Publish mode - if true, publishes again the records that are published
   const [publishAfterChanges, setPublishAfterChanges] = useState(false);
 
-  // Create CMA client
-  const client = useMemo(() => {
+  const pluginId = ctx.plugin.id;
+  const plugin = useMemo(() => {
     if (!ctx.currentUserAccessToken) return null;
-    return createClient(
+    const client = createClient(
       ctx.currentUserAccessToken,
       ctx.environment,
       ctx.cmaBaseUrl,
     );
-  }, [ctx.currentUserAccessToken, ctx.environment, ctx.cmaBaseUrl]);
+    return { client, pluginId };
+  }, [ctx.currentUserAccessToken, ctx.environment, ctx.cmaBaseUrl, pluginId]);
 
-  // Fetch all block models using CMA client
-  useEffect(() => {
-    async function fetchBlockModels() {
-      if (!client) {
-        setLoadingBlocks(false);
-        return;
+  // Load the blocks, and the conversion that stopped halfway if there is one
+  const loadProject = useCallback(async () => {
+    if (!plugin) return;
+    try {
+      setLoadingBlocks(true);
+      const [allItemTypes, conversion] = await Promise.all([
+        plugin.client.itemTypes.list(),
+        loadConversion(plugin),
+      ]);
+      setItemTypes(allItemTypes);
+      if (conversion) {
+        setConversionState({
+          status: 'unfinished',
+          conversion,
+          error: null,
+          issues: [],
+        });
       }
-
-      try {
-        setLoadingBlocks(true);
-        // Fetch all item types and filter for modular blocks
-        const allItemTypes = await client.itemTypes.list();
-        const modularBlocks = allItemTypes.filter(
-          (itemType) => itemType.modular_block,
-        );
-
-        const blocks: BlockModel[] = modularBlocks
-          .map((itemType) => ({
-            id: itemType.id,
-            name: itemType.name,
-            api_key: itemType.api_key,
-          }))
-          .sort((a, b) => a.name.localeCompare(b.name));
-
-        setBlockModels(blocks);
-      } catch (error) {
-        console.error('Failed to fetch block models:', error);
-        setLoadError(error instanceof Error ? error.message : String(error));
-      } finally {
-        setLoadingBlocks(false);
-      }
+    } catch (error) {
+      console.error('Failed to load the blocks:', error);
+      setLoadError(messageOf(error));
+    } finally {
+      setLoadingBlocks(false);
     }
+  }, [plugin]);
 
-    fetchBlockModels();
-  }, [client]);
+  useEffect(() => {
+    loadProject();
+  }, [loadProject]);
 
   // Handle block selection
   const handleBlockSelect = useCallback(
     async (blockId: string) => {
+      lastAnalysis.current += 1;
+      const thisAnalysis = lastAnalysis.current;
       setSelectedBlockId(blockId);
       setConversionState({ status: 'idle' });
+      if (!blockId || !plugin) return;
 
-      if (!blockId || !client) return;
-
-      setConversionState({
-        status: 'analyzing',
-        progressMessage: 'Initializing analysis...',
-        progressPercentage: 0,
-      });
-
+      // Picking another block makes this analysis useless: ignore its result
+      const update = (state: ConversionState) => {
+        if (lastAnalysis.current === thisAnalysis) setConversionState(state);
+      };
+      update({ status: 'analyzing', readCount: 0 });
       try {
         const analysis = await analyzeBlock(
-          client,
+          plugin.client,
           blockId,
-          (message, percentage) => {
-            setConversionState({
-              status: 'analyzing',
-              progressMessage: message,
-              progressPercentage: percentage,
-            });
-          },
+          (readCount) => update({ status: 'analyzing', readCount }),
         );
-        setConversionState({ status: 'analyzed', analysis });
+        update({ status: 'analyzed', analysis });
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        setConversionState({ status: 'error', message });
+        update({ status: 'error', message: messageOf(error) });
       }
     },
-    [client],
+    [plugin],
   );
-
-  // Handle conversion
-  const handleConvert = useCallback(async () => {
-    if (!client || !selectedBlockId) return;
-
-    const confirmed = await openConversionConfirmDialog(ctx, fullyReplaceBlock);
-    if (confirmed !== 'convert') return;
-
-    const totalSteps = fullyReplaceBlock ? 7 : 6;
-    setConversionState({
-      status: 'converting',
-      progress: {
-        currentStep: 0,
-        totalSteps,
-        stepDescription: 'Starting conversion...',
-        percentage: 0,
-      },
-    });
-
-    try {
-      const result = await convertBlockToModel(
-        client,
-        selectedBlockId,
-        (progress) => {
-          setConversionState({ status: 'converting', progress });
-        },
-        fullyReplaceBlock,
-        publishAfterChanges,
-      );
-
-      await applyConversionResult(
-        result,
-        fullyReplaceBlock,
-        setConversionState,
-        ctx,
-      );
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      setConversionState({ status: 'error', message });
-      await ctx.alert(`The conversion failed: ${message}`);
-    }
-  }, [client, selectedBlockId, ctx, fullyReplaceBlock, publishAfterChanges]);
 
   // Reset state
   const handleReset = useCallback(() => {
+    lastAnalysis.current += 1;
     setSelectedBlockId('');
     setConversionState({ status: 'idle' });
     setFullyReplaceBlock(false);
     setPublishAfterChanges(false);
-  }, []);
+    loadProject();
+  }, [loadProject]);
 
-  const blockOptions: Option[] = useMemo(() => {
-    return blockModels.map((block) => ({
-      label: `${block.name} (${block.api_key})`,
-      value: block.id,
-    }));
-  }, [blockModels]);
+  /** Runs a conversion or its undo, and shows how to go on if it stops */
+  const run = useCallback(
+    async (
+      title: string,
+      task: (
+        onProgress: (progress: ConversionProgress) => void,
+      ) => Promise<ConversionResult | null>,
+    ) => {
+      if (!plugin) return;
+      const onProgress = (progress: ConversionProgress) =>
+        setConversionState({ status: 'running', title, progress });
+      onProgress({ step: 'Starting', percentage: 0 });
+
+      try {
+        const result = await task(onProgress);
+        if (result) {
+          setConversionState({ status: 'success', result });
+          ctx.notice(
+            `The block was converted to the model “${result.modelApiKey}”.`,
+          );
+        } else {
+          handleReset();
+          ctx.notice('The conversion was undone.');
+        }
+      } catch (error) {
+        console.error(error);
+        const message = messageOf(error);
+        try {
+          const conversion = await loadConversion(plugin);
+          setConversionState(
+            conversion
+              ? {
+                  status: 'unfinished',
+                  conversion,
+                  error: message,
+                  issues:
+                    error instanceof RecordIssuesError ? error.issues : [],
+                }
+              : { status: 'error', message },
+          );
+        } catch {
+          // The connection is lost: what the plugin saved can't be read now
+          setLoadError(message);
+        }
+      }
+    },
+    [plugin, ctx, handleReset],
+  );
+
+  const handleConvert = useCallback(async () => {
+    if (!plugin || conversionState.status !== 'analyzed') return;
+    const { block } = conversionState.analysis.usage;
+    if (!(await confirmConversion(ctx, fullyReplaceBlock))) return;
+
+    await run('Conversion', (onProgress) =>
+      startConversion(
+        plugin,
+        block.id,
+        { replace: fullyReplaceBlock, publish: publishAfterChanges },
+        onProgress,
+      ),
+    );
+  }, [
+    plugin,
+    conversionState,
+    ctx,
+    fullyReplaceBlock,
+    publishAfterChanges,
+    run,
+  ]);
+
+  const undo = useCallback(
+    (conversion: Conversion) =>
+      run('Undo', async (onProgress) => {
+        if (plugin) await undoConversion(plugin, conversion, onProgress);
+        return null;
+      }),
+    [plugin, run],
+  );
+
+  const handleUndo = useCallback(async () => {
+    if (conversionState.status !== 'unfinished') return;
+    const { conversion } = conversionState;
+    if (await confirmUndo(ctx, conversion)) await undo(conversion);
+  }, [conversionState, ctx, undo]);
+
+  const handleContinue = useCallback(async () => {
+    if (!plugin || conversionState.status !== 'unfinished') return;
+    const { conversion } = conversionState;
+    if (conversion.stage === 'undoing') {
+      await undo(conversion);
+    } else {
+      await run('Conversion', (onProgress) =>
+        runConversion(plugin, conversion, onProgress),
+      );
+    }
+  }, [plugin, conversionState, run, undo]);
+
+  const blockOptions: Option[] = useMemo(
+    () =>
+      itemTypes
+        .filter((itemType) => itemType.modular_block)
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map(({ id, name, api_key }) => ({
+          label: `${name} (${api_key})`,
+          value: id,
+        })),
+    [itemTypes],
+  );
+  const modelName = (modelId: string) =>
+    itemTypes.find(({ id }) => id === modelId)?.name;
 
   // Check for access token
   if (!ctx.currentUserAccessToken) {
@@ -577,6 +751,18 @@ export default function ConfigScreen({ ctx }: Props) {
     ? ''
     : `/environments/${ctx.environment}`;
 
+  if (conversionState.status === 'unfinished') {
+    return (
+      <UnfinishedSection
+        {...conversionState}
+        modelName={modelName}
+        envPrefix={envPrefix}
+        handleUndo={handleUndo}
+        handleContinue={handleContinue}
+      />
+    );
+  }
+
   // The host gives the frame its width and its padding, and draws the
   // "Plugin settings" title above it: the block picker starts the frame, with
   // no Page around it
@@ -588,20 +774,18 @@ export default function ConfigScreen({ ctx }: Props) {
         blockOptions={blockOptions}
         selectedBlockId={selectedBlockId}
         handleBlockSelect={handleBlockSelect}
-        converting={conversionState.status === 'converting'}
+        converting={conversionState.status === 'running'}
       />
 
       {conversionState.status === 'analyzing' && (
         <Page.Section>
           <Page.SectionTitle>Analysis</Page.SectionTitle>
-          <Readout
-            percentage={conversionState.progressPercentage ?? 0}
-            task="Analysis of the block"
-            status={
-              conversionState.progressMessage || 'Analyzing block structure...'
-            }
-            meta={`${Math.round(conversionState.progressPercentage ?? 0)}%`}
-          />
+          <p className={s.status}>
+            <Spinner inline label={false} />
+            {conversionState.readCount > 0
+              ? `Looking for the block: ${conversionState.readCount} records and blocks read`
+              : 'Looking for the block'}
+          </p>
         </Page.Section>
       )}
 
@@ -609,17 +793,28 @@ export default function ConfigScreen({ ctx }: Props) {
         <AnalyzedSections
           analysis={conversionState.analysis}
           envPrefix={envPrefix}
+          canReplace={hasFullAccess(ctx)}
           fullyReplaceBlock={fullyReplaceBlock}
           setFullyReplaceBlock={setFullyReplaceBlock}
           publishAfterChanges={publishAfterChanges}
           setPublishAfterChanges={setPublishAfterChanges}
           handleReset={handleReset}
+          handleRecheck={() => handleBlockSelect(selectedBlockId)}
           handleConvert={handleConvert}
         />
       )}
 
-      {conversionState.status === 'converting' && (
-        <ConvertingSection progress={conversionState.progress} />
+      {conversionState.status === 'running' && loadError === null && (
+        <Page.Section>
+          <Page.SectionTitle>{conversionState.title}</Page.SectionTitle>
+          <Readout
+            percentage={conversionState.progress.percentage}
+            task={conversionState.title}
+            status={conversionState.progress.step}
+            meta={`${Math.round(conversionState.progress.percentage)}%`}
+            details={conversionState.progress.details}
+          />
+        </Page.Section>
       )}
 
       {conversionState.status === 'success' && (
@@ -632,16 +827,27 @@ export default function ConfigScreen({ ctx }: Props) {
                 <Pill tone="success">Done</Pill>
               </InfoList.Row>
               <InfoList.Row title="New model">
-                <ApiKey>{conversionState.result.newModelApiKey}</ApiKey>
+                <ApiKey>{conversionState.result.modelApiKey}</ApiKey>
               </InfoList.Row>
-              <InfoList.Row title="Records migrated">
-                {conversionState.result.migratedRecords}
+              <InfoList.Row title="Records created">
+                {conversionState.result.recordsCount}
               </InfoList.Row>
               <InfoList.Row title="Fields converted">
-                {conversionState.result.convertedFields}
+                {conversionState.result.fieldsCount}
               </InfoList.Row>
             </InfoList>
           </Page.Section>
+          {conversionState.result.warnings.map((warning) => (
+            <div key={warning} className={s.lastSection}>
+              <Callout tone="warning">{warning}</Callout>
+            </div>
+          ))}
+          <IssuesSection
+            title="Records skipped"
+            issues={conversionState.result.skipped}
+            modelName={modelName}
+            envPrefix={envPrefix}
+          />
           <Button
             tone="primary"
             label="Convert another block"
@@ -660,7 +866,7 @@ export default function ConfigScreen({ ctx }: Props) {
             icon={<CircleExclamationIcon />}
             title="Something went wrong"
             code={conversionState.message}
-            description="Pick the block again to start over."
+            description="Nothing was left halfway. Pick the block again to start over."
             actions={<Button label="Try again" onClick={handleReset} />}
           />
         </Page.Section>

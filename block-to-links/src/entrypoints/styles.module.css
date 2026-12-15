@@ -24,6 +24,18 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The records that don't fit in the list */
+.more {
+  margin-top: var(--spacing-m);
+  color: var(--color--ink-subtle);
+}
+
+/* An error of the API has several lines, and long URLs */
+.error {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* Cancel and Convert, side by side */
 .buttons {
   display: flex;
