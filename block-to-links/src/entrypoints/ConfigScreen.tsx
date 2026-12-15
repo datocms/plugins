@@ -14,6 +14,7 @@ import BlankSlate from 'datocms-react-ui/BlankSlate';
 import Button from 'datocms-react-ui/Button';
 import Callout from 'datocms-react-ui/Callout';
 import CardList from 'datocms-react-ui/CardList';
+import { LoadMoreChevron } from 'datocms-react-ui/Chevron';
 import EmptySlot from 'datocms-react-ui/EmptySlot';
 import EntityRow from 'datocms-react-ui/EntityRow';
 import FieldWrapper from 'datocms-react-ui/FieldWrapper';
@@ -24,7 +25,14 @@ import ProgressBar from 'datocms-react-ui/ProgressBar';
 import SelectInput from 'datocms-react-ui/SelectInput';
 import Spinner from 'datocms-react-ui/Spinner';
 import SwitchInput from 'datocms-react-ui/SwitchInput';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { BlockIcon, CircleExclamationIcon, OpenInNewTabIcon } from '../icons';
 import type {
   BlockAnalysis,
@@ -45,7 +53,7 @@ import {
   undoConversion,
 } from '../utils/conversion';
 import { hasFullAccess } from '../utils/permissions';
-import { analyzeBlock } from '../utils/records';
+import { ANALYSIS_STEP, analyzeBlock } from '../utils/records';
 import { directFields } from '../utils/usage';
 import s from './styles.module.css';
 
@@ -64,8 +72,13 @@ const FIELD_TYPES: Record<BlockFieldType, string> = {
   single_block: 'Single block',
 };
 
-/** The issues that fit on the screen. The API gives the titles of these only */
+/** The issues that show at first, and the ones that show on request. The API
+ * gives the titles of these only */
+const FIRST_ISSUES = 3;
 const MAX_VISIBLE_ISSUES = 30;
+
+/** A button gives its icon the props of an SVG, and the chevron takes none */
+const ShowMoreIcon = () => <LoadMoreChevron />;
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -153,26 +166,39 @@ function BlockPicker({
 
 type IssuesSectionProps = {
   title: string;
+  description?: string;
   issues: RecordIssue[];
   modelName: (modelId: string) => string | undefined;
   envPrefix: string;
+  /** What to do once the records are fixed */
+  action?: ReactNode;
 };
 
 /** Records with the reason why they can't be converted, each with its link */
 function IssuesSection({
   title,
+  description,
   issues,
   modelName,
   envPrefix,
+  action,
 }: IssuesSectionProps) {
+  const [showsMore, setShowsMore] = useState(false);
   if (issues.length === 0) return null;
-  const hiddenCount = issues.length - MAX_VISIBLE_ISSUES;
+  const visible = issues.slice(
+    0,
+    showsMore ? MAX_VISIBLE_ISSUES : FIRST_ISSUES,
+  );
+  const hiddenCount = issues.length - visible.length;
 
   return (
     <Page.Section>
       <Page.SectionTitle>{title}</Page.SectionTitle>
+      {description && (
+        <Page.SectionDescription>{description}</Page.SectionDescription>
+      )}
       <CardList actionsVisibility="always">
-        {issues.slice(0, MAX_VISIBLE_ISSUES).map((issue) => (
+        {visible.map((issue) => (
           <CardList.Item
             key={issue.recordId}
             row={{
@@ -201,10 +227,21 @@ function IssuesSection({
           />
         ))}
       </CardList>
-      {hiddenCount > 0 && (
-        <p className={s.more}>
-          And {hiddenCount} more {hiddenCount === 1 ? 'record' : 'records'}.
-        </p>
+      {(hiddenCount > 0 || action) && (
+        <div className={s.listFooter}>
+          {hiddenCount > 0 && !showsMore && (
+            <Button
+              tone="ghost"
+              icon={ShowMoreIcon}
+              label={`Show ${hiddenCount} more`}
+              onClick={() => setShowsMore(true)}
+            />
+          )}
+          {hiddenCount > 0 && showsMore && (
+            <p className={s.meta}>And {hiddenCount} more</p>
+          )}
+          {action && <div className={s.action}>{action}</div>}
+        </div>
       )}
     </Page.Section>
   );
@@ -252,9 +289,14 @@ function AnalyzedSections({
     if (fullyReplaceBlock && hiddenBlocksCount > 0) {
       return hiddenBlocksMessage(hiddenBlocksCount);
     }
+    if (mustFixFirst) {
+      return `The block can't be replaced yet: fix the ${issues.length === 1 ? 'record' : `${issues.length} records`} above, then check again.`;
+    }
     return undefined;
   };
   const reason = disabledReason();
+  // A disabled button keeps the color of its tone: this one has to look gray
+  const convertTone = fullyReplaceBlock ? 'alert' : 'primary';
 
   return (
     <>
@@ -336,60 +378,60 @@ function AnalyzedSections({
 
       <IssuesSection
         title={mustFixFirst ? 'Fix these records first' : 'Records to skip'}
+        description={
+          mustFixFirst
+            ? 'The block can be replaced only when every record that contains it can be converted.'
+            : undefined
+        }
         issues={issues}
         modelName={(id) => usage.itemTypes.get(id)?.name}
         envPrefix={envPrefix}
+        action={
+          mustFixFirst && <Button label="Check again" onClick={handleRecheck} />
+        }
       />
 
       <div className={s.buttons}>
         <Button tone="ghost" label="Cancel" onClick={handleReset} />
-        {mustFixFirst && !reason ? (
-          <Button tone="primary" label="Check again" onClick={handleRecheck} />
-        ) : (
-          <Button
-            tone={fullyReplaceBlock ? 'alert' : 'primary'}
-            label={
-              fullyReplaceBlock ? 'Convert and replace' : 'Convert to model'
-            }
-            onClick={handleConvert}
-            disabled={reason ? { reason } : undefined}
-          />
-        )}
+        <Button
+          tone={reason ? 'soft' : convertTone}
+          label={fullyReplaceBlock ? 'Replace block' : 'Convert to model'}
+          onClick={handleConvert}
+          disabled={reason ? { reason } : undefined}
+        />
       </div>
     </>
   );
 }
 
-type ReadoutProps = {
-  /** The share of the task that is done, from 0 to 100 */
-  percentage: number;
-  /** The task, for the accessible name of the bar */
-  task: string;
-  /** What runs now */
-  status: string;
-  /** The percentage, after the status */
-  meta: string;
-  details?: string;
+type ProgressSectionProps = {
+  title: string;
+  progress: ConversionProgress;
 };
 
 /**
- * The progress of a task with known steps: the bar gives the share, and the
- * spinner before the status shows that the task runs while one step takes
- * long and the bar stands still
+ * The progress of a task: the bar gives the share, and the spinner before the
+ * step shows that the task runs while the bar stands still
  */
-function Readout({ percentage, task, status, meta, details }: ReadoutProps) {
+function ProgressSection({ title, progress }: ProgressSectionProps) {
+  const { step, details, percentage } = progress;
+
   return (
-    <div className={s.readout}>
-      <ProgressBar value={percentage / 100} ariaLabel={task} />
-      <p className={s.line}>
-        <span className={s.status}>
-          <Spinner inline label={false} />
-          {status}
-        </span>
-        <span className={s.meta}>{meta}</span>
-      </p>
-      {details && <p className={s.meta}>{details}</p>}
-    </div>
+    <Page.Section>
+      <Page.SectionTitle>{title}</Page.SectionTitle>
+      <div className={s.progress}>
+        <ProgressBar value={percentage / 100} ariaLabel={title} />
+        <p className={s.line}>
+          <span className={s.status}>
+            <Spinner inline label={false} />
+            {step}
+          </span>
+          <span className={s.meta}>{Math.floor(percentage)}%</span>
+        </p>
+        {/* The line keeps its place while there's nothing to say */}
+        <p className={s.details}>{details ?? '\u00a0'}</p>
+      </div>
+    </Page.Section>
   );
 }
 
@@ -485,14 +527,14 @@ async function confirmConversion(
     : '';
   const result = await ctx.openConfirm({
     title: fullyReplaceBlock
-      ? 'Convert and replace the block?'
+      ? 'Replace the block with a model?'
       : 'Convert the block to a model?',
     content: fullyReplaceBlock
       ? `This makes a record from every block and puts links in place of the blocks. Then it deletes the original block and its data, also from the older versions of the records. You can't undo this. Make sure nobody edits these records until it ends.${sandboxHint}`
       : `This makes a record from every block and adds a links field next to each block field. The original block stays, and you can delete it later.${sandboxHint}`,
     choices: [
       {
-        label: fullyReplaceBlock ? 'Convert and replace' : 'Convert',
+        label: fullyReplaceBlock ? 'Replace block' : 'Convert',
         value: 'convert',
         intent: fullyReplaceBlock ? 'negative' : 'positive',
       },
@@ -518,7 +560,7 @@ async function confirmUndo(
 /** Discriminated union for tracking conversion state */
 type ConversionState =
   | { status: 'idle' }
-  | { status: 'analyzing'; readCount: number }
+  | { status: 'analyzing'; progress: ConversionProgress }
   | { status: 'analyzed'; analysis: BlockAnalysis }
   | { status: 'running'; title: string; progress: ConversionProgress }
   | {
@@ -600,13 +642,11 @@ export default function ConfigScreen({ ctx }: Props) {
       const update = (state: ConversionState) => {
         if (lastAnalysis.current === thisAnalysis) setConversionState(state);
       };
-      update({ status: 'analyzing', readCount: 0 });
+      const onProgress = (progress: ConversionProgress) =>
+        update({ status: 'analyzing', progress });
+      onProgress({ step: ANALYSIS_STEP, percentage: 0 });
       try {
-        const analysis = await analyzeBlock(
-          plugin.client,
-          blockId,
-          (readCount) => update({ status: 'analyzing', readCount }),
-        );
+        const analysis = await analyzeBlock(plugin.client, blockId, onProgress);
         update({ status: 'analyzed', analysis });
       } catch (error) {
         update({ status: 'error', message: messageOf(error) });
@@ -778,15 +818,7 @@ export default function ConfigScreen({ ctx }: Props) {
       />
 
       {conversionState.status === 'analyzing' && (
-        <Page.Section>
-          <Page.SectionTitle>Analysis</Page.SectionTitle>
-          <p className={s.status}>
-            <Spinner inline label={false} />
-            {conversionState.readCount > 0
-              ? `Looking for the block: ${conversionState.readCount} records and blocks read`
-              : 'Looking for the block'}
-          </p>
-        </Page.Section>
+        <ProgressSection title="Analysis" progress={conversionState.progress} />
       )}
 
       {conversionState.status === 'analyzed' && (
@@ -805,16 +837,10 @@ export default function ConfigScreen({ ctx }: Props) {
       )}
 
       {conversionState.status === 'running' && loadError === null && (
-        <Page.Section>
-          <Page.SectionTitle>{conversionState.title}</Page.SectionTitle>
-          <Readout
-            percentage={conversionState.progress.percentage}
-            task={conversionState.title}
-            status={conversionState.progress.step}
-            meta={`${Math.round(conversionState.progress.percentage)}%`}
-            details={conversionState.progress.details}
-          />
-        </Page.Section>
+        <ProgressSection
+          title={conversionState.title}
+          progress={conversionState.progress}
+        />
       )}
 
       {conversionState.status === 'success' && (

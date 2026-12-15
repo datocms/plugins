@@ -14,6 +14,7 @@ import type {
   Field,
   ItemType,
   LinksField,
+  ShareCallback,
 } from '../types';
 import { deriveId, isSame } from './content';
 import {
@@ -176,21 +177,27 @@ export function assertUsageIsPlanned(
 // What a conversion adds
 // =============================================================================
 
+/** The share of the fields that's done, from 0 to 1, and the next one */
+type FieldCallback = (share: number, label: string) => void;
+
 /** Creates the new model, its fields, and the fields that link to it */
 export async function addSchema(
   client: CMAClient,
   usage: BlockUsage,
   conversion: Conversion,
   siteLocales: string[],
-  onField: (label: string) => void,
+  onField: FieldCallback,
 ): Promise<void> {
-  await addModel(client, usage, conversion, siteLocales, onField);
+  await addModel(client, usage, conversion, siteLocales, (share, label) =>
+    onField(share / 2, label),
+  );
 
   const fields = directFields(usage);
-  for (const linksField of conversion.linksFields) {
+  const { linksFields } = conversion;
+  for (const [index, linksField] of linksFields.entries()) {
     const source = fields.find(({ id }) => id === linksField.source.id);
     if (!source) continue;
-    onField(linksField.label);
+    onField(0.5 + index / linksFields.length / 2, linksField.label);
     await addLinksField(client, conversion, linksField, source);
   }
   for (const { id } of conversion.textFields) {
@@ -203,7 +210,7 @@ async function addModel(
   usage: BlockUsage,
   { model }: Conversion,
   siteLocales: string[],
-  onField: (label: string) => void,
+  onField: FieldCallback,
 ): Promise<void> {
   if (!usage.itemTypes.has(model.id)) {
     await client.itemTypes.create({
@@ -227,10 +234,10 @@ async function addModel(
       a.position - b.position,
   );
 
-  for (const field of fields) {
+  for (const [index, field] of fields.entries()) {
     const id = await deriveId(field.id, model.id);
     if (done.has(id)) continue;
-    onField(field.label);
+    onField(index / fields.length, field.label);
     await client.fields.create(model.id, {
       id,
       label: field.label,
@@ -365,14 +372,20 @@ export async function removeSchema(
   client: CMAClient,
   itemTypes: Map<string, ItemType>,
   { model, linksFields, textFields }: Conversion,
+  onProgress: ShareCallback,
 ): Promise<void> {
-  for (const { id, source } of linksFields) {
-    if (!itemTypes.has(source.itemTypeId)) continue;
+  // The last step deletes the model, with its records
+  const stepsCount = linksFields.length + 1;
+  for (const [index, { id, source }] of linksFields.entries()) {
+    const parent = itemTypes.get(source.itemTypeId);
+    if (!parent) continue;
+    onProgress(index / stepsCount, parent.name);
     const siblings = await client.fields.list(source.itemTypeId);
     if (siblings.some((field) => field.id === id)) {
       await client.fields.destroy(id);
     }
   }
+  onProgress(linksFields.length / stepsCount);
   if (!itemTypes.has(model.id)) return;
 
   for (const { id, recordLinks } of textFields) {
@@ -397,25 +410,38 @@ export async function removeSchema(
  */
 export async function replaceBlock(
   client: CMAClient,
+  itemTypes: ItemType[],
   { block, model, linksFields, textFields }: Conversion,
+  onProgress: ShareCallback,
 ): Promise<string[]> {
+  // The last step deletes the block itself
+  const stepsCount = linksFields.length + textFields.length + 1;
+  const onField = (index: number, itemTypeId: string) =>
+    onProgress(
+      index / stepsCount,
+      itemTypes.find(({ id }) => id === itemTypeId)?.name,
+    );
+
   const looserFields: string[] = [];
-  for (const linksField of linksFields) {
+  for (const [index, linksField] of linksFields.entries()) {
+    onField(index, linksField.source.itemTypeId);
     const fieldStays = await replaceField(client, block.id, linksField);
     const { label, validators } = linksField.source;
     if (fieldStays && !isSame(withoutMinimum(validators), validators)) {
       looserFields.push(`“${label}”`);
     }
   }
-  for (const { id } of textFields) {
+  for (const [index, { id }] of textFields.entries()) {
     const field = await client.fields.find(id);
+    onField(linksFields.length + index, field.item_type.id);
     if (allowedBlocks(field).includes(block.id)) {
       await disallowBlock(client, field, block.id);
     }
   }
 
-  const itemTypes = await client.itemTypes.list();
-  if (itemTypes.some(({ id }) => id === block.id)) {
+  onField(stepsCount - 1, block.id);
+  const latest = await client.itemTypes.list();
+  if (latest.some(({ id }) => id === block.id)) {
     await client.itemTypes.destroy(block.id);
   }
   const renameProblem = await renameModel(client, model.id, block);

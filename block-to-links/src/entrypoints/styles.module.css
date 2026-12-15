@@ -1,6 +1,6 @@
 /* The progress of the analysis and of the conversion: the bar, then a
-   spinner with its step, and its percentage */
-.readout {
+   spinner with its step and the percentage, then where it is */
+.progress {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-s);
@@ -24,10 +24,24 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The records that don't fit in the list */
-.more {
-  margin-top: var(--spacing-m);
+.details {
+  overflow: hidden;
   color: var(--color--ink-subtle);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Under a list of records: the ones that don't show, and what to do next */
+.listFooter {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-m);
+  margin-top: var(--spacing-m);
+}
+
+.action {
+  margin-left: auto;
 }
 
 /* An error of the API has several lines, and long URLs */

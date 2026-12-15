@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Conversion } from '../types';
+import type { Conversion, ConversionProgress } from '../types';
 import {
   loadConversion,
   RecordIssuesError,
@@ -472,6 +472,64 @@ describe('startConversion', () => {
       ({ api_key }) => api_key === 'quote',
     )?.id;
     expect(modelIds.filter((id) => id === modelId)).toHaveLength(recordsCount);
+  });
+
+  it('finds every record of a big project, and tells how far it is', async () => {
+    const project = new FakeProject();
+    const quote = project.addBlock('quote');
+    const models = ['page', 'article', 'empty'].map((name) =>
+      project.addItemType(name),
+    );
+    for (const model of models) {
+      project.addField(model, 'quote', 'single_block', {
+        validators: { single_block_blocks: { item_types: [quote] } },
+      });
+    }
+    // Several pages of 200 records, and two of every three have the block
+    for (let i = 0; i < 1300; i++) {
+      const value = i % 3 === 0 ? null : project.block(quote, {});
+      project.addRecord(models[i % 2], { quote: value }, i % 5 === 0);
+    }
+
+    const steps: ConversionProgress[] = [];
+    const analysis = await analyzeBlock(project.client(), quote, (progress) =>
+      steps.push(progress),
+    );
+    expect(analysis.recordsCount).toBe(866);
+    expect(analysis.hiddenBlocksCount).toBe(0);
+
+    const percentages = steps.map(({ percentage }) => percentage);
+    expect(percentages).toEqual([...percentages].sort((a, b) => a - b));
+    expect(Math.max(...percentages)).toBeLessThanOrEqual(100);
+    expect(new Set(percentages).size).toBeGreaterThan(10);
+    expect(new Set(steps.map(({ details }) => details))).toEqual(
+      new Set(['In “quote”', 'In “page”', 'In “article”', 'In “empty”']),
+    );
+  });
+
+  it('never moves the progress back, and shows every step', async () => {
+    const { plugin, ids } = buildProject();
+    const steps: ConversionProgress[] = [];
+    const onProgress = (progress: ConversionProgress) => steps.push(progress);
+    const readSteps = () => {
+      const percentages = steps.map(({ percentage }) => percentage);
+      expect(percentages).toEqual([...percentages].sort((a, b) => a - b));
+      expect(Math.max(...percentages)).toBeLessThanOrEqual(100);
+      return [...new Set(steps.splice(0).map(({ step }) => step))];
+    };
+
+    const keep = { replace: false, publish: true };
+    await startConversion(plugin, ids.quote, keep, onProgress);
+    expect(readSteps()).toEqual(['Creating the model', 'Copying the blocks']);
+
+    const replace = { replace: true, publish: true };
+    await startConversion(plugin, ids.quote, replace, onProgress);
+    expect(readSteps()).toEqual([
+      'Creating the model',
+      'Copying the blocks',
+      'Checking the copies',
+      'Deleting the original block',
+    ]);
   });
 
   it('refuses a block that can contain itself', async () => {

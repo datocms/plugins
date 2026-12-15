@@ -21,6 +21,7 @@ import type {
   ConversionResult,
   ProgressCallback,
   RecordIssue,
+  ShareCallback,
 } from '../types';
 import {
   type BlockGroup,
@@ -30,6 +31,7 @@ import {
   recordContent,
   type Values,
 } from './content';
+import { inParallel } from './parallel';
 import {
   type AffectedRecord,
   chunk,
@@ -37,6 +39,7 @@ import {
   NESTED_PAGE_SIZE,
   type NestedRecord,
   scanRecords,
+  stepProgress,
   withTitles,
 } from './records';
 import {
@@ -58,6 +61,14 @@ const MAX_ATTEMPTS = 3;
 
 /** How many times the copies are checked while the records keep changing */
 const MAX_CHECKS = 4;
+
+/** Where each step of a conversion ends on the progress bar, out of 100 */
+const MODEL_END = 10;
+const COPY_END = 70;
+const CHECK_END = 85;
+
+/** The share of a pass over the records that goes into finding them */
+const SCAN_SHARE = 0.2;
 
 /** With this many records in trouble, the rest won't do any better */
 const MAX_ISSUES = 25;
@@ -163,9 +174,15 @@ export async function runConversion(
 
   let warnings: string[] = [];
   if (conversion.replace) {
-    onProgress({ step: 'Deleting the original block', percentage: 95 });
+    const onShare = stepProgress(
+      onProgress,
+      'Deleting the original block',
+      CHECK_END,
+      100,
+    );
+    onShare(0);
     await enterStage(plugin, conversion, 'replacing');
-    warnings = await replaceBlock(client, conversion);
+    warnings = await replaceBlock(client, itemTypes, conversion, onShare);
   }
   const { api_key: modelApiKey } = await client.itemTypes.find(model.id);
   const result = {
@@ -203,22 +220,22 @@ async function copyUntilDone(
   const siteLocales = (await client.site.find()).locales;
   const usage = await loadBlockUsage(client, conversion.block.id);
   assertUsageIsPlanned(usage, conversion);
-  await addSchema(client, usage, conversion, siteLocales, (label) =>
+  await addSchema(client, usage, conversion, siteLocales, (share, label) =>
     onProgress({
       step: 'Creating the model',
       details: `Adding the field “${label}”`,
-      percentage: 0,
+      percentage: share * MODEL_END,
     }),
   );
 
   const firstPass = await copyBlocks(client, conversion, siteLocales, {
     lookForCopies: !fresh,
-    onProgress: (details, share) =>
-      onProgress({
-        step: 'Copying the blocks',
-        details,
-        percentage: 5 + share * 75,
-      }),
+    onProgress: stepProgress(
+      onProgress,
+      'Copying the blocks',
+      MODEL_END,
+      conversion.replace ? COPY_END : 100,
+    ),
   });
   if (!conversion.replace) return firstPass.issues;
 
@@ -232,12 +249,12 @@ async function copyUntilDone(
     }
     pass = await copyBlocks(client, conversion, siteLocales, {
       lookForCopies: true,
-      onProgress: (details, share) =>
-        onProgress({
-          step: 'Checking the copies',
-          details,
-          percentage: 80 + share * 15,
-        }),
+      onProgress: stepProgress(
+        onProgress,
+        'Checking the copies',
+        COPY_END,
+        CHECK_END,
+      ),
     });
     if (pass.changesCount === 0 && pass.issues.length === 0) return [];
   }
@@ -267,16 +284,13 @@ async function copyBlocks(
   client: CMAClient,
   conversion: Conversion,
   siteLocales: string[],
-  options: {
-    lookForCopies: boolean;
-    onProgress: (details: string, share: number) => void;
-  },
+  options: { lookForCopies: boolean; onProgress: ShareCallback },
 ): Promise<CopyResult> {
   const usage = await loadBlockUsage(client, conversion.block.id);
   assertUsageIsPlanned(usage, conversion);
 
-  const scan = await scanRecords(client, usage, conversion, (count) =>
-    options.onProgress(`${count} records and blocks read`, 0),
+  const scan = await scanRecords(client, usage, conversion, (share, name) =>
+    options.onProgress(share * SCAN_SHARE, name),
   );
   if (conversion.replace && scan.hiddenBlocksCount > 0) {
     throw new Error(hiddenBlocksMessage(scan.hiddenBlocksCount));
@@ -326,8 +340,8 @@ async function copyBlocks(
       }
       doneCount += 1;
       options.onProgress(
-        `${doneCount} of ${todo.length} records`,
-        doneCount / todo.length,
+        SCAN_SHARE + (doneCount / todo.length) * (1 - SCAN_SHARE),
+        usage.itemTypes.get(affected.modelId)?.name,
       );
     });
   }
@@ -553,12 +567,19 @@ export async function undoConversion(
   const undoing = await enterStage(plugin, conversion, 'undoing');
   const usage = await loadBlockUsage(client, conversion.block.id);
 
-  if (
+  const hasTextLinks =
     conversion.textFields.length > 0 &&
-    usage.itemTypes.has(conversion.model.id)
-  ) {
-    onProgress({ step: 'Removing the links', percentage: 0 });
-    const { records } = await scanRecords(client, usage, undoing);
+    usage.itemTypes.has(conversion.model.id);
+  const linksEnd = hasTextLinks ? 60 : 0;
+  if (hasTextLinks) {
+    const onShare = stepProgress(onProgress, 'Removing the links', 0, linksEnd);
+    onShare(0);
+    const { records } = await scanRecords(
+      client,
+      usage,
+      undoing,
+      (share, name) => onShare(share * SCAN_SHARE, name),
+    );
     let doneCount = 0;
     for (const batch of chunk(records, NESTED_PAGE_SIZE)) {
       const ids = batch.map(({ id }) => id);
@@ -568,22 +589,26 @@ export async function undoConversion(
         (record) => unlinkRecord(client, usage, undoing, record),
       );
       doneCount += batch.length;
-      onProgress({
-        step: 'Removing the links',
-        details: `${doneCount} of ${records.length} records`,
-        percentage: (doneCount / records.length) * 60,
-      });
+      onShare(
+        SCAN_SHARE + (doneCount / records.length) * (1 - SCAN_SHARE),
+        usage.itemTypes.get(batch[0].modelId)?.name,
+      );
     }
   }
 
-  onProgress({ step: 'Removing the new model', percentage: 60 });
-  await removeSchema(client, usage.itemTypes, undoing);
+  await removeSchema(
+    client,
+    usage.itemTypes,
+    undoing,
+    stepProgress(onProgress, 'Removing the new model', linksEnd, 80),
+  );
 
   // The records that were published have a newer draft now, with the same
   // content. Publish it, so they don't look as if someone had changed them
-  onProgress({ step: 'Checking the records', percentage: 80 });
+  const onCheck = stepProgress(onProgress, 'Checking the records', 80, 100);
+  onCheck(0);
   if (directFields(usage).length > 0) {
-    const { records } = await scanRecords(client, usage, undoing);
+    const { records } = await scanRecords(client, usage, undoing, onCheck);
     await inParallel(
       records.filter(({ status, live }) => status === 'updated' && live),
       CONCURRENT_RECORDS,
@@ -624,33 +649,4 @@ async function ignoreRecordProblems(fn: () => Promise<unknown>) {
     if (!recordProblem(error)) throw error;
     console.warn('A record was left as it is:', error);
   }
-}
-
-// =============================================================================
-// Helpers
-// =============================================================================
-
-/**
- * Runs `fn` on every item, a few at a time. After an error it starts no other
- * item, and waits for the ones that are running before it throws.
- */
-async function inParallel<T>(
-  items: T[],
-  limit: number,
-  fn: (item: T) => Promise<void>,
-): Promise<void> {
-  const queue = items.values();
-  const errors: unknown[] = [];
-  const worker = async () => {
-    for (const item of queue) {
-      if (errors.length > 0) return;
-      try {
-        await fn(item);
-      } catch (error) {
-        errors.push(error);
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: limit }, worker));
-  if (errors.length > 0) throw errors[0];
 }

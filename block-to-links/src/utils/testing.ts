@@ -462,11 +462,19 @@ export class FakeProject {
       },
       items: {
         list: async (params: Json) => list(params),
-        rawList: async (params: Json) => ({
-          meta: { total_count: list(params).length },
-        }),
-        async *listPagedIterator(params: Json) {
-          yield* list(params);
+        rawList: async ({ page, ...params }: Json) => {
+          const { limit, offset = 0 } = page as Record<string, number>;
+          const all = list(params);
+          return {
+            data: all
+              .slice(offset, offset + limit)
+              .map(({ id, meta, type: _, item_type: __, ...attributes }) => ({
+                id,
+                meta,
+                attributes,
+              })),
+            meta: { total_count: all.length },
+          };
         },
         create: write('items.create', ({ id, item_type, ...body }: Json) => {
           if (this.records.has(id as string)) {

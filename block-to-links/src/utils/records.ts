@@ -9,7 +9,9 @@ import type {
   BlockUsage,
   CMAClient,
   Conversion,
+  ProgressCallback,
   RecordIssue,
+  ShareCallback,
 } from '../types';
 import {
   blockIdsIn,
@@ -18,6 +20,7 @@ import {
   isSameContent,
   type Values,
 } from './content';
+import { inParallel } from './parallel';
 import { loadBlockUsage } from './usage';
 
 /** The API returns at most 30 records per page with `nested: true` */
@@ -25,6 +28,16 @@ export const NESTED_PAGE_SIZE = 30;
 
 const PAGE_SIZE = 200;
 const CONCURRENT_PAGES = 4;
+
+/**
+ * The share of a scan that's done once the blocks are read, and once their
+ * parents are read. The rest goes into comparing drafts and live versions
+ */
+const BLOCKS_SHARE = 0.2;
+const PARENTS_SHARE = 0.85;
+
+/** The share of reading some lists that goes into the first page of each */
+const FIRST_PAGES_SHARE = 0.3;
 
 /** The titles are for the list of issues, and a screen fits only so many */
 const MAX_TITLES = NESTED_PAGE_SIZE;
@@ -59,6 +72,21 @@ export type Scan = {
   hiddenBlocksCount: number;
 };
 
+/** Reports the share of a step as a part of the whole bar */
+export function stepProgress(
+  onProgress: ProgressCallback,
+  step: string,
+  from: number,
+  to: number,
+): ShareCallback {
+  return (share, modelName) =>
+    onProgress({
+      step,
+      details: modelName && `In “${modelName}”`,
+      percentage: from + share * (to - from),
+    });
+}
+
 export function chunk<T>(items: T[], size: number): T[][] {
   return Array.from({ length: Math.ceil(items.length / size) }, (_, i) =>
     items.slice(i * size, (i + 1) * size),
@@ -80,26 +108,67 @@ export async function fetchNested(
   return records as unknown as NestedRecord[];
 }
 
+/** A record or a block as a list returns it: the blocks inside come as IDs */
+type ListedItem = { id: string; attributes: Values; meta: Meta };
+
+/** The records of a model, or the blocks of a block model */
+type ItemList = {
+  itemTypeId: string;
+  version: Version;
+  collect: (item: ListedItem) => void;
+};
+
+type Page = { list: ItemList; offset: number };
+
 /**
- * Lists the records of a model, or the blocks of a block model. The blocks
- * inside come as IDs, so the pages are small. The order doesn't change when
- * someone edits a record in the meantime
+ * Reads a page of a list. The order doesn't change when someone edits a record
+ * in the meantime.
+ *
+ * @returns How many items the whole list has
  */
-function listAll(client: CMAClient, itemTypeId: string, version: Version) {
-  return client.items.listPagedIterator(
-    { filter: { type: itemTypeId }, version, order_by: 'id_ASC' },
-    { perPage: PAGE_SIZE, concurrency: CONCURRENT_PAGES },
-  );
+async function readPage(
+  client: CMAClient,
+  { list, offset }: Page,
+): Promise<number> {
+  const { data, meta } = await client.items.rawList({
+    filter: { type: list.itemTypeId },
+    version: list.version,
+    order_by: 'id_ASC',
+    page: { limit: PAGE_SIZE, offset },
+  });
+  for (const item of data) list.collect(item as unknown as ListedItem);
+  return meta.total_count;
 }
 
-async function listIds(
+/**
+ * Reads some lists to their end. The first page of each one comes before the
+ * others, and tells how many there are: so it's clear early how much is left.
+ */
+async function readLists(
   client: CMAClient,
-  itemTypeId: string,
-  version: Version,
-): Promise<Set<string>> {
-  const ids = new Set<string>();
-  for await (const { id } of listAll(client, itemTypeId, version)) ids.add(id);
-  return ids;
+  lists: ItemList[],
+  onRead: (share: number, list: ItemList) => void,
+): Promise<void> {
+  const totals = new Map<ItemList, number>();
+  await inParallel(lists, CONCURRENT_PAGES, async (list) => {
+    totals.set(list, await readPage(client, { list, offset: 0 }));
+    onRead((totals.size / lists.length) * FIRST_PAGES_SHARE, list);
+  });
+
+  const pages: Page[] = [];
+  for (const list of lists) {
+    const total = totals.get(list) ?? 0;
+    for (let offset = PAGE_SIZE; offset < total; offset += PAGE_SIZE) {
+      pages.push({ list, offset });
+    }
+  }
+  let readCount = 0;
+  await inParallel(pages, CONCURRENT_PAGES, async (page) => {
+    await readPage(client, page);
+    readCount += 1;
+    const share = readCount / pages.length;
+    onRead(FIRST_PAGES_SHARE + share * (1 - FIRST_PAGES_SHARE), page.list);
+  });
 }
 
 type RecordInfo = { modelId: string; meta: Meta };
@@ -115,17 +184,22 @@ export async function scanRecords(
   client: CMAClient,
   usage: BlockUsage,
   conversion: Conversion | null,
-  onProgress: (readCount: number) => void = () => {},
+  onProgress: ShareCallback = () => {},
 ): Promise<Scan> {
-  const [blockIds, liveBlockIds] = await Promise.all([
-    listIds(client, usage.block.id, 'current'),
-    listIds(client, usage.block.id, 'published'),
-  ]);
+  const { blockIds, liveBlockIds } = await readBlocks(
+    client,
+    usage,
+    (share, name) => onProgress(share * BLOCKS_SHARE, name),
+  );
   if (blockIds.size === 0 && liveBlockIds.size === 0) {
     return { records: [], issues: [], hiddenBlocksCount: 0 };
   }
 
-  const { parents, infos } = await readParents(client, usage, onProgress);
+  // The parents come after the blocks, so a block that someone adds in the
+  // meantime doesn't look like one without a parent
+  const { parents, infos } = await readParents(client, usage, (share, name) =>
+    onProgress(BLOCKS_SHARE + share * (PARENTS_SHARE - BLOCKS_SHARE), name),
+  );
   const affected = new Set<string>();
   let hiddenBlocksCount = 0;
   for (const blockId of blockIds) {
@@ -145,6 +219,11 @@ export async function scanRecords(
     usage,
     conversion,
     updated,
+    (share, batch) =>
+      onProgress(
+        PARENTS_SHARE + share * (1 - PARENTS_SHARE),
+        usage.itemTypes.get(infos.get(batch[0])?.modelId ?? '')?.name,
+      ),
   );
   hiddenBlocksCount += onlyLive.filter((id) => !foundBlocks.has(id)).length;
 
@@ -174,31 +253,56 @@ export async function scanRecords(
   };
 }
 
+/** Reads the IDs of all the blocks, in the drafts and in the live versions */
+async function readBlocks(
+  client: CMAClient,
+  { block }: BlockUsage,
+  onProgress: ShareCallback,
+) {
+  const blockIds = new Set<string>();
+  const liveBlockIds = new Set<string>();
+  const listInto = (ids: Set<string>, version: Version): ItemList => ({
+    itemTypeId: block.id,
+    version,
+    collect: ({ id }) => ids.add(id),
+  });
+  await readLists(
+    client,
+    [listInto(blockIds, 'current'), listInto(liveBlockIds, 'published')],
+    (share) => onProgress(share, block.name),
+  );
+  return { blockIds, liveBlockIds };
+}
+
 /** Reads which block is inside which block or record, and all the records */
 async function readParents(
   client: CMAClient,
   usage: BlockUsage,
-  onProgress: (readCount: number) => void,
+  onProgress: ShareCallback,
 ) {
   const parents = new Map<string, string>();
-  const infos = new Map<string, RecordInfo>();
-  let readCount = 0;
-
-  for (const [itemTypeId, fields] of usage.fields) {
+  const infosByModel = new Map<string, Map<string, RecordInfo>>();
+  const lists = [...usage.fields].map(([itemTypeId, fields]): ItemList => {
     const isBlock = usage.itemTypes.get(itemTypeId)?.modular_block;
-    for await (const item of listAll(client, itemTypeId, 'current')) {
-      const values = item as Values;
-      const children = fields.flatMap((field) =>
-        blockIdsIn(field, values[field.apiKey]),
-      );
-      for (const childId of children) parents.set(childId, item.id);
-      if (!isBlock) {
-        infos.set(item.id, { modelId: itemTypeId, meta: item.meta });
-      }
-      readCount += 1;
-      if (readCount % PAGE_SIZE === 0) onProgress(readCount);
-    }
-  }
+    if (!isBlock) infosByModel.set(itemTypeId, new Map());
+    return {
+      itemTypeId,
+      version: 'current',
+      collect: ({ id, attributes, meta }) => {
+        const children = fields.flatMap((field) =>
+          blockIdsIn(field, attributes[field.apiKey]),
+        );
+        for (const childId of children) parents.set(childId, id);
+        infosByModel.get(itemTypeId)?.set(id, { modelId: itemTypeId, meta });
+      },
+    };
+  });
+  await readLists(client, lists, (share, { itemTypeId }) =>
+    onProgress(share, usage.itemTypes.get(itemTypeId)?.name),
+  );
+
+  // The records of a model stay together, in the order of the models
+  const infos = new Map([...infosByModel.values()].flatMap((all) => [...all]));
   return { parents, infos };
 }
 
@@ -229,12 +333,15 @@ async function compareWithLive(
   usage: BlockUsage,
   conversion: Conversion | null,
   ids: string[],
+  onBatch: (share: number, batch: string[]) => void,
 ) {
   const unchanged = new Set<string>();
   const changed = new Set<string>();
   const foundBlocks = new Set<string>();
 
-  for (const batch of chunk(ids, NESTED_PAGE_SIZE)) {
+  const batches = chunk(ids, NESTED_PAGE_SIZE);
+  for (const [index, batch] of batches.entries()) {
+    onBatch(index / batches.length, batch);
     const [drafts, lives] = await Promise.all([
       fetchNested(client, batch, 'current'),
       fetchNested(client, batch, 'published'),
@@ -298,18 +405,20 @@ export async function withTitles(
   });
 }
 
+export const ANALYSIS_STEP = 'Looking for the block';
+
 /** Looks at where a block is used, without changing anything */
 export async function analyzeBlock(
   client: CMAClient,
   blockId: string,
-  onProgress: (readCount: number) => void,
+  onProgress: ProgressCallback,
 ): Promise<BlockAnalysis> {
   const usage = await loadBlockUsage(client, blockId);
   const { records, issues, hiddenBlocksCount } = await scanRecords(
     client,
     usage,
     null,
-    onProgress,
+    stepProgress(onProgress, ANALYSIS_STEP, 0, 100),
   );
   return { usage, recordsCount: records.length, issues, hiddenBlocksCount };
 }

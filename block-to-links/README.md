@@ -24,7 +24,7 @@ There is nothing to configure. The plugin works from its settings screen: **Conf
 1. In **Block to convert**, pick the block. The plugin scans the project and shows the **Analysis**: the number of records that contain the block and the fields that allow it.
 2. Check **Fields using this block**. Each field shows its model, its type, and whether it sits **In a block** or is **Localized**. The arrow opens the field in the schema.
 3. Choose the **Options** (see below). If some records can't be converted as they are, the plugin lists them with the reason and a link to each one.
-4. Click **Convert to model**, or **Convert and replace** when you replace the block, and confirm.
+4. Click **Convert to model**, or **Replace block** when you replace the block, and confirm. The button stays disabled, with the reason in its tooltip, while a replacement isn't possible: fix the records in the list, then click **Check again**.
 5. Keep the page open while the conversion runs. When it ends, the summary shows the new model, the records created and the fields converted.
 
 Click **Convert another block** to start over with a different block.

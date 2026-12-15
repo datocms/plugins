@@ -110,6 +110,9 @@ export type ConversionProgress = {
 
 export type ProgressCallback = (progress: ConversionProgress) => void;
 
+/** The share of a step that's done, from 0 to 1, and the model it works on */
+export type ShareCallback = (share: number, modelName?: string) => void;
+
 export type ConversionResult = {
   modelApiKey: string;
   /** The records of the new model */
