@@ -61,9 +61,10 @@ export type PreviewInSidebar = (link: PreviewLink, frontend: Frontend) => void;
 const FRONTEND_HEADING_LEVEL = 3;
 
 /**
- * One row per link: its label, then the host and the path of its page. The
- * actions show on hover: the sidebar, Visual Editing for a draft-mode link
- * of a frontend that has it, and a new tab.
+ * One row per link: its label, then the host and the path of its page. When
+ * the only action is to open the page in a new tab, the full row is the link.
+ * If not, the actions show on hover: the sidebar, Visual Editing for a
+ * draft-mode link of a frontend that has it, and a new tab.
  */
 function PreviewLinkRow({
   frontend,
@@ -86,12 +87,23 @@ function PreviewLinkRow({
     showVisualTab && draftModeUrl
       ? extractRedirectFromDraftModePreviewUrl(link.url, draftModeUrl)
       : undefined;
+  const image = <IconAvatar icon={GlobeIcon} size={32} surface="muted" />;
+
+  if (!onPreviewInSidebar && !visualEditingPath) {
+    return (
+      <RowList.Item href={link.url} newTab>
+        <EntityRow layout="row" image={image} title={link.label}>
+          {displayPath(link.url)}
+        </EntityRow>
+      </RowList.Item>
+    );
+  }
 
   return (
     <RowList.Item>
       <EntityRow
         layout="row"
-        image={<IconAvatar icon={GlobeIcon} size={32} surface="muted" />}
+        image={image}
         title={link.label}
         trailing={
           <RowList.Actions>
