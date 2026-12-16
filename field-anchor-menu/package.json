@@ -1,6 +1,6 @@
 {
   "name": "datocms-plugin-field-anchor-menu",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "homepage": "https://github.com/datocms/plugins/tree/master/field-anchor-menu#readme",
   "description": "A plugin that displays an anchor links menu on the sidebar to scroll directly to a specific field",
   "keywords": [
@@ -17,7 +17,7 @@
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "datocms-plugin-sdk": "^3.0.0",
-    "datocms-react-ui": "^3.1.0",
+    "datocms-react-ui": "^3.4.0",
     "lucide-react": "^1.74.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4"

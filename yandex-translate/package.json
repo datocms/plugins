@@ -1,6 +1,6 @@
 {
   "name": "datocms-plugin-yandex-translate",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "author": "DatoCMS <support@datocms.com>",
   "homepage": "https://github.com/datocms/plugins/tree/master/yandex-translate#readme",
   "description": "Makes it easier to automatically translate your content into secondary languages",
@@ -32,7 +32,7 @@
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "datocms-plugin-sdk": "^3.0.0",
-    "datocms-react-ui": "^3.1.0",
+    "datocms-react-ui": "^3.4.0",
     "lodash-es": "^4.17.23",
     "react": "^19.2.4",
     "react-dom": "^19.2.4"

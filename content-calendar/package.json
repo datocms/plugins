@@ -2,7 +2,7 @@
   "name": "datocms-plugin-content-calendar",
   "description": "Explore your editorial calendar, right inside DatoCMS",
   "homepage": "https://github.com/datocms/plugins/tree/master/content-calendar#readme",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "keywords": [
     "datocms",
     "datocms-plugin"
@@ -17,7 +17,7 @@
     "color-hash": "^2.0.2",
     "date-fns": "^4.1.0",
     "datocms-plugin-sdk": "^3.0.0",
-    "datocms-react-ui": "^3.1.0",
+    "datocms-react-ui": "^3.4.0",
     "lodash-es": "^4.17.23",
     "lucide-react": "^1.74.0",
     "react": "^19.2.4",

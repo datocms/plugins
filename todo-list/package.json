@@ -1,7 +1,7 @@
 {
   "name": "datocms-plugin-todo-list",
   "homepage": "https://github.com/datocms/plugins/tree/master/todo-list#readme",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "description": "Add To-Do lists to your records sidebar",
   "author": "DatoCMS <support@datocms.com>",
   "license": "ISC",
@@ -52,7 +52,7 @@
   },
   "dependencies": {
     "datocms-plugin-sdk": "^3.0.0",
-    "datocms-react-ui": "^3.1.0",
+    "datocms-react-ui": "^3.4.0",
     "lucide-react": "^1.74.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4"

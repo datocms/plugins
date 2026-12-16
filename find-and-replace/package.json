@@ -1,7 +1,7 @@
 {
   "name": "datocms-plugin-find-and-replace",
   "homepage": "https://github.com/datocms/plugins/tree/master/find-and-replace#readme",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "author": "DatoCMS <support@datocms.com>",
   "description": "Find, preview, and safely replace content across DatoCMS records and models.",
   "keywords": [
@@ -35,7 +35,7 @@
     "@datocms/cma-client-browser": "^5.5.5",
     "@eslint-community/regexpp": "^4.12.2",
     "datocms-plugin-sdk": "^3.0.0",
-    "datocms-react-ui": "^3.1.0",
+    "datocms-react-ui": "^3.4.0",
     "lucide-react": "^1.74.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4"

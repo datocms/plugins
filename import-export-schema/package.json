@@ -3,7 +3,7 @@
   "description": "Export one or multiple models/block models as JSON files for reimport into another DatoCMS project.",
   "homepage": "https://github.com/datocms/plugins",
   "private": false,
-  "version": "5.0.0",
+  "version": "5.1.0",
   "author": "Stefano Verna <s.verna@datocms.com>",
   "type": "module",
   "keywords": [
@@ -42,7 +42,7 @@
     "d3-hierarchy": "^3.1.2",
     "d3-timer": "^3.0.1",
     "datocms-plugin-sdk": "^3.0.0",
-    "datocms-react-ui": "^3.1.0",
+    "datocms-react-ui": "^3.4.0",
     "emoji-regex": "^10.6.0",
     "final-form": "^5.0.0",
     "lodash-es": "^4.17.23",
