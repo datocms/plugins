@@ -5,12 +5,15 @@ import Callout from 'datocms-react-ui/Callout';
 import { type BaseCtx, useCtx } from 'datocms-react-ui/Canvas';
 import EntityRow from 'datocms-react-ui/EntityRow';
 import Heading from 'datocms-react-ui/Heading';
+import { useCopyToClipboard } from 'datocms-react-ui/hooks/useCopyToClipboard';
 import IconAvatar from 'datocms-react-ui/IconAvatar';
 import Link from 'datocms-react-ui/Link';
 import RowList from 'datocms-react-ui/RowList';
 import SidebarPanel from 'datocms-react-ui/SidebarPanel';
 import { PreviewSetupGuide } from '../../components/PreviewSetupGuide';
 import {
+  CopiedIcon,
+  CopyIcon,
   ErrorIcon,
   EyeIcon,
   GlobeIcon,
@@ -61,10 +64,29 @@ export type PreviewInSidebar = (link: PreviewLink, frontend: Frontend) => void;
 const FRONTEND_HEADING_LEVEL = 3;
 
 /**
- * One row per link: its label, then the host and the path of its page. When
- * the only action is to open the page in a new tab, the full row is the link.
- * If not, the actions show on hover: the sidebar, Visual Editing for a
- * draft-mode link of a frontend that has it, and a new tab.
+ * Copies the URL of a link as the frontend returned it. For a draft link,
+ * that is the URL that turns on draft mode: once the page has redirected,
+ * the address bar of the browser no longer shows it.
+ */
+function CopyLinkButton({ url }: { url: string }) {
+  const { copied, copy } = useCopyToClipboard(url);
+
+  return (
+    <Button
+      tone="ghost"
+      size="micro"
+      iconOnly
+      icon={copied ? CopiedIcon : CopyIcon}
+      label={copied ? 'Copied' : 'Copy link'}
+      onClick={copy}
+    />
+  );
+}
+
+/**
+ * One row per link: its label, then the host and the path of its page. The
+ * actions show on hover: the sidebar, Visual Editing for a draft-mode link
+ * of a frontend that has it, a copy of the link, and a new tab.
  */
 function PreviewLinkRow({
   frontend,
@@ -88,16 +110,6 @@ function PreviewLinkRow({
       ? extractRedirectFromDraftModePreviewUrl(link.url, draftModeUrl)
       : undefined;
   const image = <IconAvatar icon={GlobeIcon} size={32} surface="muted" />;
-
-  if (!onPreviewInSidebar && !visualEditingPath) {
-    return (
-      <RowList.Item href={link.url} newTab>
-        <EntityRow layout="row" image={image} title={link.label}>
-          {displayPath(link.url)}
-        </EntityRow>
-      </RowList.Item>
-    );
-  }
 
   return (
     <RowList.Item>
@@ -130,6 +142,7 @@ function PreviewLinkRow({
                 })}
               />
             )}
+            <CopyLinkButton url={link.url} />
             <Button
               tone="ghost"
               size="micro"

@@ -1,5 +1,7 @@
 import {
+  Check,
   CircleAlert,
+  Copy,
   ExternalLink,
   Eye,
   Globe,
@@ -16,6 +18,9 @@ import {
 // The plugin's icons, from Lucide. They are drawn at 1em, the size of the
 // text around them (see the LucideProvider in utils/render.tsx).
 export const ErrorIcon = CircleAlert;
+export const CopyIcon = Copy;
+/** Shows for a moment that a copy is done */
+export const CopiedIcon = Check;
 export const OpenInNewTabIcon = ExternalLink;
 export const EyeIcon = Eye;
 export const GlobeIcon = Globe;
