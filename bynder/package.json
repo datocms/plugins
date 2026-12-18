@@ -1,0 +1,73 @@
+{
+  "name": "datocms-plugin-bynder",
+  "version": "0.1.0",
+  "description": "Pick Bynder assets in DatoCMS, and keep them in step with the DAM",
+  "type": "module",
+  "author": "DatoCMS <support@datocms.com>",
+  "license": "ISC",
+  "homepage": "https://github.com/datocms/plugins/tree/master/bynder#readme",
+  "keywords": [
+    "datocms",
+    "datocms-plugin",
+    "field-editor",
+    "json-field",
+    "bynder",
+    "dam",
+    "digital-asset-management",
+    "asset-picker"
+  ],
+  "files": [
+    "dist",
+    "docs/*.png",
+    "docs/*.svg",
+    "docs/*.jpg",
+    "docs/*.mp4"
+  ],
+  "scripts": {
+    "dev": "vite",
+    "harness": "vite --config harness/vite.config.ts",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "prepublishOnly": "npm run build",
+    "lint": "biome lint ./src ./tests",
+    "lint:fix": "biome lint --write ./src ./tests",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@bynder/compact-view": "^7.3.0",
+    "@datocms/cma-client-browser": "^6.1.0",
+    "datocms-plugin-sdk": "^3.1.0",
+    "datocms-react-ui": "^3.4.0",
+    "lodash-es": "^4.17.23",
+    "lucide-react": "^1.74.0",
+    "react": "^19.2.5",
+    "react-dom": "^19.2.5"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.3.14",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.2",
+    "@types/lodash-es": "^4.17.12",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.2.0",
+    "jsdom": "^28.1.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.1",
+    "vitest": "^4.0.18"
+  },
+  "datoCmsPlugin": {
+    "title": "Bynder",
+    "coverImage": "docs/cover-1200x800.png",
+    "previewImage": "docs/preview.mp4",
+    "entryPoint": "dist/index.html",
+    "permissions": [
+      "currentUserAccessToken"
+    ]
+  },
+  "allowScripts": {
+    "esbuild": true,
+    "fsevents": true
+  }
+}

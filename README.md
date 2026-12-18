@@ -24,6 +24,7 @@ This repository provides examples of real DatoCMS plugins developed using the of
 - [Block to Links](https://github.com/datocms/plugins/blob/master/block-to-links/README.md): Convert a block model into a regular model, migrating every block instance into a record and turning the fields that embedded it into links.
 - [Broken Link Checker](https://github.com/datocms/plugins/blob/master/broken-link-checker/README.md): Scan the whole project for broken links (with CSV export), or check a single record, unsaved changes included, from its sidebar.
 - [Bulk Change Author](https://github.com/datocms/plugins/blob/master/bulk-change-author/README.md): Bulk action that reassigns the creator on every selected record from the collection view.
+- [Bynder](https://github.com/datocms/plugins/blob/master/bynder/README.md): Pick assets from your Bynder portal in a JSON field, with status checks against Bynder and a warning before publishing archived or deleted assets.
 - [Centra](https://github.com/datocms/plugins/blob/master/centra/README.md): Pick Centra products, variants, and SKU/size items in a JSON field, storing stable IDs and showing live catalog data.
 - [Character Counter](https://github.com/datocms/plugins/blob/master/character-counter/README.md): Auto-attaches to any field with a length validator and shows live character, word, and readability stats.
 - [Conditional Fields](https://github.com/datocms/plugins/blob/master/conditional-fields/README.md): Show or hide one or more target fields based on the value of a boolean source field, with optional inversion.

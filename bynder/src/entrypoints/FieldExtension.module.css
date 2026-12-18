@@ -1,0 +1,16 @@
+/* Placement only: the kit components draw themselves. */
+
+/* The card, with the drag handles in the gutter at its left */
+.gutter {
+  margin-left: var(--DragHandle-gutter);
+}
+
+/* An item: the drop line is absolute in it */
+.item {
+  position: relative;
+}
+
+/* The button that updates the changed assets, under the card */
+.update {
+  margin-top: var(--spacing-m);
+}
