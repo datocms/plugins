@@ -1,8 +1,8 @@
 # Delete Asset From Other Environments
 
-Find the copies of an asset in your other environments and delete them all at once, so the asset can leave the DatoCMS CDN (datocms-assets.com) for good.
+Find the copies of an asset in your other environments and delete them all at once.
 
-This is a special-purpose plugin. Use it only when DatoCMS Support asks you to, or when you know an asset must disappear from the CDN completely. It won't save storage or bandwidth: DatoCMS already shares one file between all the environments that have the asset.
+When an environment is forked, its assets come along. Deleting an asset in one environment leaves the copies in the others, and as long as one copy exists, the file stays on the DatoCMS CDN (datocms-assets.com) and its URL keeps working. This plugin is useful when a file has to go away completely: something uploaded by mistake, a confidential document, a takedown request.
 
 ![An asset open in the media library: the Delete from other environments panel at the bottom of its sidebar says the asset is also in 3 other environments, lists spring-campaign-qa, pricing-page-redesign and staging, and offers to delete the 3 other copies](docs/asset-panel.png)
 
@@ -43,6 +43,7 @@ The plugin doesn't delete the copy in the environment you're in. Delete it yours
 - **Same ID only**: the plugin matches the exact asset ID. It doesn't look for the same file uploaded again, or for similar images.
 - **Primary included**: when you work in a sandbox, the primary environment is one of the "other" environments. If it has the asset, it is listed with a **Primary** label and deleted too.
 - **No undo**: deleted copies can't be restored.
+- **No storage saved**: environments share one file, so deleting the other copies frees no space.
 
 ## Development
 

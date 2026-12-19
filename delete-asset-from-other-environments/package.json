@@ -1,9 +1,9 @@
 {
   "name": "datocms-plugin-delete-asset-from-other-environments",
-  "description": "This is a SPECIAL-PURPOSE plugin used only to help with CDN cache invalidation of unused assets. It will not help you save disk space or bandwidth. You should only use this if directed to by DatoCMS Support, or if you know you need to completely evict an asset from our CDN cache by ensuring all its copies are gone. If you don't know what this means, you probably don't need this plugin. It is NOT a general-use plugin for cleaning up assets.",
+  "description": "Finds the copies of an asset in your other environments and deletes them all at once. A file stays on the DatoCMS CDN as long as any environment still has a copy, so this is the quick way to take one down for good: something uploaded by mistake, a confidential document, a takedown request.",
   "homepage": "https://github.com/datocms/plugins/tree/master/delete-asset-from-other-environments",
   "private": false,
-  "version": "5.1.0",
+  "version": "5.1.1",
   "author": "DatoCMS <support@datocms.com>",
   "type": "module",
   "keywords": [
