@@ -1,6 +1,6 @@
 {
   "name": "datocms-plugin-bynder",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Pick Bynder assets in DatoCMS, and keep them in step with the DAM",
   "type": "module",
   "author": "DatoCMS <support@datocms.com>",
