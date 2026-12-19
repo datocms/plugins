@@ -1,23 +1,34 @@
-import { StrictMode } from 'react';
-import { createRoot } from 'react-dom/client';
+import { type ComponentType, StrictMode } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 
-const container = document.getElementById('root');
-if (!container) {
-  throw new Error('Root element not found');
+let root: Root | null = null;
+
+function getRoot(): Root {
+  if (!root) {
+    const container = document.getElementById('root');
+    if (!container) {
+      throw new Error('Root element not found');
+    }
+    root = createRoot(container);
+  }
+  return root;
 }
-const root = createRoot(container);
 
 /**
- * Render a React node into the plugin root with React StrictMode enabled.
+ * Render a screen into the plugin root with React StrictMode enabled.
  * Keeps rendering concerns separated from plugin wiring code.
  *
- * @param component - React node to render
+ * @param Component - Screen component taking the SDK `ctx`
+ * @param ctx - Render context passed to the screen
  * @returns void
- * @example
- * ```tsx
- * render(<MyComponent />);
- * ```
  */
-export function render(component: React.ReactNode): void {
-  root.render(<StrictMode>{component}</StrictMode>);
+export function renderEntrypoint<Ctx>(
+  Component: ComponentType<{ ctx: Ctx }>,
+  ctx: Ctx,
+): void {
+  getRoot().render(
+    <StrictMode>
+      <Component ctx={ctx} />
+    </StrictMode>,
+  );
 }

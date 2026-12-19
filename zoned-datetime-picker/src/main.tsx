@@ -1,8 +1,5 @@
 import { connect } from 'datocms-plugin-sdk';
-import Canvas from 'datocms-react-ui/Canvas';
-import { DebugModal } from './components/DebugModal';
-import { ZonedDateTimePicker } from './components/ZonedDateTimePicker';
-import { render } from './utils/render';
+import { mount } from './utils/mount';
 import 'datocms-react-ui/styles.css';
 import './frame.css';
 
@@ -22,11 +19,7 @@ connect({
   },
 
   renderFieldExtension(_, ctx) {
-    render(
-      <Canvas ctx={ctx}>
-        <ZonedDateTimePicker ctx={ctx} />
-      </Canvas>,
-    );
+    mount(import('./entrypoints/FieldExtensionScreen'), ctx);
   },
 
   // A field menu action that opens a modal with the field's raw JSON value
@@ -53,11 +46,7 @@ connect({
 
   renderModal(modalId, ctx) {
     if (modalId === 'debugModal') {
-      render(
-        <Canvas ctx={ctx}>
-          <DebugModal ctx={ctx} />
-        </Canvas>,
-      );
+      mount(import('./entrypoints/DebugModalScreen'), ctx);
     }
   },
 });

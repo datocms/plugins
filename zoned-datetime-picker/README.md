@@ -27,7 +27,7 @@ The plugin has no settings.
 ## Picking a date, time and time zone
 
 1. Set **Date & time** in DatoCMS's own date and time input: type it in, or pick the day from its calendar.
-2. Open **Time zone** and pick the zone the date and time belong to.
+2. Open **Time zone** and pick the zone the date and time belong to. Until you pick one, the project's time zone is used.
 
 The list starts with three suggestions: **UTC**, **This project** (the time zone set in the environment's **Locales & timezone** settings) and **Your browser**. Then come all the IANA time zones, grouped by region and sorted by UTC offset. Type to search: the search matches the zone ID, the offset and the zone's name, so "pacific", "rome" or "utc+9" all work.
 
@@ -71,7 +71,7 @@ The labels and the time zone names follow the editor's DatoCMS interface languag
 
 ## Good to know
 
-- **Pick the time zone yourself:** the field is saved only once it has both a date and time and a chosen time zone. Until you pick one, the list shows the project's time zone, but nothing is stored.
+- **The project's time zone is the default:** a date and time entered before you pick a zone is saved in the project's time zone, the one the list shows. Pick another zone to move the same date and time there.
 - **Clearing the date** empties the field.
 - **Older values still work:** values saved by earlier versions of the plugin are read and kept as they are until you change the field.
 - **Values from elsewhere:** if the field holds JSON the plugin can't read, it shows the raw value with a warning and doesn't overwrite it.

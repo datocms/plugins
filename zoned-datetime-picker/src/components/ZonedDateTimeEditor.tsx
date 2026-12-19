@@ -102,8 +102,9 @@ export const ZonedDateTimeEditor = ({
   );
   const zoneGroups = useMemo(() => groupZoneOptions(options), [options]);
 
-  // Prefer TZ from saved data, then site TZ, then first option (UTC). It is
-  // only shown: nothing is written until the user picks a zone.
+  // Prefer TZ from saved data, then site TZ, then first option (UTC). On an
+  // empty field it is only shown: nothing is written until the user enters a
+  // date and time, or picks a zone.
   const shownZone =
     (
       options.find((o) => o.value === zonedDateTime.timeZone) ??
@@ -132,7 +133,16 @@ export const ZonedDateTimeEditor = ({
             ctx={ctx}
             timeZone={shownZone ?? 'UTC'}
             dateTime={zonedDateTime.dateTime ?? null}
-            onChange={(next) => commit({ ...zonedDateTime, dateTime: next })}
+            onChange={(next) =>
+              commit({
+                ...zonedDateTime,
+                dateTime: next,
+                // The date and time were entered on the wall clock of the
+                // shown zone: with no zone picked yet, that zone is saved
+                // with them, or the field would stay empty
+                timeZone: zonedDateTime.timeZone ?? (next ? shownZone : null),
+              })
+            }
             disabled={disabled}
           />
         </FieldWrapper>
