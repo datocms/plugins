@@ -1,6 +1,8 @@
 import type { Site } from 'datocms-plugin-sdk';
-import { useEffect } from 'react';
-import { useWindowSize } from 'usehooks-ts';
+
+// No React in this file: main.tsx reads the width in the hidden frame of the
+// hooks, which loads no UI code. The hook that saves the width is in
+// usePersistedSidebarWidth.ts.
 
 // Every marketplace plugin shares the origin of the plugins CDN, so the key
 // starts with the name of the plugin. Older versions wrote the key without
@@ -13,7 +15,7 @@ function legacyKeyForSidebarWidth(site: Site) {
   return `site.${site.id}.sidebarWidth`;
 }
 
-function saveSidebarWidth(site: Site, width: number) {
+export function saveSidebarWidth(site: Site, width: number) {
   try {
     localStorage.setItem(keyForSidebarWidth(site), width.toString());
   } catch {
@@ -39,13 +41,4 @@ export function readSidebarWidth(site: Site): number | undefined {
   const width = Number.parseInt(value, 10);
 
   return Number.isNaN(width) ? undefined : width;
-}
-
-/** Remembers the width of the sidebar frame, on every resize */
-export function usePersistedSidebarWidth(site: Site) {
-  const { width } = useWindowSize();
-
-  useEffect(() => {
-    saveSidebarWidth(site, width);
-  }, [width, site]);
 }

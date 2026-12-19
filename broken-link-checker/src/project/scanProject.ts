@@ -8,7 +8,6 @@ import {
   toRecordInput,
 } from '../data/records';
 import type { createSchemaLoader } from '../data/schema';
-import { extractLinks } from '../extraction/extract';
 import { errorMessage, type ScanSession } from '../state/session';
 import type { ScanProducer } from '../state/useScan';
 import type { ContentModel } from '../types';
@@ -50,6 +49,9 @@ async function scanModel(
     if (signal.aborted) return;
     const model = schema.get(summary.id);
     if (!model) throw new Error("The model's fields couldn't be loaded.");
+    // The parser stack loads when a scan reaches its first model.
+    const { extractLinks } = await import('../extraction/extract');
+    if (signal.aborted) return;
     let yieldedAt = performance.now();
     for await (const raw of readRecords(
       client,

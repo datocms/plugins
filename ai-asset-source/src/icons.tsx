@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 
 // The plugin's icons, from Lucide. They are drawn at 1em, the size of the
-// text around them (see the LucideProvider in utils/render.tsx).
+// text around them (see the LucideProvider in the screens of entrypoints/).
 
 /** A generated image: the same picture as the asset source icon */
 export const ImageIcon = Image;

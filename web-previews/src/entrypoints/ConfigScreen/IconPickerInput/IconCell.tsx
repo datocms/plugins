@@ -6,7 +6,7 @@ import {
   iconByName,
   searchIconNames,
   suggestedIconNames,
-} from '../../../icons';
+} from '../../../iconRegistry';
 import type { RawViewport } from '../../../types';
 import s from './styles.module.css';
 

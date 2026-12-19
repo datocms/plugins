@@ -3,9 +3,6 @@ import Canvas from 'datocms-react-ui/Canvas';
 import 'datocms-react-ui/styles.css';
 import { lazy, Suspense } from 'react';
 import AgentUnavailableFrame from './entrypoints/AgentUnavailableFrame';
-import ApprovalDetailsModal from './entrypoints/ApprovalDetailsModal';
-import ConfigScreen from './entrypoints/ConfigScreen';
-import FileDetailsModal from './entrypoints/FileDetailsModal';
 import InspectorEmptyPanel from './entrypoints/InspectorEmptyPanel';
 import LoadingFrame from './entrypoints/LoadingFrame';
 import OAuthCallbackPage from './entrypoints/OAuthCallbackPage';
@@ -22,6 +19,11 @@ import { DEFAULT_SIDEBAR_WIDTH, readSidebarWidth } from './lib/persistedWidth';
 import { TEXTS } from './texts';
 import { render } from './utils/render';
 
+const ApprovalDetailsModal = lazy(
+  () => import('./entrypoints/ApprovalDetailsModal'),
+);
+const ConfigScreen = lazy(() => import('./entrypoints/ConfigScreen'));
+const FileDetailsModal = lazy(() => import('./entrypoints/FileDetailsModal'));
 const AgentInspector = lazy(() => import('./entrypoints/AgentInspector'));
 const AgentSidebar = lazy(() => import('./entrypoints/AgentSidebar'));
 
@@ -75,7 +77,11 @@ if (!handledOAuthCallback) {
     },
 
     renderConfigScreen(ctx) {
-      render(<ConfigScreen ctx={ctx} />);
+      render(
+        <Suspense fallback={<LoadingFrame ctx={ctx} />}>
+          <ConfigScreen ctx={ctx} />
+        </Suspense>,
+      );
     },
 
     itemFormSidebars(_itemType, ctx) {
@@ -153,10 +159,18 @@ if (!handledOAuthCallback) {
     renderModal(modalId, ctx) {
       switch (modalId) {
         case APPROVAL_DETAILS_MODAL_ID:
-          render(<ApprovalDetailsModal ctx={ctx} />);
+          render(
+            <Suspense fallback={<LoadingFrame ctx={ctx} />}>
+              <ApprovalDetailsModal ctx={ctx} />
+            </Suspense>,
+          );
           break;
         case FILE_DETAILS_MODAL_ID:
-          render(<FileDetailsModal ctx={ctx} />);
+          render(
+            <Suspense fallback={<LoadingFrame ctx={ctx} />}>
+              <FileDetailsModal ctx={ctx} />
+            </Suspense>,
+          );
           break;
       }
     },

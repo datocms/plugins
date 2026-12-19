@@ -27,31 +27,23 @@ import type {
   SettingsAreaSidebarItemGroupsCtx,
 } from 'datocms-plugin-sdk';
 import { connect } from 'datocms-plugin-sdk';
-import AITranslationsPickerModal, {
-  type AITranslationsPickerModalParams,
-  type AITranslationsPickerModalResult,
-  PICKER_DISMISSED,
+import type {
+  AITranslationsPickerModalParams,
+  AITranslationsPickerModalResult,
 } from './components/AITranslationsPickerModal';
 import {
   PICKER_MODAL_TITLE,
   PROGRESS_MODAL_TITLE,
   reportTranslationOutcome,
 } from './components/BulkTranslations/bulkCopy';
-import InvalidModalParameters from './components/InvalidModalParameters';
-import TranslationConfirmModal, {
-  isTranslationConfirmModalParams,
-} from './components/TranslationConfirmModal';
-import TranslationProgressModal from './components/TranslationProgressModal';
-import ConfigScreen, {
-  type ctxParamsType,
-  isValidCtxParams,
-} from './entrypoints/Config/ConfigScreen';
 import {
   modularContentVariations,
   translateFieldTypes,
 } from './entrypoints/Config/configConstants';
-import AIBulkTranslationsPage from './entrypoints/CustomPage/AIBulkTranslationsPage';
-import TranslateSidebar from './entrypoints/Sidebar/TranslateSidebar';
+import {
+  type ctxParamsType,
+  isValidCtxParams,
+} from './entrypoints/Config/ctxParams';
 import { defaultPrompt } from './prompts/DefaultPrompt';
 import {
   buildLocaleSettingsPath,
@@ -61,24 +53,14 @@ import {
   formatList,
   formatLocaleLabel,
   formatLocaleWithCode,
-} from './utils/localeUtils';
+} from './utils/localeLabels';
 import { createLogger } from './utils/logging/Logger';
-import { renderFrame } from './utils/render';
-// Import refactored utility functions and types
-import {
-  formatErrorForUser,
-  handleUIError,
-  normalizeProviderError,
-} from './utils/translation/ProviderErrors';
-import {
-  getProvider,
-  isProviderConfigured,
-} from './utils/translation/ProviderFactory';
+import { mount } from './utils/mount';
+import { isProviderConfigured } from './utils/translation/providerCredentials';
 import {
   isFieldExcluded,
   isFieldTranslatable,
 } from './utils/translation/SharedFieldUtils';
-import TranslateField from './utils/translation/TranslateField';
 import { isEmptyStructuredText } from './utils/translation/utils';
 
 /**
@@ -97,27 +79,9 @@ interface TranslationProgressModalParams {
   selectedFieldsByModel?: Record<string, string[]>;
 }
 
-/**
- * Type guard for TranslationProgressModalParams.
- * Validates that modal parameters contain all required fields.
- *
- * @param params - The parameters to validate.
- * @returns True if params has all required TranslationProgressModalParams fields.
- */
-function isTranslationProgressModalParams(
-  params: unknown,
-): params is TranslationProgressModalParams {
-  if (!params || typeof params !== 'object') return false;
-  const p = params as Record<string, unknown>;
-  return (
-    typeof p.totalRecords === 'number' &&
-    typeof p.fromLocale === 'string' &&
-    Array.isArray(p.toLocales) &&
-    typeof p.accessToken === 'string' &&
-    typeof p.pluginParams === 'object' &&
-    p.pluginParams !== null &&
-    Array.isArray(p.itemIds)
-  );
+/** The translation code, which carries the vendor SDKs, loads on first use. */
+async function loadTranslateField() {
+  return (await import('./utils/translation/TranslateField')).default;
 }
 
 /** A locale of "Translate into → All other locales" that failed, and why. */
@@ -165,7 +129,15 @@ async function translateIntoAllOnce(
  * @param error - The caught error.
  * @param pluginParams - The plugin settings, for the vendor.
  */
-function errorText(error: unknown, pluginParams: ctxParamsType): string {
+async function errorText(
+  error: unknown,
+  pluginParams: ctxParamsType,
+): Promise<string> {
+  const [{ getProvider }, { formatErrorForUser, normalizeProviderError }] =
+    await Promise.all([
+      import('./utils/translation/ProviderFactory'),
+      import('./utils/translation/ProviderErrors'),
+    ]);
   const provider = getProvider(pluginParams);
   return formatErrorForUser(normalizeProviderError(error, provider.vendor));
 }
@@ -432,7 +404,7 @@ connect({
   },
 
   renderConfigScreen(ctx) {
-    return renderFrame(ctx, <ConfigScreen ctx={ctx} />);
+    mount(import('./frames/ConfigFrame'), (m) => m.default(ctx));
   },
 
   // New hook to add a custom section in the Settings area
@@ -463,10 +435,8 @@ connect({
     switch (pageId) {
       case 'ai-bulk-translations':
         // A full-height page: the frame keeps the size the host gives it
-        return renderFrame(ctx, <AIBulkTranslationsPage ctx={ctx} />, {
-          noAutoResizer: true,
-          page: true,
-        });
+        mount(import('./frames/BulkPageFrame'), (m) => m.default(ctx));
+        return;
       default:
         return null;
     }
@@ -653,6 +623,9 @@ connect({
         ctx.ui.locale,
       );
     } catch (error) {
+      const { handleUIError } = await import(
+        './utils/translation/ProviderErrors'
+      );
       handleUIError(error, pluginParams.vendor, ctx);
     }
 
@@ -698,9 +671,9 @@ connect({
     ctx: RenderItemFormSidebarPanelCtx,
   ) {
     if (sidebarPanelId === 'datoGptTranslateSidebar') {
-      return renderFrame(ctx, <TranslateSidebar ctx={ctx} />);
+      mount(import('./frames/SidebarFrame'), (m) => m.default(ctx));
     }
-    return null;
+    return;
   },
 
   /**
@@ -800,7 +773,8 @@ connect({
       // so it shows nothing, in a frame with no height.
       case 'loadingAddon':
         void ctx.setHeight(0);
-        return renderFrame(ctx, null, { noAutoResizer: true });
+        mount(import('./frames/EmptyFrame'), (m) => m.default(ctx));
+        return;
       default:
         // Unknown field extension; return null to let SDK handle gracefully
         return null;
@@ -841,7 +815,7 @@ connect({
       // toast at the end says how it went.
       let translatedValue: unknown;
       try {
-        translatedValue = await TranslateField(
+        translatedValue = await (await loadTranslateField())(
           fieldValueInSourceLocale,
           ctx,
           pluginParams,
@@ -852,7 +826,7 @@ connect({
         );
       } catch (e) {
         ctx.alert(
-          `Couldn't translate “${label}” from ${formatLocaleWithCode(locale)}. ${errorText(e, pluginParams)}`,
+          `Couldn't translate “${label}” from ${formatLocaleWithCode(locale)}. ${await errorText(e, pluginParams)}`,
         );
         return;
       }
@@ -905,7 +879,7 @@ connect({
         const translateToLocale = async (loc: string): Promise<void> => {
           let translatedValue: unknown;
           try {
-            translatedValue = await TranslateField(
+            translatedValue = await (await loadTranslateField())(
               (fieldValue as Record<string, unknown>)?.[ctx.locale],
               ctx,
               pluginParams,
@@ -916,7 +890,10 @@ connect({
             );
           } catch (e) {
             // The toast at the end names the failed locales and why.
-            failures.push({ locale: loc, message: errorText(e, pluginParams) });
+            failures.push({
+              locale: loc,
+              message: await errorText(e, pluginParams),
+            });
             return;
           }
 
@@ -962,7 +939,7 @@ connect({
 
       let translatedValue: unknown;
       try {
-        translatedValue = await TranslateField(
+        translatedValue = await (await loadTranslateField())(
           (fieldValue as Record<string, unknown>)?.[ctx.locale],
           ctx,
           pluginParams,
@@ -973,7 +950,7 @@ connect({
         );
       } catch (e) {
         ctx.alert(
-          `Couldn't translate “${label}” into ${formatLocaleWithCode(locale)}. ${errorText(e, pluginParams)}`,
+          `Couldn't translate “${label}” into ${formatLocaleWithCode(locale)}. ${await errorText(e, pluginParams)}`,
         );
         return;
       }
@@ -1032,42 +1009,15 @@ connect({
     // the three has a host cross (`closeDisabled`), so their Close, and the
     // Escape they register, are the ways out.
     switch (modalId) {
-      case 'translationProgressModal': {
-        const close = () => ctx.resolve(null);
-        if (!isTranslationProgressModalParams(ctx.parameters)) {
-          return renderFrame(ctx, <InvalidModalParameters onClose={close} />);
-        }
-        // The modal sizes its frame itself (useFrameHeight): its list of
-        // records scrolls, and the auto-resizer would grow the frame to fit
-        // the rows clipped by that box.
-        return renderFrame(
-          ctx,
-          <TranslationProgressModal ctx={ctx} parameters={ctx.parameters} />,
-          { noAutoResizer: true, onClose: close },
-        );
-      }
+      case 'translationProgressModal':
+        mount(import('./frames/ProgressModalFrame'), (m) => m.default(ctx));
+        return;
       case 'aiTranslationsPickerModal':
-        return renderFrame(
-          ctx,
-          <AITranslationsPickerModal
-            ctx={ctx}
-            parameters={
-              ctx.parameters as unknown as AITranslationsPickerModalParams
-            }
-          />,
-          { onClose: () => ctx.resolve(PICKER_DISMISSED) },
-        );
-      case 'translationConfirmModal': {
-        const close = () => ctx.resolve(false);
-        if (!isTranslationConfirmModalParams(ctx.parameters)) {
-          return renderFrame(ctx, <InvalidModalParameters onClose={close} />);
-        }
-        return renderFrame(
-          ctx,
-          <TranslationConfirmModal ctx={ctx} parameters={ctx.parameters} />,
-          { onClose: close },
-        );
-      }
+        mount(import('./frames/PickerModalFrame'), (m) => m.default(ctx));
+        return;
+      case 'translationConfirmModal':
+        mount(import('./frames/ConfirmModalFrame'), (m) => m.default(ctx));
+        return;
       default:
         return null;
     }

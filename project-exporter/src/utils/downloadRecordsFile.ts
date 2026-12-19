@@ -1,4 +1,3 @@
-import { Workbook } from 'exceljs';
 import type { AvailableFormats } from '../entrypoints/ConfigScreen';
 import { downloadBlob, throwIfAborted, yieldToBrowser } from './exportRuntime';
 import type { RecordExportEnvelope } from './recordExport';
@@ -528,6 +527,10 @@ async function prepareXlsx(
   const keys = await collectColumnKeys(records, options, XLSX_MAX_COLUMNS);
   for (const key of keys) validateXlsxCell(key);
   const columnIndices = new Map(keys.map((key, index) => [key, index + 1]));
+  // The spreadsheet writer is most of the plugin's code: it loads when an
+  // XLSX export starts, and the sidebar panel that every record opens
+  // doesn't carry it.
+  const { Workbook } = await import('exceljs');
   const workbook = new Workbook();
   const worksheet = workbook.addWorksheet('DatoRecords');
   worksheet.addRow(keys.map(escapeXlsxString));

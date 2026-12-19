@@ -2,23 +2,17 @@
 // after it and win at the same specificity
 import 'datocms-react-ui/styles.css';
 import { connect } from 'datocms-plugin-sdk';
-import Canvas from 'datocms-react-ui/Canvas';
-import ConfigScreen from './entrypoints/ConfigScreen';
-import FormPreviewLinks from './entrypoints/FormPreviewLinks';
-import Inspector from './entrypoints/Inspector';
-import InspectorLoading from './entrypoints/InspectorLoading';
-import NotConnectedPanel from './entrypoints/NotConnectedPanel';
-import SidebarFrame from './entrypoints/SidebarFrame';
-import SidebarPanel from './entrypoints/SidebarPanel';
-import WrongEnvironmentPanel from './entrypoints/WrongEnvironmentPanel';
-import { TEXTS } from './texts';
 import {
   getVisualEditingFrontends,
   normalizeParameters,
   type Parameters,
 } from './types';
+import { mount } from './utils/mount';
 import { readSidebarWidth } from './utils/persistedWidth';
-import { render } from './utils/render';
+
+// The screens load on demand (see utils/mount.ts), each in its own frame.
+// Keep the imports of this file to what the hooks below need: the CMS runs
+// them in a hidden frame at every load, and that frame draws nothing.
 
 connect({
   mainNavigationTabs(ctx) {
@@ -46,11 +40,7 @@ connect({
       : [];
   },
   renderConfigScreen(ctx) {
-    render(
-      <Canvas ctx={ctx} texts={TEXTS}>
-        <ConfigScreen ctx={ctx} />
-      </Canvas>,
-    );
+    mount(import('./entrypoints/ConfigScreen'), ctx);
   },
   itemFormSidebarPanels(_itemType, ctx) {
     const { previewLinksSidebarPanel } = normalizeParameters(
@@ -72,14 +62,12 @@ connect({
     ];
   },
   renderItemFormSidebarPanel(_sidebarPanelId, ctx) {
-    render(
-      <Canvas ctx={ctx} texts={TEXTS}>
-        {/* The first save of a record starts the panel again: no frontend
-            answered for the unsaved record, so the links of the saved
-            record load with their spinner */}
-        <SidebarPanel key={ctx.item ? 'saved' : 'new'} ctx={ctx} />
-      </Canvas>,
-    );
+    // The first save of a record starts the panel again: no frontend
+    // answered for the unsaved record, so the links of the saved record load
+    // with their spinner
+    mount(import('./entrypoints/SidebarPanel'), ctx, {
+      key: ctx.item ? 'saved' : 'new',
+    });
   },
   itemFormOutlets(itemType, ctx) {
     if (itemType.attributes.modular_block) {
@@ -100,11 +88,7 @@ connect({
     return [{ id: 'webPreviewsLinks', initialHeight: 0 }];
   },
   renderItemFormOutlet(_itemFormOutletId, ctx) {
-    render(
-      <Canvas ctx={ctx} texts={TEXTS}>
-        <FormPreviewLinks ctx={ctx} />
-      </Canvas>,
-    );
+    mount(import('./entrypoints/FormPreviewLinks'), ctx);
   },
   itemFormSidebars(_itemType, ctx) {
     const { previewLinksSidebar } = normalizeParameters(
@@ -128,40 +112,29 @@ connect({
   // The preview sidebar, the Visual tab and the panels of the inspector get
   // the size of their frame from the host: no auto-resizer
   renderItemFormSidebar(_sidebarId, ctx) {
-    render(
-      <Canvas ctx={ctx} texts={TEXTS} noAutoResizer>
-        {/* As the panel, it starts again on the first save of the record */}
-        <SidebarFrame key={ctx.item ? 'saved' : 'new'} ctx={ctx} />
-      </Canvas>,
-    );
+    // As the panel, it starts again on the first save of the record
+    mount(import('./entrypoints/SidebarFrame'), ctx, {
+      noAutoResizer: true,
+      key: ctx.item ? 'saved' : 'new',
+    });
   },
   renderInspector(_inspectorId, ctx) {
-    render(
-      <Canvas ctx={ctx} texts={TEXTS} noAutoResizer>
-        <Inspector ctx={ctx} />
-      </Canvas>,
-    );
+    mount(import('./entrypoints/Inspector'), ctx, { noAutoResizer: true });
   },
   renderInspectorPanel(panelId, ctx) {
     switch (panelId) {
       case 'CONTENT_COMING_FROM_WRONG_ENVIRONMENT':
-        return render(
-          <Canvas ctx={ctx} texts={TEXTS} noAutoResizer>
-            <WrongEnvironmentPanel ctx={ctx} />
-          </Canvas>,
-        );
+        return mount(import('./entrypoints/WrongEnvironmentPanel'), ctx, {
+          noAutoResizer: true,
+        });
       case 'WEBSITE_NOT_CONNECTED':
-        return render(
-          <Canvas ctx={ctx} texts={TEXTS} noAutoResizer>
-            <NotConnectedPanel />
-          </Canvas>,
-        );
+        return mount(import('./entrypoints/NotConnectedPanel'), ctx, {
+          noAutoResizer: true,
+        });
       default:
-        return render(
-          <Canvas ctx={ctx} texts={TEXTS} noAutoResizer>
-            <InspectorLoading ctx={ctx} />
-          </Canvas>,
-        );
+        return mount(import('./entrypoints/InspectorLoading'), ctx, {
+          noAutoResizer: true,
+        });
     }
   },
 });

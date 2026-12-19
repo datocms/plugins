@@ -1,8 +1,6 @@
 import { connect } from 'datocms-plugin-sdk';
 import 'datocms-react-ui/styles.css';
-import AssetBrowser from './entrypoints/AssetBrowser';
-import ConfigScreen from './entrypoints/ConfigScreen';
-import { renderWithCanvas } from './utils/render';
+import { mount } from './utils/mount';
 
 const ASSET_SOURCE_ID = 'dall-e';
 
@@ -17,7 +15,7 @@ const imageGeneratorAssetSource = {
 
 connect({
   renderConfigScreen(ctx) {
-    renderWithCanvas(<ConfigScreen ctx={ctx} />, ctx);
+    mount(import('./entrypoints/ConfigScreenRoot'), ctx);
   },
   assetSources() {
     return [imageGeneratorAssetSource];
@@ -27,6 +25,6 @@ connect({
       return;
     }
 
-    renderWithCanvas(<AssetBrowser />, ctx);
+    mount(import('./entrypoints/AssetBrowserScreen'), ctx);
   },
 });

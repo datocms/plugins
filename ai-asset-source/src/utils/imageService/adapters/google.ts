@@ -1,5 +1,4 @@
-import { createGoogleGenerativeAI } from '@ai-sdk/google';
-import { generateText } from 'ai';
+import type { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { getCapabilities } from '../catalog';
 import { validateGenerationRequest } from '../generationValidation';
 import { createProviderFetch } from '../providerTransport';
@@ -29,6 +28,7 @@ export const googleAdapter: ImageProviderAdapter = {
       throw new Error('Configure a Google API key before generating images.');
     }
 
+    const { createGoogleGenerativeAI } = await import('@ai-sdk/google');
     const client = createGoogleGenerativeAI({
       apiKey: apiKey.trim(),
       fetch: createProviderFetch(options),
@@ -111,6 +111,7 @@ async function generateContentImages(
   createdAt: string,
   options: ImageServiceOptions,
 ): Promise<GeneratedImagesResult> {
+  const { generateText } = await import('ai');
   const responseModalities: Array<'IMAGE'> = ['IMAGE'];
 
   const result = await generateText({

@@ -4,12 +4,8 @@ import ButtonTrigger from 'datocms-react-ui/Dropdown/triggers/ButtonTrigger';
 import EntityRow from 'datocms-react-ui/EntityRow';
 import { useMediaQuery } from 'datocms-react-ui/hooks/useMediaQuery';
 import { useEffect } from 'react';
-import {
-  CustomSizeIcon,
-  DisplayIcon,
-  FitIcon,
-  iconByName,
-} from '../../../icons';
+import { iconByName } from '../../../iconRegistry';
+import { CustomSizeIcon, DisplayIcon, FitIcon } from '../../../icons';
 import { normalizeParameters, type Parameters } from '../../../types';
 import { BoundedLabel } from '../../BoundedLabel';
 import {

@@ -1,8 +1,10 @@
 import { connect, type OnBootCtx } from 'datocms-plugin-sdk';
-import FieldExtension from './entrypoints/FieldExtension';
-import { render } from './utils/render';
+import { mount } from './utils/mount';
 import 'datocms-react-ui/styles.css';
 import './frame.css';
+
+// The editor loads on demand (see utils/mount.ts): TinyMCE stays out of the
+// hidden frame that the CMS opens at every load to run the hooks below.
 
 connect({
   async onBoot(ctx: OnBootCtx) {
@@ -46,6 +48,6 @@ connect({
     ];
   },
   renderFieldExtension(_id, ctx) {
-    render(<FieldExtension ctx={ctx} />);
+    mount(import('./entrypoints/FieldExtension'), ctx);
   },
 });

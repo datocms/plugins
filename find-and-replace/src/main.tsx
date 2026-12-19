@@ -4,11 +4,9 @@ import {
   type RenderPageCtx,
 } from 'datocms-plugin-sdk';
 import 'datocms-react-ui/styles.css';
-import ConfigScreen from './entrypoints/ConfigScreen';
-import FindReplacePage from './entrypoints/FindReplacePage';
+import { mount } from './utils/mount';
 import { readPluginParameters } from './utils/parameters';
 import { isRoleAllowed } from './utils/permissions';
-import { render } from './utils/render';
 
 const PAGE_ID = 'find-and-replace';
 
@@ -19,9 +17,11 @@ function canShowNavigation(
   return isRoleAllowed(params, ctx.currentRole.id);
 }
 
+// Screens load on demand (see utils/mount.ts): keep static imports here to
+// what the hidden hooks iframe needs.
 connect({
   renderConfigScreen(ctx) {
-    return render(<ConfigScreen ctx={ctx} />);
+    mount(import('./entrypoints/ConfigScreen'), ctx);
   },
   mainNavigationTabs(ctx) {
     if (!canShowNavigation(ctx)) {
@@ -42,6 +42,6 @@ connect({
       return;
     }
 
-    return render(<FindReplacePage ctx={ctx} />);
+    mount(import('./entrypoints/FindReplacePage'), ctx);
   },
 });

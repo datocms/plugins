@@ -3,19 +3,15 @@ import {
   type FieldAppearanceChange,
   type RenderManualFieldExtensionConfigScreenCtx,
 } from 'datocms-plugin-sdk';
-import 'datocms-react-ui/styles.css';
-import './frame.css';
-import Canvas from 'datocms-react-ui/Canvas';
-import { FieldExtension } from './entrypoints/FieldExtension';
-import { PerFieldConfigScreen } from './entrypoints/PerFieldConfigScreen';
+import { toggleTargetFields } from './entrypoints/FieldExtension';
 import {
   type GlobalParameters,
   isValidGlobalParameters,
   isValidParameters,
   type ValidGlobalParameters,
 } from './types';
+import { mount } from './utils/mount';
 import normalizeParams from './utils/normalizeParams';
-import { render } from './utils/render';
 
 connect({
   async onBoot(ctx) {
@@ -84,18 +80,16 @@ connect({
     ];
   },
   renderFieldExtension(_id, ctx) {
-    // The addon draws nothing, so its frame keeps its initial height of 0
-    render(
-      <Canvas ctx={ctx} noAutoResizer>
-        <FieldExtension ctx={ctx} />
-      </Canvas>,
-    );
+    // The addon draws nothing, so its frame keeps its initial height of 0.
+    // Keep React, the UI kit and its stylesheet out of this file: a record
+    // form opens one of these frames per field that has the addon.
+    toggleTargetFields(ctx);
   },
   renderManualFieldExtensionConfigScreen(
     _fieldExtensionId: string,
     ctx: RenderManualFieldExtensionConfigScreenCtx,
   ) {
-    render(<PerFieldConfigScreen ctx={ctx} />);
+    mount(import('./entrypoints/PerFieldConfigScreen'), ctx);
   },
   validateManualFieldExtensionParameters(_fieldExtensionId, parameters) {
     // The settings screen shows old settings in the new shape

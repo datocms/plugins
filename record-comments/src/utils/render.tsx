@@ -1,5 +1,5 @@
 import { LucideProvider } from 'lucide-react';
-import { StrictMode } from 'react';
+import { type ComponentType, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
 // Lucide draws its icons at 24px; the kit's icons are 1em, the size of the
@@ -21,7 +21,10 @@ function getRootContainer(): HTMLElement {
   return container;
 }
 
-export function render(component: React.ReactNode): void {
+export function renderEntrypoint<Ctx>(
+  Component: ComponentType<{ ctx: Ctx }>,
+  ctx: Ctx,
+): void {
   const container = getRootContainer();
 
   if (!root || rootContainer !== container) {
@@ -31,7 +34,9 @@ export function render(component: React.ReactNode): void {
 
   root.render(
     <StrictMode>
-      <LucideProvider size={ICON_SIZE}>{component}</LucideProvider>
+      <LucideProvider size={ICON_SIZE}>
+        <Component ctx={ctx} />
+      </LucideProvider>
     </StrictMode>,
   );
 }

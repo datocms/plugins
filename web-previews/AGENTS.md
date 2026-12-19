@@ -76,7 +76,7 @@ Content-Security-Policy: frame-ancestors 'self' https://your-project.admin.datoc
 Use the custom DatoCMS admin origin instead when applicable. If `frame-ancestors` is absent, do not add it solely for Web Previews.
 
 ### State Persistence
-- Sidebar width persists via `utils/persistedWidth.ts` (localStorage keyed by site ID)
+- Sidebar width persists via `utils/persistedWidth.ts` (localStorage keyed by site ID; no React, so `main.tsx` can read it at boot) and the `utils/usePersistedSidebarWidth.ts` hook
 - Plugin parameters are stored in DatoCMS, not locally
 
 ## Common Patterns
@@ -175,7 +175,7 @@ The plugin is loaded into DatoCMS via iframe from `dist/index.html` after build.
 
 ### Global Invariants
 - All DatoCMS SDK interactions go through the `ctx` object passed to entry points
-- Icons come only from `lucide-react`, through `src/icons.tsx`. A viewport stores the kebab-case name of a Lucide icon (`smartphone`, `monitor`); `iconByName()` also maps the Font Awesome device names that older settings stored (`mobile-alt`, `desktop-alt`)
+- Icons come only from `lucide-react`: the fixed ones through `src/icons.tsx`, the by-name lookup through `src/iconRegistry.ts`, which pulls in the whole Lucide set and so must be imported only by the screens that need it (viewport menu, icon picker), never by `main.tsx`. A viewport stores the kebab-case name of a Lucide icon (`smartphone`, `monitor`); `iconByName()` also maps the Font Awesome device names that older settings stored (`mobile-alt`, `desktop-alt`)
 - React 18 with TypeScript, using Vite for bundling
 - UI components from `datocms-react-ui` should be preferred for consistency
 - Plugin runs in sandboxed iframe, no direct localStorage access (use `ctx` methods)

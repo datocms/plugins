@@ -1,3 +1,7 @@
+// The only screen of the plugin that draws something, so the stylesheets
+// load with it and not with the frames of the addon
+import 'datocms-react-ui/styles.css';
+import '../../frame.css';
 import type { RenderManualFieldExtensionConfigScreenCtx } from 'datocms-plugin-sdk';
 import Canvas from 'datocms-react-ui/Canvas';
 import FieldWrapper from 'datocms-react-ui/FieldWrapper';
@@ -30,7 +34,7 @@ function defaultParams(
     : { targetFieldsApiKey: [], showWhenValues: [] };
 }
 
-export function PerFieldConfigScreen({ ctx }: PropTypes) {
+export default function PerFieldConfigScreen({ ctx }: PropTypes) {
   const isBooleanField = ctx.pendingField.attributes.field_type === 'boolean';
 
   const [formValues, setFormValues] = useState<

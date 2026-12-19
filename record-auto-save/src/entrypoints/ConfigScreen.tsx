@@ -1,3 +1,5 @@
+import 'datocms-react-ui/styles.css';
+import '../frame.css';
 import type { RenderConfigScreenCtx } from 'datocms-plugin-sdk';
 import Button from 'datocms-react-ui/Button';
 import Canvas from 'datocms-react-ui/Canvas';

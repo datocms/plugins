@@ -14,8 +14,8 @@ import {
   type StatusByFrontend,
   useLogFailures,
 } from '../../utils/failures';
-import { usePersistedSidebarWidth } from '../../utils/persistedWidth';
 import { pluginSettingsUrl } from '../../utils/urls';
+import { usePersistedSidebarWidth } from '../../utils/usePersistedSidebarWidth';
 import { requestedPreviewLinkOf } from './previewLinkSelection';
 import styles from './styles.module.css';
 import { usePreviewLinkSelection } from './usePreviewLinkSelection';

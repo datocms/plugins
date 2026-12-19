@@ -1,5 +1,6 @@
-// Bundle ~1.2MB (~370KB gzipped), mostly TipTap, the DatoCMS UI kit and React.
-// Acceptable tradeoff for rich functionality; loads once per session.
+// The screens load on demand (see utils/mount.ts): TipTap, the DatoCMS UI kit
+// and React stay out of the hidden frame that the CMS opens at every load to
+// run the hooks below. Keep the static imports to what that frame needs.
 
 // The kit stylesheet loads first, thus the CSS modules of the plugin come
 // after it and win at the same specificity
@@ -14,15 +15,10 @@ import {
   type RenderConfigScreenCtx,
   type RenderItemFormSidebarCtx,
 } from 'datocms-plugin-sdk';
-import Canvas from 'datocms-react-ui/Canvas';
 import { PLUGIN_IDS } from '@/constants';
-import CommentsBar from '@/entrypoints/CommentsBar';
-import ConfigScreen from '@/entrypoints/ConfigScreen';
-import { SidebarNavigationProvider } from '@/entrypoints/contexts/NavigationCallbacksContext';
-import { TEXTS } from '@/texts';
 import { ensureCommentsModelExists } from '@/utils/commentsStorage';
 import { logError, setDebugLoggingEnabled } from '@/utils/errorLogger';
-import { render } from '@/utils/render';
+import { mount } from '@/utils/mount';
 
 connect({
   async onBoot(ctx: OnBootCtx) {
@@ -72,11 +68,7 @@ connect({
     setDebugLoggingEnabled(
       parsePluginParams(ctx.plugin.attributes.parameters).debugLoggingEnabled,
     );
-    render(
-      <Canvas ctx={ctx} texts={TEXTS}>
-        <ConfigScreen ctx={ctx} />
-      </Canvas>,
-    );
+    mount(import('@/frames/ConfigScreenFrame'), ctx);
   },
   itemFormSidebars() {
     return [
@@ -92,13 +84,7 @@ connect({
     );
 
     if (sidebarId === PLUGIN_IDS.SIDEBAR) {
-      render(
-        <Canvas ctx={ctx} texts={TEXTS}>
-          <SidebarNavigationProvider ctx={ctx}>
-            <CommentsBar ctx={ctx} />
-          </SidebarNavigationProvider>
-        </Canvas>,
-      );
+      mount(import('@/frames/CommentsSidebarFrame'), ctx);
     }
   },
 });

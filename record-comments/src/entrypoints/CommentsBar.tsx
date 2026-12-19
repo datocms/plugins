@@ -863,9 +863,17 @@ const CommentsBar = ({ ctx }: Props) => {
       onOperationFailed: handleOperationFailed,
     });
 
+  // The CMS sends a new ctx at every change in the form. The handler is a
+  // dependency of the effects that load the comments, so it reads the ctx
+  // through a ref and keeps its identity: otherwise every keystroke in the
+  // record would ask for the comments again.
+  const ctxRef = useRef(ctx);
+  ctxRef.current = ctx;
   const handleOrphanedDraft = useCallback(() => {
-    ctx.alert('The comment you were replying to was deleted by another user.');
-  }, [ctx]);
+    ctxRef.current.alert(
+      'The comment you were replying to was deleted by another user.',
+    );
+  }, []);
 
   const {
     comments,

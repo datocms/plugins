@@ -3,7 +3,6 @@ import Canvas from 'datocms-react-ui/Canvas';
 import { type CSSProperties, useEffect, useMemo, useRef } from 'react';
 import { readFormRecord } from '../data/formRecord';
 import { createSchemaLoader } from '../data/schema';
-import { extractLinks } from '../extraction/extract';
 import styles from '../panel/Panel.module.css';
 import { PanelControls, PanelProgress } from '../panel/PanelControls';
 import { PanelNotes } from '../panel/PanelNotes';
@@ -49,6 +48,9 @@ async function checkForm(
     );
     if (signal.aborted) return;
     for (const warning of warnings) session.warn(warning);
+    // The parser stack loads when a check starts, not when the panel mounts.
+    const { extractLinks } = await import('../extraction/extract');
+    if (signal.aborted) return;
     session.addRecord(extractLinks(record, schema, locales));
   } catch (error) {
     if (signal.aborted) return;
@@ -116,8 +118,13 @@ export default function RecordPanel({
     `${contextKey(ctx)}:${ctx.item?.id ?? 'new'}:${ctx.itemType.id}`,
   );
   // Every locale is checked, so only content changes make results stale.
-  const source = JSON.stringify(ctx.formValues);
   const scannedSource = useRef<string | undefined>(undefined);
+  // Nothing can be stale before a check has started, so the form is only
+  // serialised once there is a scanned source to compare it with.
+  const source =
+    scannedSource.current === undefined
+      ? undefined
+      : JSON.stringify(ctx.formValues);
   const uiLocale = ctx.ui.locale;
   const multiLocale = ctx.site.attributes.locales.length > 1;
 
@@ -127,7 +134,7 @@ export default function RecordPanel({
   }, [source, scan.markStale]);
 
   const start = () => {
-    scannedSource.current = source;
+    scannedSource.current = JSON.stringify(ctx.formValues);
     const locales = recordLocales(ctx);
     void scan.start('Current form', (session, signal) =>
       checkForm(ctx, loader, locales, session, signal),

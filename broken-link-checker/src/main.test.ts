@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { sdkModel } from './test/fixtures';
 
 vi.mock('datocms-plugin-sdk', () => ({ connect: vi.fn() }));
-vi.mock('./utils/render', () => ({ render: vi.fn() }));
+vi.mock('./utils/mount', () => ({ mount: vi.fn() }));
 // The kit's stylesheet uses CSS that jsdom can't parse; the hooks don't need it.
 vi.mock('datocms-react-ui/styles.css', () => ({}));
 

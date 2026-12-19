@@ -1,4 +1,4 @@
-import { isValidIconName } from '../../icons';
+import { isValidIconName } from '../../iconRegistry';
 import type { TEXTS } from '../../texts';
 import type { Parameters, RawFrontend, RawViewport } from '../../types';
 

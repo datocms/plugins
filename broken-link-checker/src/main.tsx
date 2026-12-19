@@ -1,13 +1,10 @@
 import 'datocms-react-ui/styles.css';
 import { connect } from 'datocms-plugin-sdk';
 import { PAGE_ID, PANEL_ID, SCOPE_MODAL_ID } from './constants';
-import ConfigScreen from './entrypoints/ConfigScreen';
-import ProjectPage from './entrypoints/ProjectPage';
-import RecordPanel from './entrypoints/RecordPanel';
-import ScopeModal from './entrypoints/ScopeModal';
-import { contextKey } from './utils/contextKey';
-import { render } from './utils/render';
+import { mount } from './utils/mount';
 
+// Screens load on demand (see utils/mount.ts): keep static imports here to
+// what the hidden hooks iframe needs.
 connect({
   contentAreaSidebarItems(ctx) {
     // Without the API permission the page can't scan: it stays out of the navigation.
@@ -25,7 +22,7 @@ connect({
   renderPage(pageId, ctx) {
     switch (pageId) {
       case PAGE_ID:
-        render(<ProjectPage key={contextKey(ctx)} ctx={ctx} />);
+        mount(import('./entrypoints/ProjectPageEntry'), ctx);
         break;
     }
   },
@@ -46,23 +43,18 @@ connect({
   renderItemFormSidebarPanel(panelId, ctx) {
     switch (panelId) {
       case PANEL_ID:
-        render(
-          <RecordPanel
-            key={`${contextKey(ctx)}:${ctx.item?.id ?? 'new'}:${ctx.itemType.id}`}
-            ctx={ctx}
-          />,
-        );
+        mount(import('./entrypoints/RecordPanelEntry'), ctx);
         break;
     }
   },
   renderModal(modalId, ctx) {
     switch (modalId) {
       case SCOPE_MODAL_ID:
-        render(<ScopeModal ctx={ctx} />);
+        mount(import('./entrypoints/ScopeModal'), ctx);
         break;
     }
   },
   renderConfigScreen(ctx) {
-    render(<ConfigScreen ctx={ctx} />);
+    mount(import('./entrypoints/ConfigScreen'), ctx);
   },
 });
