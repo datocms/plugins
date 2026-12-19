@@ -53,7 +53,7 @@ Join each rule's `urlPrefix` with its `source` and `destination` to get full pat
 - **Every change adds a rule, and none is removed.** If a slug changes twice, you get a chain (`a` to `b`, then `b` to `c`). Point old paths to the final one, and skip rules that send a page back to an earlier slug.
 - **Editors need access to the model.** Rules are written with the permissions of the person saving the record. Let their roles edit the Slug Redirects model, or their changes won't be recorded.
 - **Use one slug field, not localized.** The plugin recognises the slug by its API key, so a slug field with the same API key in another model is tracked too, and gets the URL prefix of the field with the add-on.
-- **Leave "Add redirect rules only on publish" off.** The plugin settings have this one switch. In this version, turning it on stops new rules from being added.
+- **"Add redirect rules only on publish"** is the one switch in the plugin settings, for models with the draft/published system. With it on, saves add nothing: a rule is added when you publish a record whose slug differs from the one that is live. Publishing a record for the first time adds nothing, and when several records are published in one go, only the first is checked.
 
 ## Development
 

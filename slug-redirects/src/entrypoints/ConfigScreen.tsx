@@ -1,3 +1,4 @@
+import 'datocms-react-ui/styles.css';
 import type { RenderConfigScreenCtx } from 'datocms-plugin-sdk';
 import Canvas from 'datocms-react-ui/Canvas';
 import FieldWrapper from 'datocms-react-ui/FieldWrapper';
