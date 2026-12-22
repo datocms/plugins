@@ -4,9 +4,8 @@
  */
 
 import { useEffect, useState } from 'react';
+import { viaCorsProxy } from '../../../utils/corsProxy';
 import type { DeepLStyleList } from '../../../utils/translation/DeepLStyles';
-
-const CORS_PROXY = 'https://cors-proxy.datocms.com';
 
 /** The most lists that DeepL gives in one page. */
 const PAGE_SIZE = 25;
@@ -37,7 +36,7 @@ async function fetchPage(
 ): Promise<unknown[]> {
   const host = useFree ? 'api-free.deepl.com' : 'api.deepl.com';
   const url = `https://${host}/v3/style_rules?page=${page}&page_size=${PAGE_SIZE}`;
-  const res = await fetch(`${CORS_PROXY}/?url=${encodeURIComponent(url)}`, {
+  const res = await fetch(viaCorsProxy(url), {
     headers: { Authorization: `DeepL-Auth-Key ${apiKey}` },
     signal,
   });

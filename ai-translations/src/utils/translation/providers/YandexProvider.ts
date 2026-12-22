@@ -1,3 +1,4 @@
+import { viaCorsProxy } from '../../corsProxy';
 import type {
   BatchTranslationOptions,
   ProviderDebugHooks,
@@ -29,7 +30,6 @@ interface YandexApiError {
   requestId?: string;
 }
 
-const CORS_PROXY_URL = 'https://cors-proxy.datocms.com';
 const YANDEX_API_URL = 'https://translate.api.cloud.yandex.net';
 const MAX_BATCH_CHARACTERS = 10_000;
 // A small safety margin above 50 ms keeps this instance below Yandex's
@@ -461,7 +461,7 @@ export default class YandexProvider implements TranslationProvider {
 
   private endpointUrl(path: string): string {
     const endpoint = `${YANDEX_API_URL}${path}`;
-    return `${CORS_PROXY_URL}/?url=${encodeURIComponent(endpoint)}`;
+    return viaCorsProxy(endpoint);
   }
 
   private responseRequestId(response: Response): string | undefined {

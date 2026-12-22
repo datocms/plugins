@@ -20,6 +20,7 @@ import SelectInput from 'datocms-react-ui/SelectInput';
 import StringInput from 'datocms-react-ui/StringInput';
 import SwitchInput from 'datocms-react-ui/SwitchInput';
 import { useEffect, useId, useMemo, useState } from 'react';
+import { viaCorsProxy } from '../../../utils/corsProxy';
 import { useBusyFocus } from '../../../utils/retryFocus';
 import type { DeepLLocaleChoices } from '../../../utils/translation/DeepLMap';
 import {
@@ -86,7 +87,7 @@ async function requestDeepLTest(
   useFreeEndpoint: boolean,
 ): Promise<DeepLTestResponse> {
   const deeplApiUrl = `${getDeepLTestBaseUrl(useFreeEndpoint)}/v2/translate`;
-  const url = `https://cors-proxy.datocms.com/?url=${encodeURIComponent(deeplApiUrl)}`;
+  const url = viaCorsProxy(deeplApiUrl);
 
   const res = await fetch(url, {
     method: 'POST',

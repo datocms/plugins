@@ -1,3 +1,4 @@
+import { viaCorsProxy } from '../../corsProxy';
 import { formatLocaleLabel } from '../../localeLabels';
 import { isStyleNotFound, STYLE_ERROR_LEAD } from '../DeepLStyles';
 import {
@@ -47,9 +48,6 @@ interface GlossaryInfo {
   glossary_id: string;
   dictionaries: GlossaryDictionary[];
 }
-
-/** DatoCMS CORS proxy URL for making browser requests to third-party APIs */
-const CORS_PROXY_URL = 'https://cors-proxy.datocms.com';
 
 /**
  * Maximum number of text segments per DeepL API request.
@@ -148,7 +146,7 @@ export default class DeepLProvider implements TranslationProvider {
       () =>
         withTimeout(options, async (signal) => {
           const deeplApiUrl = `${this.baseUrl.replace(/\/$/, '')}/v3/glossaries/${encodeURIComponent(glossaryId)}`;
-          const url = `${CORS_PROXY_URL}/?url=${encodeURIComponent(deeplApiUrl)}`;
+          const url = viaCorsProxy(deeplApiUrl);
 
           const res = await fetch(url, {
             method: 'GET',
@@ -319,7 +317,7 @@ export default class DeepLProvider implements TranslationProvider {
 
     // Construct the DeepL API URL and route through the DatoCMS CORS proxy
     const deeplApiUrl = `${this.baseUrl.replace(/\/$/, '')}/v2/translate`;
-    const url = `${CORS_PROXY_URL}/?url=${encodeURIComponent(deeplApiUrl)}`;
+    const url = viaCorsProxy(deeplApiUrl);
 
     const out: string[] = new Array(segments.length);
     const headers: Record<string, string> = {
