@@ -38,7 +38,7 @@ import {
 import { PICK_LOCALE_ERROR } from '../../components/BulkTranslations/bulkCopy';
 import { targetNoteProps } from '../../components/BulkTranslations/targetNoteProps';
 import { buildPluginSettingsPath } from '../../utils/dashboardPaths';
-import { formatList, formatLocaleWithCode } from '../../utils/localeUtils';
+import { formatList, formatLocaleLabel } from '../../utils/localeUtils';
 import { translateRecordFields } from '../../utils/translateRecordFields';
 import { deepLTargetNote } from '../../utils/translation/DeepLMap';
 import { handleUIError } from '../../utils/translation/ProviderErrors';
@@ -113,7 +113,7 @@ function failureAlert(failures: Failure[], run: RunTally): string {
   // The fields that failed in the same locales go together
   const fieldsByLocales = new Map<string, string[]>();
   for (const [fieldLabel, locales] of failedLocales) {
-    const key = formatList(locales.map(formatLocaleWithCode));
+    const key = formatList(locales.map(formatLocaleLabel));
     fieldsByLocales.set(key, [
       ...(fieldsByLocales.get(key) ?? []),
       `“${fieldLabel}”`,
@@ -232,7 +232,7 @@ function RecordTranslator({
     () =>
       internalLocales.map((locale) => ({
         value: locale,
-        label: formatLocaleWithCode(locale),
+        label: formatLocaleLabel(locale),
       })),
     [internalLocales],
   );
@@ -342,7 +342,7 @@ function RecordTranslator({
       setPhase('form');
     } else if (started === 0) {
       ctx.notice(
-        `No translatable field has content in ${formatLocaleWithCode(source)}.`,
+        `No translatable field has content in ${formatLocaleLabel(source)}.`,
       );
       setPhase('form');
     } else if (failures.length > 0 || completed < started) {

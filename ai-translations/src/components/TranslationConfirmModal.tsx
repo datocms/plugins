@@ -19,7 +19,7 @@ import { useRegisterActions } from 'datocms-react-ui/Actions';
 import Button from 'datocms-react-ui/Button';
 import Callout from 'datocms-react-ui/Callout';
 import InfoList from 'datocms-react-ui/InfoList';
-import { formatLocaleWithCode } from '../utils/localeUtils';
+import { formatLocaleLabel } from '../utils/localeUtils';
 import type { DeepLTargetNote } from '../utils/translation/DeepLMap';
 import {
   BULK_RUN_CONSEQUENCE,
@@ -121,10 +121,10 @@ export default function TranslationConfirmModal({ ctx, parameters }: Props) {
 
       <InfoList>
         <InfoList.Row title="Translate from">
-          {formatLocaleWithCode(fromLocale)}
+          {formatLocaleLabel(fromLocale)}
         </InfoList.Row>
         <InfoList.Row title="Translate into">
-          {toLocales.map(formatLocaleWithCode).join(', ')}
+          {toLocales.map(formatLocaleLabel).join(', ')}
           {localeNote && !localeNote.isWarning && (
             <div className={s.note}>{localeNote.message}</div>
           )}

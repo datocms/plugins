@@ -519,7 +519,7 @@ describe('AIBulkTranslationsPage', () => {
     expect(await screen.findByText('Only one locale')).toBeTruthy();
     expect(
       screen.getByText(
-        'This project has only English [en]. Add another locale to translate into.',
+        'This project has only English. Add another locale to translate into.',
       ),
     ).toBeTruthy();
     expect(
@@ -541,7 +541,7 @@ describe('AIBulkTranslationsPage', () => {
 
     expect(
       await screen.findByText(
-        'This project has only English [en]. Ask an admin to add another locale.',
+        'This project has only English. Ask an admin to add another locale.',
       ),
     ).toBeTruthy();
     expect(

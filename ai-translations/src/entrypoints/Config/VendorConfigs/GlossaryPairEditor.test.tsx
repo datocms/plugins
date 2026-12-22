@@ -77,7 +77,7 @@ describe('GlossaryPairEditor', () => {
     expect(
       screen.getByRole('group', { name: 'Glossaries by language pair' }),
     ).toBeInTheDocument();
-    expect(screen.getByText('English [en]')).toBeInTheDocument();
+    expect(screen.getByText('English')).toBeInTheDocument();
     expect(screen.getByText('Any locale')).toBeInTheDocument();
     // The cell shows the name, the menu also the languages and the size
     expect(screen.getByText('Marketing')).toBeInTheDocument();
@@ -141,13 +141,13 @@ describe('GlossaryPairEditor', () => {
     renderWithCanvas(<StatefulEditor onChange={onChange} />);
 
     fireEvent.click(screen.getByRole('button', { name: /Add language pair$/ }));
-    pick('From', 'English [en]');
-    pick('To', 'Italian [it]');
+    pick('From', 'English');
+    pick('To', 'Italian');
 
     // Not saved yet, but still in the editor
     expect(onChange).toHaveBeenLastCalledWith('');
-    expect(screen.getByText('English [en]')).toBeInTheDocument();
-    expect(screen.getByText('Italian [it]')).toBeInTheDocument();
+    expect(screen.getByText('English')).toBeInTheDocument();
+    expect(screen.getByText('Italian')).toBeInTheDocument();
 
     pick('Glossary', 'Marketing (en→it, 12 entries)');
 
@@ -160,8 +160,8 @@ describe('GlossaryPairEditor', () => {
     // For example "Restore defaults", or the saved settings arriving
     rerender('it->*=g-1');
 
-    expect(screen.queryByText('English [en]')).not.toBeInTheDocument();
-    expect(screen.getByText('Italian [it]')).toBeInTheDocument();
+    expect(screen.queryByText('English')).not.toBeInTheDocument();
+    expect(screen.getByText('Italian')).toBeInTheDocument();
     expect(screen.getByText('Any locale')).toBeInTheDocument();
   });
 });

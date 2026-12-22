@@ -148,7 +148,7 @@ describe('AITranslationsPickerModal', () => {
     );
     expect(
       await screen.findByText(
-        'DeepL writes English (Australia) [en-AU] as English (United Kingdom) [en-GB].',
+        'DeepL writes English (Australia) as English (United Kingdom).',
       ),
     ).toBeInTheDocument();
   });
@@ -252,7 +252,7 @@ describe('AITranslationsPickerModal', () => {
 
     const targets = screen.getByRole('combobox', { name: /^Translate into/ });
     fireEvent.keyDown(targets, { key: 'ArrowDown' });
-    fireEvent.click(screen.getByRole('option', { name: 'French [fr]' }));
+    fireEvent.click(screen.getByRole('option', { name: 'French' }));
     // A specific locale replaces "All other locales".
     expect(screen.queryByText('All other locales')).toBeNull();
 

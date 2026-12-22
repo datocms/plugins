@@ -325,18 +325,14 @@ describe('DeepLConfig', () => {
     );
 
     expect(
-      screen.getByLabelText('Translate English (Australia) [en-AU] as'),
+      screen.getByLabelText('Translate English (Australia) as'),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText('English (United Kingdom) [en-GB]'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('English (United Kingdom)')).toBeInTheDocument();
     expect(screen.getByText(/save to confirm it/)).toBeInTheDocument();
     // The others have nothing to pick
     // DeepL has it: the same name on both sides
-    expect(screen.getAllByText('French (Canada) [fr-CA]')).toHaveLength(2);
-    expect(
-      screen.getByText('Dutch [nl], no regional variants'),
-    ).toBeInTheDocument();
+    expect(screen.getAllByText('French (Canada)')).toHaveLength(2);
+    expect(screen.getByText('Dutch, no regional variants')).toBeInTheDocument();
     expect(screen.getByText('Not supported by DeepL')).toBeInTheDocument();
   });
 
@@ -347,12 +343,8 @@ describe('DeepLConfig', () => {
         siteLocales={['en-AU', 'en']}
       />,
     );
-    expect(
-      screen.getByText('English (United States) [en-US]'),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText('English (United Kingdom) [en-GB]'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('English (United States)')).toBeInTheDocument();
+    expect(screen.getByText('English (United Kingdom)')).toBeInTheDocument();
     expect(screen.queryByText(/save to confirm it/)).not.toBeInTheDocument();
   });
 });

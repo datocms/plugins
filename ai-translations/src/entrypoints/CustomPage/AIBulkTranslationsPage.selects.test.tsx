@@ -109,16 +109,13 @@ describe('AIBulkTranslationsPage selects', () => {
 
     // A specific target replaces "All other locales".
     const targets = screen.getByRole('combobox', { name: /^Translate into/ });
-    pick(targets, 'Italian [it]');
+    pick(targets, 'Italian');
     expect(screen.queryByText('All other locales')).toBeNull();
     expect(pickedTargets()).toMatch(/^Italian/);
 
     // Picking the target as the source drops it from the targets, which
     // fall back to "All other locales".
-    pick(
-      screen.getByRole('combobox', { name: /^Translate from/ }),
-      'Italian [it]',
-    );
+    pick(screen.getByRole('combobox', { name: /^Translate from/ }), 'Italian');
     await waitFor(() =>
       expect(screen.getByText('All other locales')).toBeTruthy(),
     );

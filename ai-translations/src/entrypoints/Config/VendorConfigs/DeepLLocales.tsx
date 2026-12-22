@@ -9,7 +9,7 @@ import FieldWrapper from 'datocms-react-ui/FieldWrapper';
 import InfoList from 'datocms-react-ui/InfoList';
 import { Page } from 'datocms-react-ui/Page';
 import SelectInput from 'datocms-react-ui/SelectInput';
-import { formatLocaleWithCode } from '../../../utils/localeUtils';
+import { formatLocaleLabel } from '../../../utils/localeUtils';
 import {
   type DeepLLocaleChoices,
   type DeepLTarget,
@@ -26,7 +26,7 @@ const defaultOption = (locale: string) => {
     label:
       variant === code
         ? "DeepL's default"
-        : `DeepL's default: ${formatLocaleWithCode(variant)}`,
+        : `DeepL's default: ${formatLocaleLabel(variant)}`,
   };
 };
 
@@ -34,14 +34,14 @@ const optionsOf = (locale: string, target: DeepLTarget) => [
   ...(target.match === 'default' ? [defaultOption(locale)] : []),
   ...target.variants.map((code) => ({
     value: code,
-    label: formatLocaleWithCode(code),
+    label: formatLocaleLabel(code),
   })),
 ];
 
 /** What the list says about a locale with nothing to pick. */
 const factOf = (target: DeepLTarget): string => {
   if (target.match === 'unsupported') return 'Not supported by DeepL';
-  const name = formatLocaleWithCode(target.code);
+  const name = formatLocaleLabel(target.code);
   return target.match === 'base' ? `${name}, no regional variants` : name;
 };
 
@@ -77,9 +77,9 @@ export default function DeepLLocales({
       };
     }
     if (target.match === 'exact' || target.match === 'override') {
-      return { hint: `DeepL has ${formatLocaleWithCode(locale)}.` };
+      return { hint: `DeepL has ${formatLocaleLabel(locale)}.` };
     }
-    const message = `DeepL doesn't have ${formatLocaleWithCode(locale)}.`;
+    const message = `DeepL doesn't have ${formatLocaleLabel(locale)}.`;
     return target.isChosen || savedChoices[locale]
       ? { hint: message }
       : {
@@ -96,7 +96,7 @@ export default function DeepLLocales({
       {picks.map(({ locale, target }) => (
         <FieldWrapper
           key={locale}
-          label={`Translate ${formatLocaleWithCode(locale)} as`}
+          label={`Translate ${formatLocaleLabel(locale)} as`}
           {...noteOf(locale, target)}
         >
           <SelectInput
@@ -108,7 +108,7 @@ export default function DeepLLocales({
             options={optionsOf(locale, target)}
             acceptValueNotIncludedInOptions={(value) => ({
               value,
-              label: formatLocaleWithCode(value),
+              label: formatLocaleLabel(value),
             })}
             clearable={false}
             isSearchable={false}
@@ -118,7 +118,7 @@ export default function DeepLLocales({
       {facts.length > 0 && (
         <InfoList>
           {facts.map(({ locale, target }) => (
-            <InfoList.Row key={locale} title={formatLocaleWithCode(locale)}>
+            <InfoList.Row key={locale} title={formatLocaleLabel(locale)}>
               {factOf(target)}
             </InfoList.Row>
           ))}

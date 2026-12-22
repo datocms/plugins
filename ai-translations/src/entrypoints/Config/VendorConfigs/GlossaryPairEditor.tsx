@@ -16,7 +16,7 @@ import TableList, {
 } from 'datocms-react-ui/TableList';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatCount } from '../../../components/BulkTranslations/bulkCopy';
-import { formatLocaleWithCode } from '../../../utils/localeUtils';
+import { formatLocaleLabel } from '../../../utils/localeUtils';
 import {
   GLOSSARY_ERROR_ID,
   GLOSSARY_LOCALE_ERROR_ID,
@@ -230,7 +230,7 @@ export default function GlossaryPairEditor({
     () => [
       { label: ANY_LOCALE_LABEL, value: ANY_LOCALE },
       ...siteLocales.map((locale) => ({
-        label: formatLocaleWithCode(locale),
+        label: formatLocaleLabel(locale),
         value: locale,
       })),
     ],

@@ -114,15 +114,15 @@ describe('TranslateSidebar', () => {
     expect(
       screen.getByRole('combobox', { name: 'Translate into' }),
     ).toBeInTheDocument();
-    expect(screen.getByText('English [en]')).toBeInTheDocument();
-    expect(screen.getByText('Italian [it]')).toBeInTheDocument();
+    expect(screen.getByText('English')).toBeInTheDocument();
+    expect(screen.getByText('Italian')).toBeInTheDocument();
     expect(translateButton()).not.toHaveAttribute('aria-disabled', 'true');
   });
 
   it('explains why it cannot translate without a target locale', async () => {
     renderSidebar();
 
-    fireEvent.click(getChipRemoveButton('Italian [it]'));
+    fireEvent.click(getChipRemoveButton('Italian'));
 
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Pick at least one locale',
@@ -155,7 +155,7 @@ describe('TranslateSidebar', () => {
     expect(translateOptions).not.toHaveProperty('allowedFieldApiKeys');
 
     const row = await screen.findByRole('button', {
-      name: /^Title\s*Translating into Italian \[it\]…$/,
+      name: /^Title\s*Translating into Italian…$/,
     });
     fireEvent.click(row);
 
@@ -175,7 +175,7 @@ describe('TranslateSidebar', () => {
     expect(ctx.notice).toHaveBeenCalledTimes(1);
     expect(
       screen.getByRole('button', {
-        name: /^Title\s*Translated into Italian \[it\]$/,
+        name: /^Title\s*Translated into Italian$/,
       }),
     ).toBeInTheDocument();
 
@@ -317,7 +317,7 @@ describe('TranslateSidebar', () => {
     await screen.findByRole('button', { name: 'Done' });
     expect(ctx.alert).toHaveBeenCalledTimes(1);
     expect(ctx.alert).toHaveBeenCalledWith(
-      "Couldn't translate “Title” and “Body” into Italian [it]. DeepL's usage limit is reached. Check your DeepL plan. The other fields are in the form. Review them, then save the record.",
+      "Couldn't translate “Title” and “Body” into Italian. DeepL's usage limit is reached. Check your DeepL plan. The other fields are in the form. Review them, then save the record.",
     );
     expect(ctx.notice).not.toHaveBeenCalledWith(SUCCESS_NOTICE);
     expect(
@@ -365,7 +365,7 @@ describe('TranslateSidebar', () => {
     await screen.findByRole('button', { name: 'Done' });
     expect(ctx.alert).toHaveBeenCalledTimes(1);
     expect(ctx.alert).toHaveBeenCalledWith(
-      "Couldn't translate “Excerpt” into Italian [it], German [de], and French [fr]. DeepL returned an error: Text too long. The other fields are in the form. Review them, then save the record.",
+      "Couldn't translate “Excerpt” into Italian, German, and French. DeepL returned an error: Text too long. The other fields are in the form. Review them, then save the record.",
     );
   });
 
@@ -401,7 +401,7 @@ describe('TranslateSidebar', () => {
 
     await screen.findByRole('button', { name: 'Done' });
     expect(ctx.alert).toHaveBeenCalledWith(
-      "Couldn't translate into German [de]. DeepL returned an error: Unsupported target language. The other translations are in the form. Review them, then save the record.",
+      "Couldn't translate into German. DeepL returned an error: Unsupported target language. The other translations are in the form. Review them, then save the record.",
     );
   });
 
@@ -450,7 +450,7 @@ describe('TranslateSidebar', () => {
 
     await screen.findByRole('button', { name: 'Done' });
     const row = screen.getByRole('button', {
-      name: /^Title\s*Translated into 2 of 3 locales\. German \[de\] failed\.$/,
+      name: /^Title\s*Translated into 2 of 3 locales\. German failed\.$/,
     });
     expect(screen.getAllByRole('button', { name: /^Title/ })).toHaveLength(1);
     fireEvent.click(row);
@@ -499,7 +499,7 @@ describe('TranslateSidebar', () => {
 
     await waitFor(() => {
       expect(ctx.notice).toHaveBeenCalledWith(
-        'No translatable field has content in English [en].',
+        'No translatable field has content in English.',
       );
     });
     expect(translateButton()).toBeInTheDocument();

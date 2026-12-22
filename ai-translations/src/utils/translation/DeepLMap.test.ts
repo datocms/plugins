@@ -162,7 +162,7 @@ describe('deepLTargetNote', () => {
   it('warns about a match that nobody confirmed', () => {
     expect(deepLTargetNote(['en-AU', 'es-MX'], { vendor: 'deepl' })).toEqual({
       message:
-        'DeepL writes English (Australia) [en-AU] as English (United Kingdom) [en-GB] and Spanish (Mexico) [es-MX] as Spanish (Latin America) [es-419].',
+        'DeepL writes English (Australia) as English (United Kingdom) and Spanish (Mexico) as Spanish (Latin America).',
       isWarning: true,
     });
   });
@@ -175,14 +175,14 @@ describe('deepLTargetNote', () => {
       }),
     ).toEqual({
       message:
-        'DeepL writes English (Australia) [en-AU] as English (United Kingdom) [en-GB] and English [en] as English (United States) [en-US].',
+        'DeepL writes English (Australia) as English (United Kingdom) and English as English (United States).',
       isWarning: false,
     });
   });
 
   it("doesn't warn about a region that the user can't pick", () => {
     expect(deepLTargetNote(['nl-BE'], { vendor: 'deepl' })).toEqual({
-      message: 'DeepL writes Dutch (Belgium) [nl-BE] as Dutch [nl].',
+      message: 'DeepL writes Dutch (Belgium) as Dutch.',
       isWarning: false,
     });
   });
@@ -194,15 +194,14 @@ describe('deepLTargetNote', () => {
         deeplLocales: { 'pt-BR': 'pt-PT' },
       }),
     ).toEqual({
-      message:
-        'DeepL writes Portuguese (Brazil) [pt-BR] as Portuguese (Portugal) [pt-PT].',
+      message: 'DeepL writes Portuguese (Brazil) as Portuguese (Portugal).',
       isWarning: false,
     });
   });
 
   it('names the languages that DeepL lacks', () => {
     expect(deepLTargetNote(['tlh'], { vendor: 'deepl' })).toEqual({
-      message: "DeepL doesn't support Klingon [tlh].",
+      message: "DeepL doesn't support Klingon.",
       isWarning: true,
     });
   });

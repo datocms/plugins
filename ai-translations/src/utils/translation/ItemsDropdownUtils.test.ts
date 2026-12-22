@@ -287,7 +287,7 @@ describe('ItemsDropdownUtils', () => {
         it: null,
       });
       expect(result.warnings).toContain(
-        'Field "slug" to Italian [it] was skipped: Plugin error: Translated slug is empty after normalization.',
+        'Field "slug" to Italian was skipped: Plugin error: Translated slug is empty after normalization.',
       );
     });
 
@@ -1237,8 +1237,8 @@ describe('ItemsDropdownUtils', () => {
       // Each field appears once (deduped), each locale appears once (deduped).
       expect(summary).toContain('“related”');
       expect(summary).toContain('“also_related”');
-      expect(summary).toContain('Italian [it]');
-      expect(summary).toContain('French [fr]');
+      expect(summary).toContain('Italian');
+      expect(summary).toContain('French');
       expect(summary).toMatch(/shared references/i);
       // No duplicate field mentions.
       expect(summary?.match(/“related”/g)?.length).toBe(1);

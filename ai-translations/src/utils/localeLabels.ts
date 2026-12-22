@@ -4,24 +4,6 @@
  * without loading the locale-codes table.
  */
 
-/**
- * Canonical plain-text locale label used by every user-facing string in the
- * plugin (dropdown labels, alerts, toasts, progress messages, modal header,
- * sidebar select options).
- *
- * Format: `"<Friendly Name> [<locale-code>]"`, e.g. `"English [en]"`,
- * `"Spanish (Spain) [es-ES]"`, `"Portuguese (Brazil) [pt-BR]"`.
- *
- * The one format for a locale in the plugin, the pickers included.
- *
- * @param localeCode - BCP 47 locale tag.
- * @returns Formatted string with name and code.
- */
-export function formatLocaleWithCode(localeCode: string): string {
-  const name = formatLocaleLabel(localeCode);
-  return `${name} [${localeCode}]`;
-}
-
 // "standard" names the region apart from the language: "English (United
 // Kingdom)", not "British English"
 const localeNames = new Intl.DisplayNames(['en'], {
@@ -31,8 +13,8 @@ const localeNames = new Intl.DisplayNames(['en'], {
 });
 
 /**
- * Resolves a BCP 47 locale tag to a friendly English label using only the
- * `Intl.DisplayNames` API. For the user, show {@link formatLocaleWithCode}.
+ * The one format for a locale in every text and picker of the plugin: its
+ * English name, without the code.
  *
  * - `"en"` → `"English"`
  * - `"es-ES"` → `"Spanish (Spain)"`

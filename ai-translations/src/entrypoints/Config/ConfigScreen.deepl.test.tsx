@@ -90,10 +90,8 @@ describe('ConfigScreen, locale regional mappings', () => {
     await renderScreen(['en-AU'], { 'en-AU': 'en-GB' });
     expect(isSaveOff()).toBe(true);
     expect(
-      screen.getByLabelText('Translate English (Australia) [en-AU] as'),
+      screen.getByLabelText('Translate English (Australia) as'),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText('English (United Kingdom) [en-GB]'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('English (United Kingdom)')).toBeInTheDocument();
   });
 });
