@@ -1,3 +1,4 @@
+import Anthropic from '@anthropic-ai/sdk';
 import type {
   ContentBlock,
   Message,
@@ -3986,6 +3987,40 @@ describe('AnthropicAgentRuntime', () => {
         error: { code, retryable, message: expectedMessage },
       });
       expect(mcp.close).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([
+    [
+      400,
+      {
+        type: 'error',
+        error: {
+          type: 'invalid_request_error',
+          message: 'Your credit balance is too low.',
+        },
+        request_id: 'req_1',
+      },
+      undefined,
+      'Anthropic rejected this request. Your credit balance is too low.',
+    ],
+    [
+      413,
+      undefined,
+      '<html><body>Request too large</body></html>',
+      'Anthropic rejected this request.',
+    ],
+  ])(
+    'shows no raw HTTP %i response body from the SDK',
+    async (status, body, text, message) => {
+      const runtime = runtimeWith(
+        new QueueAnthropicClient([
+          Anthropic.APIError.generate(status, body, text, new Headers()),
+        ]),
+        mcpClientWith().client,
+      );
+      const result = await runtime.runTurn({ message: 'Hello' });
+      expect(result.error).toMatchObject({ message, retryable: false });
     },
   );
 
