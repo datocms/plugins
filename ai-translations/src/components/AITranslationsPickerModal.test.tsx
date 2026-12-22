@@ -139,6 +139,20 @@ describe('AITranslationsPickerModal', () => {
     expect(ctx.resolve).not.toHaveBeenCalled();
   });
 
+  it('says which variant DeepL writes for a locale that it lacks', async () => {
+    renderModal(
+      {
+        pluginParams: { ...pluginParams, vendor: 'deepl', deeplApiKey: 'key' },
+      },
+      ['en', 'en-AU'],
+    );
+    expect(
+      await screen.findByText(
+        'DeepL writes English (Australia) as English (United Kingdom).',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('keeps the field selects of many models behind a disclosure', async () => {
     const models = Array.from({ length: 6 }, (_, index) => ({
       label: `Model ${index + 1}`,

@@ -4,12 +4,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import {
-  formatLocaleLabel,
-  formatLocaleWithCode,
-  getLocaleName,
-  localeSelect,
-} from './localeUtils';
+import { formatLocaleLabel, getLocaleName, localeSelect } from './localeUtils';
 
 describe('localeUtils.ts', () => {
   describe('localeSelect', () => {
@@ -92,48 +87,6 @@ describe('localeUtils.ts', () => {
     });
   });
 
-  describe('formatLocaleWithCode', () => {
-    it('should format English with code', () => {
-      const formatted = formatLocaleWithCode('en');
-      expect(formatted).toBe('English [en]');
-    });
-
-    it('should format German with code', () => {
-      const formatted = formatLocaleWithCode('de');
-      expect(formatted).toBe('German [de]');
-    });
-
-    it('should format French with code', () => {
-      const formatted = formatLocaleWithCode('fr');
-      expect(formatted).toBe('French [fr]');
-    });
-
-    it('should format hyphenated locales with code', () => {
-      const formatted = formatLocaleWithCode('pt-BR');
-      expect(formatted).toContain('[pt-BR]');
-      expect(formatted.toLowerCase()).toContain('portuguese');
-    });
-
-    it('should format en-US with code', () => {
-      const formatted = formatLocaleWithCode('en-US');
-      expect(formatted).toContain('[en-US]');
-    });
-
-    it('should include locale code in brackets', () => {
-      const locales = ['en', 'fr', 'de', 'es', 'it', 'ja', 'zh'];
-
-      for (const locale of locales) {
-        const formatted = formatLocaleWithCode(locale);
-        expect(formatted).toContain(`[${locale}]`);
-      }
-    });
-
-    it('should handle unknown locales with fallback', () => {
-      const formatted = formatLocaleWithCode('unknown-locale');
-      expect(formatted).toContain('[unknown-locale]');
-    });
-  });
-
   describe('formatLocaleLabel', () => {
     it('returns the English language name for a bare language tag', () => {
       expect(formatLocaleLabel('en')).toBe('English');
@@ -157,5 +110,11 @@ describe('localeUtils.ts', () => {
       expect(formatLocaleLabel('xyz-unknown')).toBe('xyz-unknown');
       expect(formatLocaleLabel('')).toBe('');
     });
+  });
+
+  it('names the script or the region of a locale', () => {
+    expect(formatLocaleLabel('zh-Hant')).toBe('Chinese (Traditional)');
+    expect(formatLocaleLabel('en-GB')).toBe('English (United Kingdom)');
+    expect(formatLocaleLabel('es-419')).toBe('Spanish (Latin America)');
   });
 });

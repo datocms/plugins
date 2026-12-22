@@ -54,6 +54,7 @@ import {
   getTranslationReadiness,
   resolveTargetLocales,
 } from '../utils/translation/BulkTranslationHelpers';
+import { deepLTargetNote } from '../utils/translation/DeepLMap';
 import { vendorName } from '../utils/translation/ProviderErrors';
 import { isProviderConfigured } from '../utils/translation/ProviderFactory';
 import s from './AITranslationsPickerModal.module.css';
@@ -78,6 +79,7 @@ import {
 } from './BulkTranslations/localeSelection';
 import { ModelFieldPicker } from './BulkTranslations/ModelFieldPicker';
 import { getStartBlockedReason } from './BulkTranslations/startBlockedReason';
+import { targetNoteProps } from './BulkTranslations/targetNoteProps';
 import { useBoundedChipSelect } from './BulkTranslations/useBoundedChipSelect';
 import { useModelFields } from './BulkTranslations/useModelFields';
 import { useModelPickerPage } from './BulkTranslations/useModelPickerPage';
@@ -684,7 +686,10 @@ export default function AITranslationsPickerModal({ ctx, parameters }: Props) {
           </FieldWrapper>
           <FieldWrapper
             label="Translate into"
-            hint={targetSelect.hint}
+            {...targetNoteProps(
+              deepLTargetNote(targetLocales, pluginParams),
+              targetSelect.hint,
+            )}
             error={targetValues.length === 0 ? PICK_LOCALE_ERROR : undefined}
           >
             <SelectInput

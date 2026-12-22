@@ -1,150 +1,208 @@
 /**
- * Tests for DeepLMap.ts
- * Tests locale code mapping for DeepL.
+ * Tests for DeepLMap.ts: project locales to DeepL source and target languages.
  */
 
 import { describe, expect, it } from 'vitest';
-import { mapDatoToDeepL } from './DeepLMap';
+import {
+  areSameChoices,
+  choicesToSave,
+  DEEPL_TARGETS,
+  deepLTargetNote,
+  resolveDeepLTarget,
+  toDeepLSource,
+  toDeepLTarget,
+} from './DeepLMap';
 
-describe('DeepLMap.ts', () => {
-  describe('mapDatoToDeepL', () => {
-    describe('Portuguese variants', () => {
-      it('should map pt-BR to PT-BR', () => {
-        expect(mapDatoToDeepL('pt-BR', 'target')).toBe('PT-BR');
-        expect(mapDatoToDeepL('pt-br', 'target')).toBe('PT-BR');
-      });
+describe('toDeepLSource', () => {
+  // DeepL answers 400 to a variant as source_lang
+  it.each([
+    ['en', 'EN'],
+    ['en-GB', 'EN'],
+    ['en-US', 'EN'],
+    ['pt', 'PT'],
+    ['pt-BR', 'PT'],
+    ['zh-Hant', 'ZH'],
+    ['es-419', 'ES'],
+    ['no', 'NB'],
+    ['ceb', 'CEB'],
+  ])('sends %s as %s', (locale, code) => {
+    expect(toDeepLSource(locale)).toBe(code);
+  });
+});
 
-      it('should map pt-PT to PT-PT', () => {
-        expect(mapDatoToDeepL('pt-PT', 'target')).toBe('PT-PT');
-        expect(mapDatoToDeepL('pt-pt', 'target')).toBe('PT-PT');
-      });
+describe('resolveDeepLTarget', () => {
+  it.each([
+    ['en-GB', 'en-GB', 'exact'],
+    ['En-gb', 'en-GB', 'exact'],
+    ['fr-CA', 'fr-CA', 'exact'],
+    ['es-419', 'es-419', 'exact'],
+    ['de-CH', 'de-CH', 'exact'],
+    ['it', 'it', 'exact'],
+    ['yue', 'yue', 'exact'],
+    // The same language under another code
+    ['zh-Hant', 'zh-Hant', 'exact'],
+    ['zh-TW', 'zh-Hant', 'exact'],
+    ['zh-HK', 'zh-Hant', 'exact'],
+    ['zh-Hant-HK', 'zh-Hant', 'exact'],
+    ['zh-CN', 'zh-Hans', 'exact'],
+    ['it-IT', 'it', 'exact'],
+    ['no', 'nb', 'exact'],
+    ['nb-NO', 'nb', 'exact'],
+    ['fil', 'tl', 'exact'],
+    // A base language stays as it is: DeepL picks the variant
+    ['en', 'en', 'default'],
+    ['pt', 'pt', 'default'],
+    ['zh', 'zh', 'default'],
+    // The closest variant
+    ['en-AU', 'en-GB', 'closest'],
+    ['en-001', 'en-GB', 'closest'],
+    ['en-IE', 'en-GB', 'closest'],
+    ['en-CA', 'en-US', 'closest'],
+    ['es-MX', 'es-419', 'closest'],
+    ['es-GQ', 'es-ES', 'closest'],
+    ['pt-AO', 'pt-PT', 'closest'],
+    ['fr-BE', 'fr-FR', 'closest'],
+    ['de-AT', 'de-DE', 'closest'],
+    // More detail than DeepL's tag
+    ['en-Latn-US', 'en-US', 'exact'],
+    ['zh-Hant-TW', 'zh-Hant', 'exact'],
+    // Malformed
+    ['en-AUSTRALIAN', 'en', 'base'],
+    ['en-', 'en', 'base'],
+    // No variants at all
+    ['nl-BE', 'nl', 'base'],
+    ['sr-Latn', 'sr', 'base'],
+    // Never another language
+    ['tlh', 'tlh', 'unsupported'],
+    ['x', 'x', 'unsupported'],
+  ])('maps %s to %s (%s)', (locale, code, match) => {
+    expect(resolveDeepLTarget(locale)).toMatchObject({ code, match });
+  });
 
-      it('should map pt (without region) to PT-PT', () => {
-        expect(mapDatoToDeepL('pt', 'target')).toBe('PT-PT');
-      });
+  it('picks the same variant whatever the order of the list', () => {
+    const reversed = [...DEEPL_TARGETS].reverse();
+    for (const locale of ['en-AU', 'en-CA', 'es-MX', 'fr-BE', 'de-AT']) {
+      expect(resolveDeepLTarget(locale, {}, reversed).code).toBe(
+        resolveDeepLTarget(locale).code,
+      );
+    }
+  });
+
+  it('uses the pick of the user', () => {
+    expect(resolveDeepLTarget('en', { en: 'en-GB' })).toMatchObject({
+      code: 'en-GB',
+      isChosen: true,
     });
+    expect(toDeepLTarget('en-AU', { 'en-AU': 'en-US' })).toBe('EN-US');
+  });
 
-    describe('English variants', () => {
-      it('should map en-US to EN-US', () => {
-        expect(mapDatoToDeepL('en-US', 'target')).toBe('EN-US');
-        expect(mapDatoToDeepL('en-us', 'target')).toBe('EN-US');
-      });
-
-      it('should map en-GB to EN-GB', () => {
-        expect(mapDatoToDeepL('en-GB', 'target')).toBe('EN-GB');
-        expect(mapDatoToDeepL('en-gb', 'target')).toBe('EN-GB');
-      });
-
-      it('should map en to EN', () => {
-        expect(mapDatoToDeepL('en', 'target')).toBe('EN');
-      });
-
-      it('should map other English variants to EN', () => {
-        expect(mapDatoToDeepL('en-AU', 'target')).toBe('EN');
-        expect(mapDatoToDeepL('en-CA', 'target')).toBe('EN');
-      });
+  it('keeps a pick, still changeable, once DeepL adds the exact variant', () => {
+    const targets = [...DEEPL_TARGETS, 'en-AU'];
+    const choices = { 'en-AU': 'en-GB' };
+    expect(resolveDeepLTarget('en-AU', choices, targets)).toEqual({
+      code: 'en-GB',
+      match: 'override',
+      variants: ['en-GB', 'en-US', 'en-AU'],
+      isChosen: true,
     });
+    expect(choicesToSave(['en-AU'], choices, targets)).toEqual(choices);
+  });
 
-    describe('Chinese', () => {
-      it('should map zh to ZH', () => {
-        expect(mapDatoToDeepL('zh', 'target')).toBe('ZH');
-      });
-
-      it('should map Chinese script variants to ZH', () => {
-        expect(mapDatoToDeepL('zh-Hans', 'target')).toBe('ZH');
-        expect(mapDatoToDeepL('zh-Hant', 'target')).toBe('ZH');
-        expect(mapDatoToDeepL('zh-CN', 'target')).toBe('ZH');
-        expect(mapDatoToDeepL('zh-TW', 'target')).toBe('ZH');
-      });
+  it('ignores a pick of another language', () => {
+    expect(resolveDeepLTarget('en-AU', { 'en-AU': 'fr-FR' })).toMatchObject({
+      code: 'en-GB',
+      isChosen: false,
     });
+  });
+});
 
-    describe('European languages', () => {
-      it('should map Spanish variants to ES', () => {
-        expect(mapDatoToDeepL('es', 'target')).toBe('ES');
-        expect(mapDatoToDeepL('es-ES', 'target')).toBe('ES');
-        expect(mapDatoToDeepL('es-MX', 'target')).toBe('ES');
-      });
+describe('choicesToSave', () => {
+  it('saves the closest matches and the picked variants only', () => {
+    expect(
+      choicesToSave(['en', 'pt', 'en-AU', 'fr-CA', 'it', 'nl-BE'], {
+        en: 'en-GB',
+      }),
+    ).toEqual({ en: 'en-GB', 'en-AU': 'en-GB' });
+  });
 
-      it('should map French to FR', () => {
-        expect(mapDatoToDeepL('fr', 'target')).toBe('FR');
-        expect(mapDatoToDeepL('fr-FR', 'target')).toBe('FR');
-        expect(mapDatoToDeepL('fr-CA', 'target')).toBe('FR');
-      });
+  it('drops a pick that went back to the default, and removed locales', () => {
+    expect(choicesToSave(['en'], { en: 'en', 'en-AU': 'en-US' })).toEqual({});
+  });
 
-      it('should map German to DE', () => {
-        expect(mapDatoToDeepL('de', 'target')).toBe('DE');
-        expect(mapDatoToDeepL('de-DE', 'target')).toBe('DE');
-        expect(mapDatoToDeepL('de-AT', 'target')).toBe('DE');
-      });
+  it('saves a variant that only the loaded list has', () => {
+    const targets = [...DEEPL_TARGETS, 'en-AU'];
+    const saved = choicesToSave(['en-AU'], {}, targets);
+    expect(saved).toEqual({ 'en-AU': 'en-AU' });
+    // The translation reads the built-in list, and the pick wins
+    expect(toDeepLTarget('en-AU', saved)).toBe('EN-AU');
+  });
+});
 
-      it('should map Italian to IT', () => {
-        expect(mapDatoToDeepL('it', 'target')).toBe('IT');
-        expect(mapDatoToDeepL('it-IT', 'target')).toBe('IT');
-      });
+describe('areSameChoices', () => {
+  it('ignores the order of the locales', () => {
+    expect(
+      areSameChoices(
+        { en: 'en-GB', pt: 'pt-BR' },
+        { pt: 'pt-BR', en: 'en-GB' },
+      ),
+    ).toBe(true);
+    expect(areSameChoices({ en: 'en-GB' }, { en: 'en-US' })).toBe(false);
+    expect(areSameChoices({}, { en: 'en-US' })).toBe(false);
+  });
+});
 
-      it('should map Dutch to NL', () => {
-        expect(mapDatoToDeepL('nl', 'target')).toBe('NL');
-        expect(mapDatoToDeepL('nl-NL', 'target')).toBe('NL');
-        expect(mapDatoToDeepL('nl-BE', 'target')).toBe('NL');
-      });
+describe('deepLTargetNote', () => {
+  it('says nothing for exact matches, unnamed defaults or other providers', () => {
+    expect(
+      deepLTargetNote(['en-GB', 'it', 'zh-TW', 'fr'], { vendor: 'deepl' }),
+    ).toBeUndefined();
+    expect(deepLTargetNote(['en-AU'], { vendor: 'openai' })).toBeUndefined();
+  });
 
-      it('should map Polish to PL', () => {
-        expect(mapDatoToDeepL('pl', 'target')).toBe('PL');
-        expect(mapDatoToDeepL('pl-PL', 'target')).toBe('PL');
-      });
+  it('warns about a match that nobody confirmed', () => {
+    expect(deepLTargetNote(['en-AU', 'es-MX'], { vendor: 'deepl' })).toEqual({
+      message:
+        'DeepL writes English (Australia) as English (United Kingdom) and Spanish (Mexico) as Spanish (Latin America).',
+      isWarning: true,
     });
+  });
 
-    describe('Asian languages', () => {
-      it('should map Japanese to JA', () => {
-        expect(mapDatoToDeepL('ja', 'target')).toBe('JA');
-        expect(mapDatoToDeepL('ja-JP', 'target')).toBe('JA');
-      });
-
-      it('should map Russian to RU', () => {
-        expect(mapDatoToDeepL('ru', 'target')).toBe('RU');
-        expect(mapDatoToDeepL('ru-RU', 'target')).toBe('RU');
-      });
+  it('only informs once the match is saved, or for a base language', () => {
+    expect(
+      deepLTargetNote(['en-AU', 'en'], {
+        vendor: 'deepl',
+        deeplLocales: { 'en-AU': 'en-GB' },
+      }),
+    ).toEqual({
+      message:
+        'DeepL writes English (Australia) as English (United Kingdom) and English as English (United States).',
+      isWarning: false,
     });
+  });
 
-    describe('fallback behavior', () => {
-      it('should return EN for empty string', () => {
-        expect(mapDatoToDeepL('', 'target')).toBe('EN');
-      });
-
-      it('should uppercase first two letters for unknown locales', () => {
-        expect(mapDatoToDeepL('ko', 'target')).toBe('KO');
-        expect(mapDatoToDeepL('sv', 'target')).toBe('SV');
-        expect(mapDatoToDeepL('da', 'target')).toBe('DA');
-      });
-
-      it('should return EN for very short unknown locales', () => {
-        expect(mapDatoToDeepL('x', 'target')).toBe('EN');
-      });
-
-      it('should handle locales with only region after hyphen', () => {
-        expect(mapDatoToDeepL('ko-KR', 'target')).toBe('KO');
-      });
+  it("doesn't warn about a region that the user can't pick", () => {
+    expect(deepLTargetNote(['nl-BE'], { vendor: 'deepl' })).toEqual({
+      message: 'DeepL writes Dutch (Belgium) as Dutch.',
+      isWarning: false,
     });
+  });
 
-    describe('case insensitivity', () => {
-      it('should handle uppercase input', () => {
-        expect(mapDatoToDeepL('EN', 'target')).toBe('EN');
-        expect(mapDatoToDeepL('FR', 'target')).toBe('FR');
-      });
-
-      it('should handle mixed case input', () => {
-        expect(mapDatoToDeepL('En-Us', 'target')).toBe('EN-US');
-        expect(mapDatoToDeepL('Pt-Br', 'target')).toBe('PT-BR');
-      });
+  it('reports a pick that differs from the exact variant', () => {
+    expect(
+      deepLTargetNote(['pt-BR'], {
+        vendor: 'deepl',
+        deeplLocales: { 'pt-BR': 'pt-PT' },
+      }),
+    ).toEqual({
+      message: 'DeepL writes Portuguese (Brazil) as Portuguese (Portugal).',
+      isWarning: false,
     });
+  });
 
-    describe('mode parameter', () => {
-      it('should work the same for source and target modes', () => {
-        expect(mapDatoToDeepL('en', 'source')).toBe('EN');
-        expect(mapDatoToDeepL('en', 'target')).toBe('EN');
-        expect(mapDatoToDeepL('pt-BR', 'source')).toBe('PT-BR');
-        expect(mapDatoToDeepL('pt-BR', 'target')).toBe('PT-BR');
-      });
+  it('names the languages that DeepL lacks', () => {
+    expect(deepLTargetNote(['tlh'], { vendor: 'deepl' })).toEqual({
+      message: "DeepL doesn't support Klingon.",
+      isWarning: true,
     });
   });
 });

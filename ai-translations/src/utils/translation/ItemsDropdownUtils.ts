@@ -3,14 +3,14 @@
  */
 import type { buildClient } from '@datocms/cma-client-browser';
 import type { ctxParamsType } from '../../entrypoints/Config/ConfigScreen';
+import { formatList, formatLocaleLabel } from '../localeUtils';
 import {
   buildFieldTypeDictionaryFromRepo,
   type SchemaRepository,
 } from '../schemaRepository';
-import { formatList, formatLocaleWithCode } from '../localeUtils';
 import { loadRecordBatches } from './BulkRecordLoader';
-import { cloneContent } from './ContentIntegrity';
 import { isFieldIncludedInSelection } from './BulkTranslationHelpers';
+import { cloneContent } from './ContentIntegrity';
 import {
   formatErrorForUser,
   isFatalProviderError,
@@ -285,9 +285,7 @@ export function summarizeReferenceCopies(
     locales.add(toLocale);
   }
   const fieldList = [...fields].map((f) => `“${f}”`).join(', ');
-  const localeList = [...locales]
-    .map((l) => formatLocaleWithCode(l))
-    .join(', ');
+  const localeList = [...locales].map((l) => formatLocaleLabel(l)).join(', ');
   return `Copied linked records in ${fieldList} into ${localeList} — these are shared references and weren't translated; review whether they should differ per locale.`;
 }
 
@@ -327,7 +325,7 @@ export function summarizeFieldFailures(failures: FieldFailure[]): string[] {
   }
   return [...groups.values()].map(({ labels, locales, reasons }) =>
     [
-      `${formatList(labels)} ${labels.length === 1 ? "wasn't" : "weren't"} translated into ${formatList(locales.map(formatLocaleWithCode))}.`,
+      `${formatList(labels)} ${labels.length === 1 ? "wasn't" : "weren't"} translated into ${formatList(locales.map(formatLocaleLabel))}.`,
       ...reasons,
     ].join(' '),
   );
@@ -643,8 +641,8 @@ export async function translateAndUpdateRecords(
         recordIndex,
         recordId: record.id,
         status: 'processing',
-        message: `Translating "${recordLabel}" (#${record.id}) to ${formatLocaleWithCode(toLocale)}…`,
-        statusText: `Translating into ${formatLocaleWithCode(toLocale)}…`,
+        message: `Translating "${recordLabel}" (#${record.id}) to ${formatLocaleLabel(toLocale)}…`,
+        statusText: `Translating into ${formatLocaleLabel(toLocale)}…`,
         recordLabel,
         itemTypeId,
       });
@@ -861,7 +859,7 @@ export async function translateAndUpdateRecords(
       const fieldTypeDictionary = await getFieldTypeDictionary(itemTypeId);
       throwIfTranslationCancelled(options);
       if (!hasSourceLocale(record, fieldTypeDictionary, fromLocale)) {
-        const errorMsg = `Record "${recordLabel}" (#${record.id}) does not have the source locale ${formatLocaleWithCode(fromLocale)}`;
+        const errorMsg = `Record "${recordLabel}" (#${record.id}) does not have the source locale ${formatLocaleLabel(fromLocale)}`;
         debugError(errorMsg);
         updateProgress({
           recordIndex,
@@ -872,9 +870,7 @@ export async function translateAndUpdateRecords(
           recordLabel,
           itemTypeId,
           updatedAt: recordUpdatedAt,
-          warnings: [
-            `It has no content in ${formatLocaleWithCode(fromLocale)}.`,
-          ],
+          warnings: [`It has no content in ${formatLocaleLabel(fromLocale)}.`],
         });
         return 'continue';
       }
@@ -1203,7 +1199,7 @@ export async function buildTranslatedUpdatePayload(
       );
       const suffix = formattedMessage.endsWith('.') ? '' : '.';
       warnings.push(
-        `Field "${field}" to ${formatLocaleWithCode(toLocale)} was skipped: ${formattedMessage}${suffix}`,
+        `Field "${field}" to ${formatLocaleLabel(toLocale)} was skipped: ${formattedMessage}${suffix}`,
       );
       fieldFailures.push({
         label: fieldTypeDictionary[field]?.label ?? field,

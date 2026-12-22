@@ -27,6 +27,19 @@ function rowValue(title: string) {
 describe('TranslationConfirmModal', () => {
   afterEach(cleanup);
 
+  it('says which variant DeepL writes, as a warning until it is confirmed', () => {
+    const message =
+      'DeepL writes English (Australia) as English (United Kingdom).';
+    const base = { recordCount: 1, fromLocale: 'it', toLocales: ['en-AU'] };
+    renderModal({ ...base, localeNote: { message, isWarning: false } });
+    expect(rowValue('Translate into')).toContain(message);
+    cleanup();
+
+    renderModal({ ...base, localeNote: { message, isWarning: true } });
+    expect(rowValue('Translate into')).not.toContain(message);
+    expect(screen.getByText(message)).toBeInTheDocument();
+  });
+
   it('reviews the locales and the fields of each model', () => {
     renderModal({
       recordCount: 12,
@@ -51,8 +64,8 @@ describe('TranslationConfirmModal', () => {
         "This overwrites the content in the locales you translate into, and saves each record as soon as it's translated.",
       ),
     ).toBeTruthy();
-    expect(rowValue('Translate from')).toBe('English [en]');
-    expect(rowValue('Translate into')).toBe('Italian [it], French [fr]');
+    expect(rowValue('Translate from')).toBe('English');
+    expect(rowValue('Translate into')).toBe('Italian, French');
     expect(screen.getByText('Fields')).toBeTruthy();
     expect(rowValue('Blog post')).toBe('Title, Body');
     expect(rowValue('Author')).toBe('No fields selected');

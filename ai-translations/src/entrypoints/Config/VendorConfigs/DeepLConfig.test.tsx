@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dropFocus } from '../../../test/dropFocus';
 import { renderWithCanvas } from '../../../test/renderWithCanvas';
+import { DEEPL_TARGETS } from '../../../utils/translation/DeepLMap';
 import type { DeepLFormalitySetting } from '../../../utils/translation/DeepLSettings';
 import DeepLConfig from './DeepLConfig';
 
@@ -11,6 +12,7 @@ type Saved = {
   deeplUseFree?: boolean;
   deeplGlossaryId?: string;
   deeplGlossaryPairs?: string;
+  deeplLocales?: Record<string, string>;
 };
 
 const GLOSSARIES = [
@@ -25,9 +27,11 @@ const GLOSSARIES = [
 function Harness({
   saved,
   notice = vi.fn(),
+  siteLocales = ['en', 'it'],
 }: {
   saved: Saved;
   notice?: (message: string) => unknown;
+  siteLocales?: string[];
 }) {
   const [deeplApiKey, setDeeplApiKey] = useState(saved.deeplApiKey ?? '');
   const [deeplUseFree, setDeeplUseFree] = useState(saved.deeplUseFree ?? false);
@@ -41,6 +45,8 @@ function Harness({
   const [glossaryPairs, setGlossaryPairs] = useState(
     saved.deeplGlossaryPairs ?? '',
   );
+
+  const [locales, setLocales] = useState(saved.deeplLocales ?? {});
 
   return (
     <DeepLConfig
@@ -62,7 +68,11 @@ function Harness({
       setDeeplGlossaryId={setGlossaryId}
       deeplGlossaryPairs={glossaryPairs}
       setDeeplGlossaryPairs={setGlossaryPairs}
-      siteLocales={['en', 'it']}
+      deeplLocales={locales}
+      setDeeplLocales={setLocales}
+      savedDeeplLocales={saved.deeplLocales ?? {}}
+      deeplTargets={DEEPL_TARGETS}
+      siteLocales={siteLocales as [string, ...string[]]}
       notice={notice}
     />
   );
@@ -307,5 +317,34 @@ describe('DeepLConfig', () => {
     ).toBeInTheDocument();
     // The saved ID still shows, as it is
     expect(screen.getByText('g-404')).toBeInTheDocument();
+  });
+
+  it('asks to confirm the closest match of a locale that DeepL lacks', () => {
+    renderWithCanvas(
+      <Harness saved={{}} siteLocales={['en-AU', 'fr-CA', 'nl-BE', 'tlh']} />,
+    );
+
+    expect(
+      screen.getByLabelText('Translate English (Australia) as'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('English (United Kingdom)')).toBeInTheDocument();
+    expect(screen.getByText(/save to confirm it/)).toBeInTheDocument();
+    // The others have nothing to pick
+    // DeepL has it: the same name on both sides
+    expect(screen.getAllByText('French (Canada)')).toHaveLength(2);
+    expect(screen.getByText('Dutch, no regional variants')).toBeInTheDocument();
+    expect(screen.getByText('Not supported by DeepL')).toBeInTheDocument();
+  });
+
+  it('shows the saved variant without the warning', () => {
+    renderWithCanvas(
+      <Harness
+        saved={{ deeplLocales: { 'en-AU': 'en-US', en: 'en-GB' } }}
+        siteLocales={['en-AU', 'en']}
+      />,
+    );
+    expect(screen.getByText('English (United States)')).toBeInTheDocument();
+    expect(screen.getByText('English (United Kingdom)')).toBeInTheDocument();
+    expect(screen.queryByText(/save to confirm it/)).not.toBeInTheDocument();
   });
 });

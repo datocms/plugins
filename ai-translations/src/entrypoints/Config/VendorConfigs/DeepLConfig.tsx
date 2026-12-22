@@ -21,6 +21,7 @@ import StringInput from 'datocms-react-ui/StringInput';
 import SwitchInput from 'datocms-react-ui/SwitchInput';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { useBusyFocus } from '../../../utils/retryFocus';
+import type { DeepLLocaleChoices } from '../../../utils/translation/DeepLMap';
 import {
   DEEPL_DEFAULT_IGNORE_TAGS,
   DEEPL_DEFAULT_NON_SPLITTING_TAGS,
@@ -28,6 +29,7 @@ import {
 } from '../../../utils/translation/DeepLSettings';
 import styles from '../Config.module.css';
 import { apiKeyDocs, apiKeyHint } from '../configConstants';
+import DeepLLocales from './DeepLLocales';
 import GlossaryPairEditor, {
   glossaryNoOptionsMessage,
   glossaryOptionsFrom,
@@ -206,6 +208,11 @@ export interface DeepLConfigProps {
   setDeeplGlossaryId: (value: string) => void;
   deeplGlossaryPairs: string;
   setDeeplGlossaryPairs: (value: string) => void;
+  deeplLocales: DeepLLocaleChoices;
+  setDeeplLocales: (value: DeepLLocaleChoices) => void;
+  /** The regional mappings of the saved settings. */
+  savedDeeplLocales: DeepLLocaleChoices;
+  deeplTargets: readonly string[];
   siteLocales: ApiTypes.Site['locales'];
   /** Shows a toast (`ctx.notice`): the result of a passed test. */
   notice: (message: string) => unknown;
@@ -236,6 +243,10 @@ export default function DeepLConfig({
   setDeeplGlossaryId,
   deeplGlossaryPairs,
   setDeeplGlossaryPairs,
+  deeplLocales,
+  setDeeplLocales,
+  savedDeeplLocales,
+  deeplTargets,
   siteLocales,
   notice,
 }: DeepLConfigProps) {
@@ -417,6 +428,14 @@ export default function DeepLConfig({
           options={FORMALITY_OPTIONS}
         />
       </FieldWrapper>
+
+      <DeepLLocales
+        siteLocales={siteLocales}
+        choices={deeplLocales}
+        savedChoices={savedDeeplLocales}
+        onChange={setDeeplLocales}
+        targets={deeplTargets}
+      />
 
       <Page.Section>
         <Page.SectionTitle

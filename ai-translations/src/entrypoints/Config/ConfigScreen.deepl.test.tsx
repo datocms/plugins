@@ -1,0 +1,97 @@
+/** The locale regional mappings through the settings screen: Save and what it saves. */
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import type { RenderConfigScreenCtx } from 'datocms-plugin-sdk';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeCtx, renderWithCanvas } from '../../test/renderWithCanvas';
+import { DEEPL_TARGETS } from '../../utils/translation/DeepLMap';
+import ConfigScreen from './ConfigScreen';
+
+vi.mock('@datocms/cma-client-browser', () => ({
+  buildClient: () => ({ roles: { list: async () => [] } }),
+}));
+
+/** DeepL's `/v3/languages` answer; the glossaries are empty. */
+function stubDeepL(targets: readonly string[]) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      async (url: string) =>
+        new Response(
+          JSON.stringify(
+            url.includes(encodeURIComponent('/v3/languages'))
+              ? targets.map((lang) => ({ lang, usable_as_target: true }))
+              : { glossaries: [] },
+          ),
+        ),
+    ),
+  );
+}
+
+async function renderScreen(
+  locales: string[],
+  deeplLocales?: Record<string, string>,
+) {
+  const updatePluginParameters = vi.fn().mockResolvedValue(undefined);
+  const ctx = makeCtx<RenderConfigScreenCtx>({
+    plugin: {
+      attributes: {
+        parameters: {
+          vendor: 'deepl',
+          apiKey: '',
+          gptModel: 'None',
+          deeplApiKey: 'key',
+          deeplLocales,
+        },
+      },
+    },
+    site: { attributes: { locales, internal_domain: null } },
+    itemTypes: {},
+    currentRole: { meta: { final_permissions: {} } },
+    updatePluginParameters,
+  });
+  renderWithCanvas(<ConfigScreen ctx={ctx} />, ctx);
+  // The language list, the glossaries and the roles land inside act
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  return updatePluginParameters;
+}
+
+const saveButton = () => screen.getByRole('button', { name: 'Save' });
+const isSaveOff = () => saveButton().getAttribute('aria-disabled') === 'true';
+
+describe('ConfigScreen, locale regional mappings', () => {
+  beforeEach(() => stubDeepL(DEEPL_TARGETS));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('turns Save on to confirm the suggestions, and saves them', async () => {
+    const update = await renderScreen(['it', 'en-AU', 'es-MX']);
+    expect(isSaveOff()).toBe(false);
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(update.mock.calls[0][0].deeplLocales).toEqual({
+      'en-AU': 'en-GB',
+      'es-MX': 'es-419',
+    });
+  });
+
+  it('leaves Save off when there is nothing to confirm', async () => {
+    await renderScreen(['it', 'en', 'fr-CA']);
+    expect(isSaveOff()).toBe(true);
+  });
+
+  it('leaves Save off for confirmed picks and locales that left the project', async () => {
+    await renderScreen(['en-AU'], { 'en-AU': 'en-US', 'es-MX': 'es-419' });
+    expect(isSaveOff()).toBe(true);
+  });
+
+  it('keeps a confirmed pick when DeepL adds the exact variant', async () => {
+    stubDeepL([...DEEPL_TARGETS, 'en-AU']);
+    await renderScreen(['en-AU'], { 'en-AU': 'en-GB' });
+    expect(isSaveOff()).toBe(true);
+    expect(
+      screen.getByLabelText('Translate English (Australia) as'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('English (United Kingdom)')).toBeInTheDocument();
+  });
+});

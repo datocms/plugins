@@ -4,6 +4,7 @@
  * plugin entry can read them without loading the config screen.
  */
 
+import type { DeepLLocaleChoices } from '../../utils/translation/DeepLMap';
 import type { VendorId } from '../../utils/translation/types';
 
 /**
@@ -31,6 +32,7 @@ export type ctxParamsType = {
   deeplIgnoreTags?: string;
   deeplNonSplittingTags?: string;
   deeplSplittingTags?: string;
+  deeplLocales?: DeepLLocaleChoices; // DeepL language of each project locale
   // DeepL glossary settings
   deeplGlossaryId?: string; // default glossary id (optional)
   deeplGlossaryPairs?: string; // per-pair mapping text (optional)
