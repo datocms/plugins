@@ -32,14 +32,14 @@ For each translation, the plugin picks the first match among: the exact language
 
 ### Style rules
 
-[Style rules](https://developers.deepl.com/docs/customize/using-style-rules) are lists of formatting rules and instructions that you write in your DeepL account, such as where the currency symbol goes. Open **Style rules** to pick a list for each project locale. They work together with glossaries and formality.
+[Style rules](https://developers.deepl.com/docs/customize/using-style-rules) are lists of formatting rules and instructions that you write in your DeepL account, such as where the currency symbol goes. Open **Style rules** to pick a list for each project locale. You can use them with glossaries and formality.
 
 A list is for one language, so each locale offers only the lists that fit what it is translated into:
 
 - A list for a base language (`en`) works for all its variants.
-- A list for a variant (`en-GB`) needs a locale translated into that variant. For a locale without a region, such as `en`, first pick British English under **DeepL languages**.
+- A list for a variant (`en-GB`) needs a locale translated into that variant. For a locale without a region, such as `en`, first pick `en-GB` under **Locale regional mappings**.
 
-If a picked list is deleted in DeepL, the translation stops with an error instead of ignoring your rules.
+If a picked list is deleted in DeepL, translations into that locale fail with an error instead of ignoring your rules, and a bulk translation stops. DeepL can take a minute or two to notice the deletion.
 
 ## OpenAI, Google Gemini and Anthropic
 

@@ -87,14 +87,19 @@ describe('ConfigScreen, locale regional mappings', () => {
     expect(isSaveOff()).toBe(true);
   });
 
-  it('saves the style rules with the rest, without the removed locales', async () => {
-    const update = await renderScreen(['it', 'en-AU'], undefined, {
-      it: 's-it',
+  it('leaves Save off for the style rules of a removed locale, and on once one changes', async () => {
+    const update = await renderScreen(['it', 'en-US'], undefined, {
+      it: 'deleted',
       fr: 's-fr',
     });
+    expect(isSaveOff()).toBe(true);
+    // The pick isn't in the account: clear it
+    const field = screen.getByLabelText('Style rules for Italian [it]');
+    fireEvent.keyDown(field, { key: 'Backspace', keyCode: 8 });
+    expect(isSaveOff()).toBe(false);
     fireEvent.click(saveButton());
     await waitFor(() => expect(update).toHaveBeenCalled());
-    expect(update.mock.calls[0][0].deeplStyles).toEqual({ it: 's-it' });
+    expect(update.mock.calls[0][0].deeplStyles).toEqual({});
   });
 
   it('keeps a confirmed pick when DeepL adds the exact variant', async () => {

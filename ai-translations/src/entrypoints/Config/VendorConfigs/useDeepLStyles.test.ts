@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useDeepLStyles } from './useDeepLStyles';
 
@@ -36,5 +36,39 @@ describe('useDeepLStyles', () => {
     );
     const { result } = renderHook(() => useDeepLStyles('key', false));
     await waitFor(() => expect(result.current.status).toBe('error'));
+  });
+
+  it('stops when the pages never end', async () => {
+    const full = Array.from({ length: 25 }, (_, index) => style(index));
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify({ style_rules: full })),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const { result } = renderHook(() => useDeepLStyles('key', false));
+    await waitFor(() => expect(result.current.status).toBe('success'));
+    expect(fetchMock).toHaveBeenCalledTimes(40);
+  });
+
+  it('drops the lists of the previous key', async () => {
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      const isFirst = String(
+        new Headers(init.headers).get('Authorization'),
+      ).endsWith('first');
+      // The answer of the first key arrives last
+      if (isFirst) await new Promise((resolve) => setTimeout(resolve, 30));
+      return new Response(
+        JSON.stringify({ style_rules: [style(isFirst ? 1 : 2)] }),
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { result, rerender } = renderHook(
+      ({ key }) => useDeepLStyles(key, false),
+      { initialProps: { key: 'first' } },
+    );
+    rerender({ key: 'second' });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    });
+    expect(result.current.styles).toEqual([style(2)]);
   });
 });

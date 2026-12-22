@@ -30,6 +30,12 @@ export const isStyleForTarget = (language: string, target: string): boolean => {
   return style === code || style === code.split('-')[0];
 };
 
+/**
+ * The start of the plugin's error for a rejected style list. The layers above
+ * the provider match errors by their message.
+ */
+export const STYLE_ERROR_LEAD = 'The style rules picked for';
+
 /** DeepL's answer to a `style_id` that is deleted or of another language. */
 export const isStyleNotFound = (message: string): boolean =>
   /style.*not (found|supported)/i.test(message);

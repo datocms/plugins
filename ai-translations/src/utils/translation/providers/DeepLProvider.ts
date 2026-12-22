@@ -1,4 +1,5 @@
-import { isStyleNotFound } from '../DeepLStyles';
+import { formatLocaleWithCode } from '../../localeLabels';
+import { isStyleNotFound, STYLE_ERROR_LEAD } from '../DeepLStyles';
 import {
   ProviderRequestControl,
   retryAfterMs,
@@ -561,7 +562,7 @@ export default class DeepLProvider implements TranslationProvider {
     if (!opts.styleId || !raw) return;
     if (!isStyleNotFound(this.extractDeepLErrorMessage(raw, ''))) return;
     throw new ProviderError(
-      `The style rules picked for "${opts.originalTargetLocale ?? opts.targetLang}" were deleted, or are for another language. Pick others in the plugin settings.`,
+      `${STYLE_ERROR_LEAD} ${formatLocaleWithCode(opts.originalTargetLocale ?? opts.targetLang)} were deleted, or are for another language. Pick others in the plugin settings.`,
       400,
       'deepl',
     );
@@ -689,6 +690,8 @@ export default class DeepLProvider implements TranslationProvider {
       batchStartIndex,
       response: rawData,
     });
+    // The proxy can relay an error with HTTP 200
+    this.checkStyleError(toRecord(rawData), opts);
     const data = rawData as DeepLResponse;
     if (
       !Array.isArray(data?.translations) ||

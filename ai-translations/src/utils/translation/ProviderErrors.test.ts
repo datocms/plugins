@@ -566,6 +566,24 @@ describe('ProviderErrors.ts', () => {
       expect(isFatalProviderError('yandex', { source: 'provider', code: 'model', message: 'The target language is unavailable in Yandex Translate.' })).toBe(false);
     });
 
+    it('stops a run on rejected DeepL style rules, and says so in plain words', () => {
+      const message =
+        'The style rules picked for English [en] were deleted, or are for another language. Pick others in the plugin settings.';
+      const error = normalizeProviderError(
+        new ProviderError(message, 400, 'deepl'),
+        'deepl',
+      );
+      expect(isFatalProviderError('deepl', error)).toBe(true);
+      expect(formatErrorForUser(error)).toBe(message);
+      // The layers above read the thrown message again
+      const again = normalizeProviderError(
+        new ProviderError(formatErrorMessage(error), 400, 'deepl'),
+        'deepl',
+      );
+      expect(isFatalProviderError('deepl', again)).toBe(true);
+      expect(formatErrorForUser(again)).toBe(message);
+    });
+
     it('treats Yandex authentication, permission, and folder errors as fatal', () => {
       const auth = normalizeProviderError(
         new ProviderError('Invalid API key', 401, 'yandex'),

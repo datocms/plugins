@@ -6,6 +6,7 @@
  */
 
 import BlankSlate from 'datocms-react-ui/BlankSlate';
+import Button from 'datocms-react-ui/Button';
 import FieldWrapper from 'datocms-react-ui/FieldWrapper';
 import { Page } from 'datocms-react-ui/Page';
 import SelectInput from 'datocms-react-ui/SelectInput';
@@ -13,7 +14,6 @@ import { useEffect, useState } from 'react';
 import { formatList, formatLocaleWithCode } from '../../../utils/localeUtils';
 import {
   type DeepLLocaleChoices,
-  deepLLanguageName,
   effectiveVariant,
   resolveDeepLTarget,
 } from '../../../utils/translation/DeepLMap';
@@ -27,7 +27,7 @@ import { type DeepLStylesState, useDeepLStyles } from './useDeepLStyles';
 const rootOf = (code: string) => code.split('-')[0].toLowerCase();
 
 const styleLabel = ({ name, language }: DeepLStyleList) =>
-  `${name} (${deepLLanguageName(language)})`;
+  `${name}: ${formatLocaleWithCode(language)}`;
 
 /** A project locale with style lists of its language. */
 interface StyleRow {
@@ -53,9 +53,9 @@ const pickError = (
   const variant = effectiveVariant(code);
   const written =
     variant === code
-      ? deepLLanguageName(code)
-      : `DeepL's default (${deepLLanguageName(variant)})`;
-  return `“${picked.name}” is for ${deepLLanguageName(picked.language)}, and this locale is translated as ${written}.`;
+      ? formatLocaleWithCode(code)
+      : `DeepL's default, ${formatLocaleWithCode(variant)}`;
+  return `“${picked.name}” is for ${formatLocaleWithCode(picked.language)}, and this locale is translated as ${written}.`;
 };
 
 /**
@@ -76,19 +76,37 @@ function styleRows(
   targets: readonly string[],
   { status, styles }: DeepLStylesState,
 ): StyleRow[] {
+  // The picks still go out with every translation, so they stay in view, to
+  // clear them
+  if (status === 'error') {
+    return siteLocales
+      .filter((locale) => choices[locale])
+      .map((locale) => ({
+        locale,
+        options: [],
+        error: "Couldn't load the style rules to check this one.",
+      }));
+  }
   if (status !== 'success') return [];
   return siteLocales.flatMap((locale) => {
-    const { code } = resolveDeepLTarget(locale, localeChoices, targets);
+    const { code, variants } = resolveDeepLTarget(
+      locale,
+      localeChoices,
+      targets,
+    );
     const related = styles.filter(
       ({ language }) => rootOf(language) === rootOf(code),
     );
     const choice = choices[locale];
-    if (related.length === 0 && !choice) return [];
-
     const options = related.filter(({ language }) =>
       isStyleForTarget(language, code),
     );
-    const others = related.filter((style) => !options.includes(style));
+    // Only the variants that the locale can switch to
+    const others = related.filter(
+      (style) => !options.includes(style) && variants.includes(style.language),
+    );
+    if (options.length === 0 && others.length === 0 && !choice) return [];
+
     const error = choice
       ? pickError(
           styles.find(({ style_id }) => style_id === choice),
@@ -97,7 +115,7 @@ function styleRows(
       : undefined;
     const hint =
       others.length > 0
-        ? `For ${formatList(others.map(({ name }) => `“${name}”`))}, translate this locale as ${formatList([...new Set(others.map(({ language }) => deepLLanguageName(language)))])} under DeepL languages.`
+        ? `For ${formatList(others.map(({ name }) => `“${name}”`))}, translate this locale as ${formatList([...new Set(others.map(({ language }) => formatLocaleWithCode(language)))])} under Locale regional mappings.`
         : undefined;
     return [{ locale, options, hint, error }];
   });
@@ -108,6 +126,7 @@ interface StyleFieldsProps {
   state: DeepLStylesState;
   choices: DeepLStyleChoices;
   onChange: (choices: DeepLStyleChoices) => void;
+  retry: () => void;
 }
 
 /** The content of the section: a select per locale, or why there is none. */
@@ -116,7 +135,9 @@ function StyleFields({
   state: { status, styles },
   choices,
   onChange,
+  retry,
 }: StyleFieldsProps) {
+  const retryButton = <Button label="Try again" onClick={retry} />;
   if (rows.length === 0) {
     const title = {
       idle: 'Enter the API key to load the style rules',
@@ -131,7 +152,13 @@ function StyleFields({
       return <BlankSlate placement="section" small loading title={title} />;
     }
     return status === 'error' ? (
-      <BlankSlate placement="section" small error title={title} />
+      <BlankSlate
+        placement="section"
+        small
+        error
+        title={title}
+        actions={retryButton}
+      />
     ) : (
       <BlankSlate placement="section" small title={title} />
     );
@@ -142,7 +169,7 @@ function StyleFields({
     onChange(styleId ? { ...others, [locale]: styleId } : others);
   };
 
-  return rows.map(({ locale, options, hint, error }) => (
+  const fields = rows.map(({ locale, options, hint, error }) => (
     <FieldWrapper
       key={locale}
       label={`Style rules for ${formatLocaleWithCode(locale)}`}
@@ -167,6 +194,12 @@ function StyleFields({
       />
     </FieldWrapper>
   ));
+  return (
+    <>
+      {fields}
+      {status === 'error' && retryButton}
+    </>
+  );
 }
 
 interface DeepLStylesProps {
@@ -191,7 +224,7 @@ export default function DeepLStyles({
   targets,
 }: DeepLStylesProps) {
   const [isShown, setIsShown] = useState(false);
-  const state = useDeepLStyles(apiKey, useFree);
+  const { retry, ...state } = useDeepLStyles(apiKey, useFree);
   const rows = styleRows(siteLocales, choices, localeChoices, targets, state);
 
   // A pick that is no longer valid keeps the section open, so its error
@@ -218,6 +251,7 @@ export default function DeepLStyles({
           state={state}
           choices={choices}
           onChange={onChange}
+          retry={retry}
         />
       )}
     </Page.Section>

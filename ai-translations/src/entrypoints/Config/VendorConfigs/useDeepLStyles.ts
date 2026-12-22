@@ -11,6 +11,9 @@ const CORS_PROXY = 'https://cors-proxy.datocms.com';
 /** The most lists that DeepL gives in one page. */
 const PAGE_SIZE = 25;
 
+/** A stop in case the pages never end: 1,000 lists. */
+const MAX_PAGES = 40;
+
 export type DeepLStylesState = {
   status: 'idle' | 'loading' | 'success' | 'error';
   styles: DeepLStyleList[];
@@ -54,7 +57,7 @@ async function fetchStyles(
 ): Promise<DeepLStyleList[]> {
   const entries = await fetchPage(page, apiKey, useFree, signal);
   const styles = entries.filter(isStyleList);
-  return entries.length < PAGE_SIZE
+  return entries.length < PAGE_SIZE || page + 1 >= MAX_PAGES
     ? styles
     : [...styles, ...(await fetchStyles(apiKey, useFree, signal, page + 1))];
 }
@@ -64,17 +67,19 @@ async function fetchStyles(
  *
  * @param apiKey - The DeepL key; empty to load nothing.
  * @param useFree - Whether the key is of the Free plan.
- * @returns The lists, and how their request went.
+ * @returns The lists, how their request went, and a way to ask again.
  */
 export function useDeepLStyles(
   apiKey: string,
   useFree: boolean,
-): DeepLStylesState {
+): DeepLStylesState & { retry: () => void } {
+  const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<DeepLStylesState>({
     status: 'idle',
     styles: [],
   });
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new attempt loads the lists again
   useEffect(() => {
     if (!apiKey) {
       setState({ status: 'idle', styles: [] });
@@ -95,7 +100,7 @@ export function useDeepLStyles(
     };
     void load();
     return () => controller.abort();
-  }, [apiKey, useFree]);
+  }, [apiKey, useFree, attempt]);
 
-  return state;
+  return { ...state, retry: () => setAttempt((count) => count + 1) };
 }
