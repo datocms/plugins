@@ -12,8 +12,7 @@
  * Format: `"<Friendly Name> [<locale-code>]"`, e.g. `"English [en]"`,
  * `"Spanish (Spain) [es-ES]"`, `"Portuguese (Brazil) [pt-BR]"`.
  *
- * Backed by `formatLocaleLabel` (Intl.DisplayNames) so the friendly part
- * matches what the bulk page's locale chips show next to their code badges.
+ * The one format for a locale in the plugin, the pickers included.
  *
  * @param localeCode - BCP 47 locale tag.
  * @returns Formatted string with name and code.
@@ -33,8 +32,7 @@ const localeNames = new Intl.DisplayNames(['en'], {
 
 /**
  * Resolves a BCP 47 locale tag to a friendly English label using only the
- * `Intl.DisplayNames` API. Plain string, no markup — render the locale code
- * separately if you want it styled.
+ * `Intl.DisplayNames` API. For the user, show {@link formatLocaleWithCode}.
  *
  * - `"en"` → `"English"`
  * - `"es-ES"` → `"Spanish (Spain)"`

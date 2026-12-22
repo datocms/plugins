@@ -88,7 +88,7 @@ import {
   buildPluginSettingsPath,
   buildSchemaPath,
 } from '../../utils/dashboardPaths';
-import { formatLocaleLabel } from '../../utils/localeUtils';
+import { formatLocaleWithCode } from '../../utils/localeUtils';
 import { useRetryFocus } from '../../utils/retryFocus';
 import { collectRecordIds } from '../../utils/translation/BulkRecordLoader';
 import {
@@ -503,7 +503,7 @@ export default function AIBulkTranslationsPage({ ctx }: PropTypes) {
 
         const localeOptions: LocaleOption[] = site.locales.map(
           (locale: string) => ({
-            label: formatLocaleLabel(locale),
+            label: formatLocaleWithCode(locale),
             value: locale,
           }),
         );

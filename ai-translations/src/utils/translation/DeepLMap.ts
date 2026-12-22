@@ -8,7 +8,7 @@
  * user can change in the settings (`deeplLocales`).
  */
 
-import { formatList, formatLocaleLabel } from '../localeLabels';
+import { formatList, formatLocaleWithCode } from '../localeLabels';
 
 /** The user's picks: the DeepL language of each project locale. */
 export type DeepLLocaleChoices = Record<string, string>;
@@ -302,7 +302,7 @@ export function deepLTargetNote(
   let isWarning = false;
   for (const locale of locales) {
     const target = resolveDeepLTarget(locale, params.deeplLocales);
-    const name = formatLocaleLabel(locale);
+    const name = formatLocaleWithCode(locale);
     if (target.match === 'unsupported') {
       unsupported.push(name);
       continue;
@@ -310,7 +310,7 @@ export function deepLTargetNote(
     const written = effectiveVariant(target.code);
     // "fr" stays "fr": DeepL doesn't say which French it writes
     if (target.match === 'exact' || written === locale) continue;
-    substitutions.push(`${name} as ${formatLocaleLabel(written)}`);
+    substitutions.push(`${name} as ${formatLocaleWithCode(written)}`);
     if (target.match === 'closest' && !target.isChosen) isWarning = true;
   }
 

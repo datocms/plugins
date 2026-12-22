@@ -29,7 +29,7 @@ describe('TranslationConfirmModal', () => {
 
   it('says which variant DeepL writes, as a warning until it is confirmed', () => {
     const message =
-      'DeepL writes English (Australia) as English (United Kingdom).';
+      'DeepL writes English (Australia) [en-AU] as English (United Kingdom) [en-GB].';
     const base = { recordCount: 1, fromLocale: 'it', toLocales: ['en-AU'] };
     renderModal({ ...base, localeNote: { message, isWarning: false } });
     expect(rowValue('Translate into')).toContain(message);

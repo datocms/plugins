@@ -38,11 +38,7 @@ import {
 import { PICK_LOCALE_ERROR } from '../../components/BulkTranslations/bulkCopy';
 import { targetNoteProps } from '../../components/BulkTranslations/targetNoteProps';
 import { buildPluginSettingsPath } from '../../utils/dashboardPaths';
-import {
-  formatList,
-  formatLocaleLabel,
-  formatLocaleWithCode,
-} from '../../utils/localeUtils';
+import { formatList, formatLocaleWithCode } from '../../utils/localeUtils';
 import { translateRecordFields } from '../../utils/translateRecordFields';
 import { deepLTargetNote } from '../../utils/translation/DeepLMap';
 import { handleUIError } from '../../utils/translation/ProviderErrors';
@@ -236,7 +232,7 @@ function RecordTranslator({
     () =>
       internalLocales.map((locale) => ({
         value: locale,
-        label: formatLocaleLabel(locale),
+        label: formatLocaleWithCode(locale),
       })),
     [internalLocales],
   );
