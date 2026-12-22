@@ -40,6 +40,7 @@ import {
   areSameChoices,
   choicesToSave,
   type DeepLLocaleChoices,
+  onlyLocales,
 } from '../../utils/translation/DeepLMap';
 import {
   DEEPL_DEFAULT_IGNORE_TAGS,
@@ -582,7 +583,7 @@ function checkDeepLConfigDirty(
  * it is picked. The three model vendors work alike: they have no hint.
  */
 const VENDOR_HINTS: Partial<Record<VendorType, string>> = {
-  deepl: 'Machine translation with formality and glossaries.',
+  deepl: 'Machine translation with formality, glossaries and style rules.',
   yandex: 'Machine translation.',
 };
 
@@ -689,6 +690,8 @@ function VendorSettings({
           deeplLocales={vendorConfig.deeplLocales}
           setDeeplLocales={vendorActions.setDeeplLocales}
           savedDeeplLocales={savedDeeplLocales}
+          deeplStyles={vendorConfig.deeplStyles}
+          setDeeplStyles={vendorActions.setDeeplStyles}
           deeplTargets={deeplTargets}
           siteLocales={siteLocales}
           notice={notice}
@@ -762,6 +765,7 @@ export default function ConfigScreen({ ctx }: { ctx: RenderConfigScreenCtx }) {
     deeplGlossaryId,
     deeplGlossaryPairs,
     deeplLocales,
+    deeplStyles,
     yandexApiKey,
     yandexFolderId,
   } = vendorConfig;
@@ -1111,17 +1115,18 @@ export default function ConfigScreen({ ctx }: { ctx: RenderConfigScreenCtx }) {
     vendor === 'deepl'
       ? choicesToSave(siteLocales, deeplLocales, deeplTargets)
       : savedDeeplLocales;
+  const nextDeeplStyles = onlyLocales(deeplStyles, siteLocales);
   const saveDisabled = saveDisabledReason(
     credentialReason,
     isFormDirty ||
       !areSameChoices(
         nextDeeplLocales,
         // A locale that left the project is not a change of the user
-        Object.fromEntries(
-          Object.entries(savedDeeplLocales).filter(([locale]) =>
-            siteLocales.includes(locale),
-          ),
-        ),
+        onlyLocales(savedDeeplLocales, siteLocales),
+      ) ||
+      !areSameChoices(
+        nextDeeplStyles,
+        onlyLocales(pluginParams.deeplStyles ?? {}, siteLocales),
       ),
   );
   // While Save is busy it is disabled, which drops its focus: once the save
@@ -1190,6 +1195,7 @@ export default function ConfigScreen({ ctx }: { ctx: RenderConfigScreenCtx }) {
         deeplGlossaryId,
         deeplGlossaryPairs,
         deeplLocales: nextDeeplLocales,
+        deeplStyles: nextDeeplStyles,
         yandexApiKey,
         yandexFolderId: yandexFolderId.trim(),
         translationFields,

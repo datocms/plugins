@@ -303,7 +303,7 @@ function parseTranslationResponse(
 /**
  * Builds DeepL request options from the plugin's DeepL settings: formality
  * (a per-call `opts.formality` wins over the saved setting), preserve
- * formatting, the three tag lists, and the resolved glossary.
+ * formatting, the three tag lists, the resolved glossary and the style rules.
  */
 function buildDeepLBatchOptions(
   pluginParams: ctxParamsType,
@@ -334,6 +334,7 @@ function buildDeepLBatchOptions(
       DEEPL_DEFAULT_SPLITTING_TAGS,
     ),
     glossaryId: resolveGlossaryId(pluginParams, fromLocale, toLocale),
+    styleId: pluginParams.deeplStyles?.[toLocale],
     originalSourceLocale: fromLocale,
     originalTargetLocale: toLocale,
     debug: providerDebugHooks,

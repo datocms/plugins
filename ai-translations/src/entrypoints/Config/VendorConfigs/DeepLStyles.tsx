@@ -1,0 +1,225 @@
+/**
+ * DeepLStyles.tsx
+ * The DeepL style rules of each project locale. A list is for one language,
+ * so each locale offers only the lists that DeepL accepts for what it
+ * translates into, and says when another variant would unlock more.
+ */
+
+import BlankSlate from 'datocms-react-ui/BlankSlate';
+import FieldWrapper from 'datocms-react-ui/FieldWrapper';
+import { Page } from 'datocms-react-ui/Page';
+import SelectInput from 'datocms-react-ui/SelectInput';
+import { useEffect, useState } from 'react';
+import { formatList, formatLocaleWithCode } from '../../../utils/localeUtils';
+import {
+  type DeepLLocaleChoices,
+  deepLLanguageName,
+  effectiveVariant,
+  resolveDeepLTarget,
+} from '../../../utils/translation/DeepLMap';
+import {
+  type DeepLStyleChoices,
+  type DeepLStyleList,
+  isStyleForTarget,
+} from '../../../utils/translation/DeepLStyles';
+import { type DeepLStylesState, useDeepLStyles } from './useDeepLStyles';
+
+const rootOf = (code: string) => code.split('-')[0].toLowerCase();
+
+const styleLabel = ({ name, language }: DeepLStyleList) =>
+  `${name} (${deepLLanguageName(language)})`;
+
+/** A project locale with style lists of its language. */
+interface StyleRow {
+  locale: string;
+  /** The lists that DeepL accepts for the locale. */
+  options: DeepLStyleList[];
+  hint?: string;
+  error?: string;
+}
+
+/**
+ * The problem of a picked list, if any.
+ *
+ * @param picked - The list, or undefined when the account doesn't have it.
+ * @param code - The DeepL language of the locale.
+ */
+const pickError = (
+  picked: DeepLStyleList | undefined,
+  code: string,
+): string | undefined => {
+  if (!picked) return "These style rules aren't in your DeepL account.";
+  if (isStyleForTarget(picked.language, code)) return undefined;
+  const variant = effectiveVariant(code);
+  const written =
+    variant === code
+      ? deepLLanguageName(code)
+      : `DeepL's default (${deepLLanguageName(variant)})`;
+  return `“${picked.name}” is for ${deepLLanguageName(picked.language)}, and this locale is translated as ${written}.`;
+};
+
+/**
+ * The locales that can have style rules: the ones with a list of their
+ * language, and the ones with a saved pick, which may be gone.
+ *
+ * @param siteLocales - The project's locales.
+ * @param choices - The style picked for each locale.
+ * @param localeChoices - The DeepL language picked for each locale.
+ * @param targets - DeepL's target languages.
+ * @param state - The lists of the DeepL account.
+ * @returns One row per locale, with the problem of its pick if any.
+ */
+function styleRows(
+  siteLocales: readonly string[],
+  choices: DeepLStyleChoices,
+  localeChoices: DeepLLocaleChoices,
+  targets: readonly string[],
+  { status, styles }: DeepLStylesState,
+): StyleRow[] {
+  if (status !== 'success') return [];
+  return siteLocales.flatMap((locale) => {
+    const { code } = resolveDeepLTarget(locale, localeChoices, targets);
+    const related = styles.filter(
+      ({ language }) => rootOf(language) === rootOf(code),
+    );
+    const choice = choices[locale];
+    if (related.length === 0 && !choice) return [];
+
+    const options = related.filter(({ language }) =>
+      isStyleForTarget(language, code),
+    );
+    const others = related.filter((style) => !options.includes(style));
+    const error = choice
+      ? pickError(
+          styles.find(({ style_id }) => style_id === choice),
+          code,
+        )
+      : undefined;
+    const hint =
+      others.length > 0
+        ? `For ${formatList(others.map(({ name }) => `“${name}”`))}, translate this locale as ${formatList([...new Set(others.map(({ language }) => deepLLanguageName(language)))])} under DeepL languages.`
+        : undefined;
+    return [{ locale, options, hint, error }];
+  });
+}
+
+interface StyleFieldsProps {
+  rows: StyleRow[];
+  state: DeepLStylesState;
+  choices: DeepLStyleChoices;
+  onChange: (choices: DeepLStyleChoices) => void;
+}
+
+/** The content of the section: a select per locale, or why there is none. */
+function StyleFields({
+  rows,
+  state: { status, styles },
+  choices,
+  onChange,
+}: StyleFieldsProps) {
+  if (rows.length === 0) {
+    const title = {
+      idle: 'Enter the API key to load the style rules',
+      loading: 'Loading the style rules',
+      error: "Couldn't load the style rules",
+      success:
+        styles.length > 0
+          ? 'No style rules for the languages of this project'
+          : 'No style rules in this DeepL account',
+    }[status];
+    if (status === 'loading') {
+      return <BlankSlate placement="section" small loading title={title} />;
+    }
+    return status === 'error' ? (
+      <BlankSlate placement="section" small error title={title} />
+    ) : (
+      <BlankSlate placement="section" small title={title} />
+    );
+  }
+
+  const pick = (locale: string, styleId: string | null) => {
+    const { [locale]: _previous, ...others } = choices;
+    onChange(styleId ? { ...others, [locale]: styleId } : others);
+  };
+
+  return rows.map(({ locale, options, hint, error }) => (
+    <FieldWrapper
+      key={locale}
+      label={`Style rules for ${formatLocaleWithCode(locale)}`}
+      hint={hint}
+      error={error}
+    >
+      <SelectInput
+        name={`deeplStyle-${locale}`}
+        value={choices[locale] ?? null}
+        onChange={(next) => pick(locale, next)}
+        options={options.map((style) => ({
+          value: style.style_id,
+          label: styleLabel(style),
+        }))}
+        acceptValueNotIncludedInOptions={(value) => {
+          const style = styles.find(({ style_id }) => style_id === value);
+          return { value, label: style ? styleLabel(style) : value };
+        }}
+        noOptionsMessage={() => 'No style rules for this variant'}
+        clearable
+        placeholder="None"
+      />
+    </FieldWrapper>
+  ));
+}
+
+interface DeepLStylesProps {
+  apiKey: string;
+  useFree: boolean;
+  siteLocales: readonly string[];
+  /** The style picked for each locale. */
+  choices: DeepLStyleChoices;
+  onChange: (choices: DeepLStyleChoices) => void;
+  /** The DeepL language picked for each locale. */
+  localeChoices: DeepLLocaleChoices;
+  targets: readonly string[];
+}
+
+export default function DeepLStyles({
+  apiKey,
+  useFree,
+  siteLocales,
+  choices,
+  onChange,
+  localeChoices,
+  targets,
+}: DeepLStylesProps) {
+  const [isShown, setIsShown] = useState(false);
+  const state = useDeepLStyles(apiKey, useFree);
+  const rows = styleRows(siteLocales, choices, localeChoices, targets, state);
+
+  // A pick that is no longer valid keeps the section open, so its error
+  // shows. Once fixed, it stays open where the user is working.
+  const hasErrors = rows.some(({ error }) => error);
+  useEffect(() => {
+    if (hasErrors) setIsShown(true);
+  }, [hasErrors]);
+  const isOpen = isShown || hasErrors;
+
+  return (
+    <Page.Section>
+      <Page.SectionTitle
+        collapse={{
+          open: isOpen,
+          onToggle: hasErrors ? undefined : () => setIsShown((shown) => !shown),
+        }}
+      >
+        Style rules
+      </Page.SectionTitle>
+      {isOpen && (
+        <StyleFields
+          rows={rows}
+          state={state}
+          choices={choices}
+          onChange={onChange}
+        />
+      )}
+    </Page.Section>
+  );
+}

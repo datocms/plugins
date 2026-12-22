@@ -1,3 +1,4 @@
+import { isStyleNotFound } from '../DeepLStyles';
 import {
   ProviderRequestControl,
   retryAfterMs,
@@ -436,6 +437,7 @@ export default class DeepLProvider implements TranslationProvider {
       body.non_splitting_tags = opts.nonSplittingTags;
     if (opts.splittingTags?.length) body.splitting_tags = opts.splittingTags;
     if (injectGlossary && glossaryId) body.glossary_id = glossaryId;
+    if (opts.styleId) body.style_id = opts.styleId;
     return body;
   }
 
@@ -542,6 +544,27 @@ export default class DeepLProvider implements TranslationProvider {
     throw new ProviderError(msg, res.status, 'deepl', {
       retryAfterMs: retryAfterMs(res.headers),
     });
+  }
+
+  /**
+   * Throws a clear error when DeepL rejects the style rules: they were
+   * deleted, or are for another variant. Translating again without them, as
+   * with a glossary, would drop the customer's rules in silence.
+   *
+   * @param raw - The error body of DeepL, if it is an object.
+   * @param opts - The options of the failed request.
+   */
+  private checkStyleError(
+    raw: Record<string, unknown> | null,
+    opts: BatchTranslationOptions,
+  ): void {
+    if (!opts.styleId || !raw) return;
+    if (!isStyleNotFound(this.extractDeepLErrorMessage(raw, ''))) return;
+    throw new ProviderError(
+      `The style rules picked for "${opts.originalTargetLocale ?? opts.targetLang}" were deleted, or are for another language. Pick others in the plugin settings.`,
+      400,
+      'deepl',
+    );
   }
 
   /**
@@ -654,6 +677,7 @@ export default class DeepLProvider implements TranslationProvider {
           response: raw,
         });
       }
+      this.checkStyleError(toRecord(raw), opts);
       await this.throwDeepLError(res, toRecord(raw));
     }
 

@@ -233,6 +233,36 @@ describe('DeepLProvider', () => {
       expect(body.splitting_tags).toEqual(['br']);
     });
 
+    it('sends the style rules, and explains the ones that DeepL rejects', async () => {
+      const opts = {
+        targetLang: 'EN',
+        originalTargetLocale: 'en',
+        styleId: 's-1',
+      };
+      mockFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify({ translations: [{ text: 'Hello' }] })),
+      );
+      await expect(provider.translateArray(['Ciao'], opts)).resolves.toEqual([
+        'Hello',
+      ]);
+      expect(JSON.parse(mockFetch.mock.calls[0][1].body).style_id).toBe('s-1');
+
+      mockFetch.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            message:
+              'Bad request. Reason: Style Rules s-1 not found for language EN',
+          }),
+          { status: 404 },
+        ),
+      );
+      await expect(provider.translateArray(['Ciao'], opts)).rejects.toThrow(
+        'The style rules picked for "en" were deleted, or are for another language.',
+      );
+      // Never translated again without the rules
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
+
     it('should include glossary_id when provided and glossary matches language pair', async () => {
       mockFetch
         // First call: fetch glossary info

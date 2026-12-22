@@ -27,9 +27,11 @@ import {
   DEEPL_DEFAULT_NON_SPLITTING_TAGS,
   type DeepLFormalitySetting,
 } from '../../../utils/translation/DeepLSettings';
+import type { DeepLStyleChoices } from '../../../utils/translation/DeepLStyles';
 import styles from '../Config.module.css';
 import { apiKeyDocs, apiKeyHint } from '../configConstants';
 import DeepLLocales from './DeepLLocales';
+import DeepLStyles from './DeepLStyles';
 import GlossaryPairEditor, {
   glossaryNoOptionsMessage,
   glossaryOptionsFrom,
@@ -213,6 +215,8 @@ export interface DeepLConfigProps {
   /** The regional mappings of the saved settings. */
   savedDeeplLocales: DeepLLocaleChoices;
   deeplTargets: readonly string[];
+  deeplStyles: DeepLStyleChoices;
+  setDeeplStyles: (value: DeepLStyleChoices) => void;
   siteLocales: ApiTypes.Site['locales'];
   /** Shows a toast (`ctx.notice`): the result of a passed test. */
   notice: (message: string) => unknown;
@@ -247,6 +251,8 @@ export default function DeepLConfig({
   setDeeplLocales,
   savedDeeplLocales,
   deeplTargets,
+  deeplStyles,
+  setDeeplStyles,
   siteLocales,
   notice,
 }: DeepLConfigProps) {
@@ -535,6 +541,16 @@ export default function DeepLConfig({
           </>
         )}
       </Page.Section>
+
+      <DeepLStyles
+        apiKey={deeplApiKey}
+        useFree={deeplUseFree}
+        siteLocales={siteLocales}
+        choices={deeplStyles}
+        onChange={setDeeplStyles}
+        localeChoices={deeplLocales}
+        targets={deeplTargets}
+      />
     </>
   );
 }

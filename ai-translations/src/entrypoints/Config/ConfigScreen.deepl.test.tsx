@@ -20,7 +20,7 @@ function stubDeepL(targets: readonly string[]) {
           JSON.stringify(
             url.includes(encodeURIComponent('/v3/languages'))
               ? targets.map((lang) => ({ lang, usable_as_target: true }))
-              : { glossaries: [] },
+              : { glossaries: [], style_rules: [] },
           ),
         ),
     ),
@@ -30,6 +30,7 @@ function stubDeepL(targets: readonly string[]) {
 async function renderScreen(
   locales: string[],
   deeplLocales?: Record<string, string>,
+  deeplStyles?: Record<string, string>,
 ) {
   const updatePluginParameters = vi.fn().mockResolvedValue(undefined);
   const ctx = makeCtx<RenderConfigScreenCtx>({
@@ -41,6 +42,7 @@ async function renderScreen(
           gptModel: 'None',
           deeplApiKey: 'key',
           deeplLocales,
+          deeplStyles,
         },
       },
     },
@@ -83,6 +85,16 @@ describe('ConfigScreen, locale regional mappings', () => {
   it('leaves Save off for confirmed picks and locales that left the project', async () => {
     await renderScreen(['en-AU'], { 'en-AU': 'en-US', 'es-MX': 'es-419' });
     expect(isSaveOff()).toBe(true);
+  });
+
+  it('saves the style rules with the rest, without the removed locales', async () => {
+    const update = await renderScreen(['it', 'en-AU'], undefined, {
+      it: 's-it',
+      fr: 's-fr',
+    });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(update.mock.calls[0][0].deeplStyles).toEqual({ it: 's-it' });
   });
 
   it('keeps a confirmed pick when DeepL adds the exact variant', async () => {
