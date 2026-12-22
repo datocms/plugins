@@ -375,19 +375,17 @@ describe('DeepLConfig', () => {
     // en is translated as DeepL's default, which can't take an en-GB list
     expect(
       screen.getByText(
-        'For “House style”, translate this locale as English (United Kingdom) [en-GB] under Locale regional mappings.',
+        'For “House style”, translate this locale as English (United Kingdom) under Locale regional mappings.',
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getByLabelText('Style rules for Italian [it]'),
+      screen.getByLabelText('Style rules for Italian'),
     ).toBeInTheDocument();
     // No list is for French
-    expect(screen.queryByLabelText('Style rules for French [fr]')).toBeNull();
+    expect(screen.queryByLabelText('Style rules for French')).toBeNull();
     // en-US is an exact match: it can't switch to en-GB
     expect(
-      screen.queryByLabelText(
-        'Style rules for English (United States) [en-US]',
-      ),
+      screen.queryByLabelText('Style rules for English (United States)'),
     ).toBeNull();
   });
 
@@ -404,7 +402,7 @@ describe('DeepLConfig', () => {
     await requestsSettled(fetchMock);
     expect(
       screen.getByText(
-        "“House style” is for English (United Kingdom) [en-GB], and this locale is translated as DeepL's default, English (United States) [en-US].",
+        "“House style” is for English (United Kingdom), and this locale is translated as DeepL's default, English (United States).",
       ),
     ).toBeInTheDocument();
     expect(
@@ -426,7 +424,7 @@ describe('DeepLConfig', () => {
     await requestsSettled(fetchMock);
     fireEvent.click(screen.getByRole('button', { name: 'Style rules' }));
     expect(
-      screen.getByText('House style: English (United Kingdom) [en-GB]'),
+      screen.getByText('House style: English (United Kingdom)'),
     ).toBeInTheDocument();
     expect(screen.queryByText(/is for English \(United Kingdom\)/)).toBeNull();
   });
@@ -453,6 +451,6 @@ describe('DeepLConfig', () => {
     isDown = false;
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await requestsSettled(fetchMock);
-    expect(screen.getByText('Stile: Italian [it]')).toBeInTheDocument();
+    expect(screen.getByText('Stile: Italian')).toBeInTheDocument();
   });
 });

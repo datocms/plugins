@@ -11,7 +11,7 @@ import FieldWrapper from 'datocms-react-ui/FieldWrapper';
 import { Page } from 'datocms-react-ui/Page';
 import SelectInput from 'datocms-react-ui/SelectInput';
 import { useEffect, useState } from 'react';
-import { formatList, formatLocaleWithCode } from '../../../utils/localeUtils';
+import { formatList, formatLocaleLabel } from '../../../utils/localeUtils';
 import {
   type DeepLLocaleChoices,
   effectiveVariant,
@@ -27,7 +27,7 @@ import { type DeepLStylesState, useDeepLStyles } from './useDeepLStyles';
 const rootOf = (code: string) => code.split('-')[0].toLowerCase();
 
 const styleLabel = ({ name, language }: DeepLStyleList) =>
-  `${name}: ${formatLocaleWithCode(language)}`;
+  `${name}: ${formatLocaleLabel(language)}`;
 
 /** A project locale with style lists of its language. */
 interface StyleRow {
@@ -53,9 +53,9 @@ const pickError = (
   const variant = effectiveVariant(code);
   const written =
     variant === code
-      ? formatLocaleWithCode(code)
-      : `DeepL's default, ${formatLocaleWithCode(variant)}`;
-  return `“${picked.name}” is for ${formatLocaleWithCode(picked.language)}, and this locale is translated as ${written}.`;
+      ? formatLocaleLabel(code)
+      : `DeepL's default, ${formatLocaleLabel(variant)}`;
+  return `“${picked.name}” is for ${formatLocaleLabel(picked.language)}, and this locale is translated as ${written}.`;
 };
 
 /**
@@ -115,7 +115,7 @@ function styleRows(
       : undefined;
     const hint =
       others.length > 0
-        ? `For ${formatList(others.map(({ name }) => `“${name}”`))}, translate this locale as ${formatList([...new Set(others.map(({ language }) => formatLocaleWithCode(language)))])} under Locale regional mappings.`
+        ? `For ${formatList(others.map(({ name }) => `“${name}”`))}, translate this locale as ${formatList([...new Set(others.map(({ language }) => formatLocaleLabel(language)))])} under Locale regional mappings.`
         : undefined;
     return [{ locale, options, hint, error }];
   });
@@ -172,7 +172,7 @@ function StyleFields({
   const fields = rows.map(({ locale, options, hint, error }) => (
     <FieldWrapper
       key={locale}
-      label={`Style rules for ${formatLocaleWithCode(locale)}`}
+      label={`Style rules for ${formatLocaleLabel(locale)}`}
       hint={hint}
       error={error}
     >

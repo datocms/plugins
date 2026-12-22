@@ -37,7 +37,7 @@ For each translation, the plugin picks the first match among: the exact language
 A list is for one language, so each locale offers only the lists that fit what it is translated into:
 
 - A list for a base language (`en`) works for all its variants.
-- A list for a variant (`en-GB`) needs a locale translated into that variant. For a locale without a region, such as `en`, first pick `en-GB` under **Locale regional mappings**.
+- A list for a variant (`en-GB`) needs a locale translated into that variant. For a locale without a region, such as `en`, first pick English (United Kingdom) under **Locale regional mappings**.
 
 If a picked list is deleted in DeepL, translations into that locale fail with an error instead of ignoring your rules, and a bulk translation stops. DeepL can take a minute or two to notice the deletion.
 

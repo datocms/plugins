@@ -257,7 +257,7 @@ describe('DeepLProvider', () => {
         ),
       );
       await expect(provider.translateArray(['Ciao'], opts)).rejects.toThrow(
-        'The style rules picked for English [en] were deleted, or are for another language.',
+        'The style rules picked for English were deleted, or are for another language.',
       );
       expect(mockFetch).toHaveBeenCalledTimes(2);
     });

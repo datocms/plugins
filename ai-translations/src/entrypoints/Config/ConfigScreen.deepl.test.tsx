@@ -94,7 +94,7 @@ describe('ConfigScreen, locale regional mappings', () => {
     });
     expect(isSaveOff()).toBe(true);
     // The pick isn't in the account: clear it
-    const field = screen.getByLabelText('Style rules for Italian [it]');
+    const field = screen.getByLabelText('Style rules for Italian');
     fireEvent.keyDown(field, { key: 'Backspace', keyCode: 8 });
     expect(isSaveOff()).toBe(false);
     fireEvent.click(saveButton());

@@ -1,4 +1,4 @@
-import { formatLocaleWithCode } from '../../localeLabels';
+import { formatLocaleLabel } from '../../localeLabels';
 import { isStyleNotFound, STYLE_ERROR_LEAD } from '../DeepLStyles';
 import {
   ProviderRequestControl,
@@ -562,7 +562,7 @@ export default class DeepLProvider implements TranslationProvider {
     if (!opts.styleId || !raw) return;
     if (!isStyleNotFound(this.extractDeepLErrorMessage(raw, ''))) return;
     throw new ProviderError(
-      `${STYLE_ERROR_LEAD} ${formatLocaleWithCode(opts.originalTargetLocale ?? opts.targetLang)} were deleted, or are for another language. Pick others in the plugin settings.`,
+      `${STYLE_ERROR_LEAD} ${formatLocaleLabel(opts.originalTargetLocale ?? opts.targetLang)} were deleted, or are for another language. Pick others in the plugin settings.`,
       400,
       'deepl',
     );
