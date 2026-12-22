@@ -36,6 +36,7 @@ import {
   useState,
 } from 'react';
 import { PICK_LOCALE_ERROR } from '../../components/BulkTranslations/bulkCopy';
+import { targetNoteProps } from '../../components/BulkTranslations/targetNoteProps';
 import { buildPluginSettingsPath } from '../../utils/dashboardPaths';
 import {
   formatList,
@@ -43,6 +44,7 @@ import {
   formatLocaleWithCode,
 } from '../../utils/localeUtils';
 import { translateRecordFields } from '../../utils/translateRecordFields';
+import { deepLTargetNote } from '../../utils/translation/DeepLMap';
 import { handleUIError } from '../../utils/translation/ProviderErrors';
 import { isProviderConfigured } from '../../utils/translation/ProviderFactory';
 import type { ctxParamsType } from '../Config/ConfigScreen';
@@ -469,6 +471,9 @@ function RecordTranslator({
           error={
             concreteTargetLocales.length === 0 ? PICK_LOCALE_ERROR : undefined
           }
+          {...targetNoteProps(
+            deepLTargetNote(concreteTargetLocales, pluginParams),
+          )}
         >
           <SelectInput
             multiple

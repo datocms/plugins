@@ -75,6 +75,7 @@ import {
 } from '../../components/BulkTranslations/localeSelection';
 import { ModelFieldPicker } from '../../components/BulkTranslations/ModelFieldPicker';
 import { getStartBlockedReason } from '../../components/BulkTranslations/startBlockedReason';
+import { targetNoteProps } from '../../components/BulkTranslations/targetNoteProps';
 import { useBoundedChipSelect } from '../../components/BulkTranslations/useBoundedChipSelect';
 import { useModelFields } from '../../components/BulkTranslations/useModelFields';
 import { useModelPickerPage } from '../../components/BulkTranslations/useModelPickerPage';
@@ -95,6 +96,10 @@ import {
   pruneFieldSelection,
   resolveTargetLocales,
 } from '../../utils/translation/BulkTranslationHelpers';
+import {
+  type DeepLTargetNote,
+  deepLTargetNote,
+} from '../../utils/translation/DeepLMap';
 import {
   handleUIError,
   normalizeProviderError,
@@ -351,6 +356,7 @@ function LocalesGroup({
   sourceLocale,
   targetOptions,
   targetValues,
+  targetNote,
   isLocked,
   onSourceChange,
   onTargetsChange,
@@ -359,6 +365,7 @@ function LocalesGroup({
   sourceLocale: LocaleOption | null;
   targetOptions: LocaleOption[];
   targetValues: string[];
+  targetNote: DeepLTargetNote | undefined;
   isLocked: boolean;
   onSourceChange: (value: string | null, option: LocaleOption | null) => void;
   onTargetsChange: (values: string[] | null, options: LocaleOption[]) => void;
@@ -397,7 +404,7 @@ function LocalesGroup({
         <div className="form__row__cell">
           <FieldWrapper
             label="Translate into"
-            hint={targetSelect.hint}
+            {...targetNoteProps(targetNote, targetSelect.hint)}
             error={targetValues.length === 0 ? PICK_LOCALE_ERROR : undefined}
           >
             <SelectInput
@@ -805,6 +812,7 @@ export default function AIBulkTranslationsPage({ ctx }: PropTypes) {
         recordCount: allRecordIds.length,
         fromLocale: sourceLocale.value,
         toLocales: targetLocales,
+        localeNote: deepLTargetNote(targetLocales, pluginParams),
         vendorName: pluginParams.vendor
           ? vendorName(pluginParams.vendor)
           : undefined,
@@ -938,6 +946,7 @@ export default function AIBulkTranslationsPage({ ctx }: PropTypes) {
             sourceLocale={sourceLocale}
             targetOptions={targetOptions}
             targetValues={targetValues}
+            targetNote={deepLTargetNote(targetLocales, pluginParams)}
             isLocked={fieldsLocked}
             onSourceChange={handleSourceLocaleChange}
             onTargetsChange={handleTargetLocalesChange}

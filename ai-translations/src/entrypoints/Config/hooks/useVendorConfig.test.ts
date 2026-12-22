@@ -45,6 +45,7 @@ function createVendorState(
     deeplSplittingTags: '',
     deeplGlossaryId: '',
     deeplGlossaryPairs: '',
+    deeplLocales: {},
     yandexApiKey: '',
     yandexFolderId: '',
     ...overrides,

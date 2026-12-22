@@ -20,6 +20,7 @@ import Button from 'datocms-react-ui/Button';
 import Callout from 'datocms-react-ui/Callout';
 import InfoList from 'datocms-react-ui/InfoList';
 import { formatLocaleWithCode } from '../utils/localeUtils';
+import type { DeepLTargetNote } from '../utils/translation/DeepLMap';
 import {
   BULK_RUN_CONSEQUENCE,
   isLargeRun,
@@ -40,6 +41,8 @@ export interface TranslationConfirmModalParams {
   recordCount: number;
   fromLocale: string;
   toLocales: string[];
+  /** Which target locales the vendor writes in another variant. */
+  localeNote?: DeepLTargetNote;
   /** The name of the vendor ("DeepL"), for the warning of a large run. */
   vendorName?: string;
   /**
@@ -79,6 +82,7 @@ export default function TranslationConfirmModal({ ctx, parameters }: Props) {
     recordCount: count,
     fromLocale,
     toLocales,
+    localeNote,
     vendorName,
     models,
   } = parameters;
@@ -111,12 +115,19 @@ export default function TranslationConfirmModal({ ctx, parameters }: Props) {
         </Callout>
       )}
 
+      {localeNote?.isWarning && (
+        <Callout tone="warning">{localeNote.message}</Callout>
+      )}
+
       <InfoList>
         <InfoList.Row title="Translate from">
           {formatLocaleWithCode(fromLocale)}
         </InfoList.Row>
         <InfoList.Row title="Translate into">
           {toLocales.map(formatLocaleWithCode).join(', ')}
+          {localeNote && !localeNote.isWarning && (
+            <div className={s.note}>{localeNote.message}</div>
+          )}
         </InfoList.Row>
         {hasModels && (
           <InfoList.Group title="Fields">

@@ -11,6 +11,16 @@ This page covers the plugin settings in more detail than the [README](../README.
 - **Tag handling** also has three comma-separated lists of tag names: **Ignored tags** keep their content untranslated (`notranslate,ph` by default), **Non-splitting tags** never split a sentence (`a,code,pre,strong,em,ph,notranslate` by default), and **Splitting tags** always start a new one (empty by default).
 - Requests go through DatoCMS's CORS proxy (`cors-proxy.datocms.com`), because DeepL can't be called directly from the browser. You don't need to set anything up.
 
+### DeepL languages
+
+DeepL translates into base languages (`en`) and a short list of variants (`en-GB`), and translates from base languages only. **DeepL languages** shows what each project locale becomes:
+
+- **A locale without a region**, such as `en` or `pt`, uses DeepL's default (American English, European Portuguese) until you pick a variant.
+- **A region that DeepL doesn't have**, such as `en-AU`, starts on the closest variant, by [Unicode's locale distances](https://www.unicode.org/reports/tr35/tr35.html#LanguageMatching). Save to confirm it, or pick another. Until then, translations use the suggestion and the translation screens show a warning.
+- **The other locales** have an exact match, or a language without variants, and nothing to pick.
+
+The list comes from DeepL when the settings open, with a built-in copy in case it can't load. DeepL leaves the text as it is when both locales are the same language, such as `en-US` into `en-GB`.
+
 ### Glossaries
 
 Open **Glossaries** to enforce your own terminology. The plugin lists the glossaries your key can use, with their languages and number of entries. They work with every field type, Structured Text included.

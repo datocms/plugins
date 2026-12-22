@@ -27,6 +27,18 @@ function rowValue(title: string) {
 describe('TranslationConfirmModal', () => {
   afterEach(cleanup);
 
+  it('says which variant DeepL writes, as a warning until it is confirmed', () => {
+    const message = 'DeepL writes English (Australia) as British English.';
+    const base = { recordCount: 1, fromLocale: 'it', toLocales: ['en-AU'] };
+    renderModal({ ...base, localeNote: { message, isWarning: false } });
+    expect(rowValue('Translate into')).toContain(message);
+    cleanup();
+
+    renderModal({ ...base, localeNote: { message, isWarning: true } });
+    expect(rowValue('Translate into')).not.toContain(message);
+    expect(screen.getByText(message)).toBeInTheDocument();
+  });
+
   it('reviews the locales and the fields of each model', () => {
     renderModal({
       recordCount: 12,

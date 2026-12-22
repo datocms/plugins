@@ -25,3 +25,9 @@
 .cancel {
   margin-left: var(--negative-spacing-m);
 }
+
+/* A short note about a value of the list, under it */
+.note {
+  color: var(--color--ink-subtle);
+  font-size: var(--font-size-xs);
+}

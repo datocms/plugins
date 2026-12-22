@@ -5,7 +5,12 @@
  * source→target language pair based on plugin configuration.
  */
 
-import { mapDatoToDeepL } from './DeepLMap';
+import {
+  type DeepLLocaleChoices,
+  effectiveVariant,
+  toDeepLSource,
+  toDeepLTarget,
+} from './DeepLMap';
 
 /**
  * Minimum params shape needed for glossary resolution.
@@ -16,6 +21,8 @@ interface GlossaryParams {
   deeplGlossaryId?: string;
   /** Per-pair glossary mappings in user-defined format. */
   deeplGlossaryPairs?: string;
+  /** The DeepL language picked for each project locale. */
+  deeplLocales?: DeepLLocaleChoices;
 }
 
 /**
@@ -68,7 +75,8 @@ export function parseGlossaryMap(input?: string): Record<string, string> {
  * skips one whose languages don't match, so a single-pair default glossary
  * only takes effect for its own pair.
  * Keys in the mapping may use Dato locales (e.g., en-US-\>pt-BR) or DeepL
- * codes (e.g., EN-\>PT-BR). Both are normalized to DeepL codes internally.
+ * codes, with or without the variant (e.g., EN-\>PT-BR, EN-\>PT). The most
+ * specific key wins.
  *
  * @param params - Plugin params object containing `deeplGlossaryId` and `deeplGlossaryPairs`.
  * @param fromLocale - Source locale (DatoCMS code), or undefined when unknown.
@@ -84,36 +92,34 @@ export function resolveGlossaryId(
   const rawMap = params?.deeplGlossaryPairs;
   if (!rawMap && !defaultId) return undefined;
 
-  // Compute DeepL codes for the actual request
-  const targetDeepL = mapDatoToDeepL(toLocale, 'target').toUpperCase();
-  const sourceDeepL = fromLocale
-    ? mapDatoToDeepL(fromLocale, 'source').toUpperCase()
-    : '';
-  const deepKey = `${sourceDeepL}:${targetDeepL}`;
-
   const map = parseGlossaryMap(rawMap);
-  // Try exact DeepL-code match
-  if (map[deepKey]) return map[deepKey];
+  const target = toDeepLTarget(toLocale, params?.deeplLocales);
+  // From the most specific code to the base language
+  const targets = [
+    toLocale.toUpperCase(),
+    target,
+    effectiveVariant(target).toUpperCase(),
+    target.split('-')[0],
+    // The code of the project, where DeepL has another ("no" is NB)
+    toLocale.split('-')[0].toUpperCase(),
+  ];
+  const sources = fromLocale
+    ? [
+        fromLocale.toUpperCase(),
+        effectiveVariant(toDeepLSource(fromLocale)).toUpperCase(),
+        toDeepLSource(fromLocale),
+        fromLocale.split('-')[0].toUpperCase(),
+      ]
+    : [];
 
-  // Also try matching against raw locale casing provided by user
-  if (fromLocale) {
-    const rawKey = `${fromLocale}:${toLocale}`.toUpperCase();
-    if (map[rawKey]) return map[rawKey];
-  }
-
-  // Wildcards: any source → this target
-  const anyToTargetDeep = `*:${targetDeepL}`;
-  if (map[anyToTargetDeep]) return map[anyToTargetDeep];
-  const anyToTargetRaw = `*:${toLocale.toUpperCase()}`;
-  if (map[anyToTargetRaw]) return map[anyToTargetRaw];
-
-  // Wildcards: this source → any target
-  if (sourceDeepL) {
-    const sourceToAnyDeep = `${sourceDeepL}:*`;
-    if (map[sourceToAnyDeep]) return map[sourceToAnyDeep];
-    const sourceToAnyRaw = `${fromLocale?.toUpperCase()}:*`;
-    if (map[sourceToAnyRaw]) return map[sourceToAnyRaw];
-  }
+  const keys = [
+    ...sources.flatMap((source) => targets.map((code) => `${source}:${code}`)),
+    // Any source → this target, then this source → any target
+    ...targets.map((code) => `*:${code}`),
+    ...sources.map((source) => `${source}:*`),
+  ];
+  const matched = keys.find((key) => map[key]);
+  if (matched) return map[matched];
 
   // No mapping matched: fall back to the default glossary.
   return defaultId || undefined;
