@@ -7,6 +7,8 @@ export type MockGatewayOptions = {
   rejectionStatus?: number;
   hasTools?: boolean;
   usesToolResults?: boolean;
+  /** Sends the refusal of `max_tokens` as an error event in the stream. */
+  streamsLimitError?: boolean;
 };
 
 type GatewayBody = {
@@ -47,6 +49,7 @@ export function mockGatewayResponse(
     rejectionStatus = 400,
     hasTools = true,
     usesToolResults = true,
+    streamsLimitError = false,
   } = options;
 
   if (
@@ -56,7 +59,12 @@ export function mockGatewayResponse(
     return failure(401, 'invalid api key');
   }
   if (body.max_tokens > maxOutputTokens) {
-    return failure(400, `max_tokens must be at most ${maxOutputTokens}`);
+    const message = `max_tokens must be at most ${maxOutputTokens}`;
+    return streamsLimitError
+      ? sse([
+          { type: 'error', error: { type: 'invalid_request_error', message } },
+        ])
+      : failure(400, message);
   }
   if (rejects.some((field) => body[field] !== undefined)) {
     return rejectionStatus === 200

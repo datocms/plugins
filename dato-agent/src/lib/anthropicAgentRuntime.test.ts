@@ -4711,6 +4711,72 @@ describe('custom Anthropic-compatible endpoint', () => {
     }
   });
 
+  it('hides the key when the endpoint repeats it, whatever its shape', async () => {
+    const apiKey = 'sk-abcdefghijklmnop.gateway/part';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json(
+          { error: { message: `No budget for ${apiKey}` } },
+          { status: 402 },
+        ),
+      ),
+    );
+    try {
+      const runtime = runtimeWith(undefined, mcpClientWith().client, {
+        provider: 'anthropic-compatible',
+        apiKey,
+        endpoint,
+        model: 'vendor/model',
+        modelMaxOutputTokens: 16_000,
+      });
+      const result = await runtime.runTurn({ message: 'Hello' });
+      expect(result.error?.providerDetail).toBe('No budget for [redacted]');
+      expect(JSON.stringify(result)).not.toContain('gateway/part');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([
+    [
+      { authHeader: 'x-api-key' as const, useCorsProxy: false },
+      'https://llm.example.com/anthropic/v1/messages',
+      ['anthropic-version', 'content-type', 'x-api-key'],
+    ],
+    [
+      { authHeader: 'x-api-key' as const, useCorsProxy: true },
+      'https://cors-proxy.datocms.com/?url=https%3A%2F%2Fllm.example.com%2Fanthropic%2Fv1%2Fmessages',
+      ['authorization', 'content-type'],
+    ],
+  ])('chats with %o', async (connection, expectedUrl, expectedHeaders) => {
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) =>
+      mockGatewayResponse(
+        new Headers(init.headers),
+        JSON.parse(String(init.body)),
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const runtime = runtimeWith(undefined, mcpClientWith().client, {
+        provider: 'anthropic-compatible',
+        apiKey: 'gateway-key',
+        endpoint: { ...endpoint, ...connection },
+        model: 'vendor/model',
+        modelMaxOutputTokens: 16_000,
+      });
+      const result = await runtime.runTurn({ message: 'Hello' });
+      expect(result).toMatchObject({ status: 'completed', text: 'OK' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe(expectedUrl);
+    expect([...new Headers(init?.headers).keys()].sort()).toEqual(
+      expectedHeaders,
+    );
+  });
+
   it('calls only the endpoint, without the DatoCMS token or rejected fields', async () => {
     const fetchMock = vi.fn(async (_url: string, init: RequestInit) =>
       mockGatewayResponse(

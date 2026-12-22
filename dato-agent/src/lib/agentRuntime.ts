@@ -2498,17 +2498,24 @@ function stringifyModelSchemaResult(result: unknown): string {
   return serialized;
 }
 
-function redactAndTruncateErrorMessage(message: string): string {
-  return redactSensitiveString(message).slice(0, 1_000);
+/** `apiKey` is removed literally: a gateway key can have any shape. */
+function redactAndTruncateErrorMessage(
+  message: string,
+  apiKey?: string,
+): string {
+  const withoutKey = apiKey
+    ? message.replaceAll(apiKey, '[redacted]')
+    : message;
+  return redactSensitiveString(withoutKey).slice(0, 1_000);
 }
 
-function safeErrorMessage(error: unknown): string {
+function safeErrorMessage(error: unknown, apiKey?: string): string {
   const message =
     error instanceof Error && error.message.trim()
       ? error.message
       : 'An unexpected error occurred.';
 
-  return redactAndTruncateErrorMessage(message);
+  return redactAndTruncateErrorMessage(message, apiKey);
 }
 
 type ProviderRuntimeName = AgentProvider;
@@ -2849,12 +2856,13 @@ function classifyProviderErrorMessage(
 function classifyProviderFailure(
   provider: ProviderRuntimeName,
   error: unknown,
+  apiKey?: string,
 ): AgentRuntimeError {
   const status = providerErrorStatus(error);
   const code = providerErrorCode(error);
   // Matched against, never shown: it can be a whole JSON or HTML body.
-  const message = safeErrorMessage(error);
-  const detail = redactAndTruncateErrorMessage(apiErrorDetail(error));
+  const message = safeErrorMessage(error, apiKey);
+  const detail = redactAndTruncateErrorMessage(apiErrorDetail(error), apiKey);
 
   const classified =
     classifyProviderHttpStatus(provider, status, code, detail) ??
@@ -2898,6 +2906,7 @@ function runtimeFailure(
   provider: ProviderRuntimeName,
   cause: unknown,
   signal?: AbortSignal,
+  apiKey?: string,
 ): AgentRuntimeError {
   const providerCause =
     cause instanceof ProviderRequestFailure ? cause.providerCause : cause;
@@ -2924,18 +2933,18 @@ function runtimeFailure(
     };
   }
   if (cause instanceof ProviderRequestFailure) {
-    return classifyProviderFailure(cause.provider, providerCause);
+    return classifyProviderFailure(cause.provider, providerCause, apiKey);
   }
   const isKnownProviderFailure =
     provider === 'openai'
       ? providerCause instanceof OpenAI.APIError
       : providerCause instanceof Anthropic.APIError;
   if (isKnownProviderFailure) {
-    return classifyProviderFailure(provider, providerCause);
+    return classifyProviderFailure(provider, providerCause, apiKey);
   }
   return {
     code: 'api_error',
-    message: safeErrorMessage(providerCause),
+    message: safeErrorMessage(providerCause, apiKey),
     retryable: true,
   };
 }
@@ -5509,6 +5518,7 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
   private readonly fileClient?: AgentAnthropicFileClient;
   private readonly provider: 'anthropic' | 'anthropic-compatible';
   private readonly endpoint?: AgentRuntimeConfig['endpoint'];
+  private readonly apiKey?: string;
   private readonly mcpClient: DatoMcpClient;
   private readonly context: AgentSystemContext;
   private readonly navigation: AgentNavigationCallbacks;
@@ -5557,6 +5567,7 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
         ? 'anthropic-compatible'
         : 'anthropic';
     this.endpoint = resolveEndpoint(config);
+    this.apiKey = config.apiKey?.trim();
     const clients = resolveAnthropicClients(config, this.endpoint);
     this.client = clients.messages;
     this.fileClient = clients.files;
@@ -5632,7 +5643,12 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
       ) {
         return yield* this.invalidRequestStream(cause.message);
       }
-      const error = runtimeFailure(this.provider, cause, args.signal);
+      const error = runtimeFailure(
+        this.provider,
+        cause,
+        args.signal,
+        this.apiKey,
+      );
       const result: AgentTurnResult = {
         status: error.code === 'aborted' ? 'aborted' : 'failed',
         text: '',
@@ -6046,7 +6062,12 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
       }
 
       pending.phase = 'ready';
-      const error = runtimeFailure(this.provider, cause, args.signal);
+      const error = runtimeFailure(
+        this.provider,
+        cause,
+        args.signal,
+        this.apiKey,
+      );
       const aborted = error.code === 'aborted';
       const result: AgentTurnResult = {
         status: aborted
@@ -6605,7 +6626,7 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
       yield { type: 'turn_completed', result };
       return result;
     } catch (cause) {
-      const error = runtimeFailure(this.provider, cause, signal);
+      const error = runtimeFailure(this.provider, cause, signal, this.apiKey);
       const aborted = error.code === 'aborted';
       const result: AgentTurnResult = {
         status: aborted

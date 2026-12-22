@@ -69,6 +69,8 @@ Turn on **Use the DatoCMS CORS proxy** (off by default), then test again. Before
 #### If the test fails
 
 - **The browser got no answer it can read:** check the CORS headers with the command shown under the error, and check that the host is reachable from your network. A refused key looks the same if the endpoint leaves the CORS headers out of its errors.
+- **This URL redirects to another one:** enter the final URL. Direct requests don't follow redirects, so your API key doesn't reach another host.
+- **The endpoint is busy:** wait a moment, then test again.
 - **The endpoint refused the API key:** check the key and the **API key header**.
 - **Nothing found at this URL, or no such model:** check the base URL and the exact model ID.
 - **The model didn't call a tool correctly** or **didn't use the result of the tool:** pick a model with better tool use. The agent can't work without it.

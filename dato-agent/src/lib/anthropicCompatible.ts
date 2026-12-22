@@ -25,6 +25,14 @@ export type EndpointConnection = {
 
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
 
+/** Whether a URL points to this computer, which the CORS proxy can't reach. */
+export function isLocalUrl(value: string): boolean {
+  const { baseUrl } = parseEndpointUrl(value);
+  return (
+    baseUrl !== undefined && LOCAL_HOSTNAMES.has(new URL(baseUrl).hostname)
+  );
+}
+
 export type EndpointUrlResult =
   | { baseUrl: string; error?: undefined }
   | { baseUrl?: undefined; error: string };
@@ -78,9 +86,11 @@ const DIRECT_HEADERS = [
 /** The only headers that the CORS proxy lets a browser send. */
 const PROXIED_HEADERS = ['authorization', 'content-type'];
 
+class EndpointRedirectError extends Error {}
+
 /** A `fetch` for the SDK that sends few headers and never follows redirects. */
 function endpointFetch(useCorsProxy: boolean): typeof fetch {
-  return (input, init) => {
+  return async (input, init) => {
     const source = new Headers(init?.headers);
     const headers = new Headers();
     for (const name of useCorsProxy ? PROXIED_HEADERS : DIRECT_HEADERS) {
@@ -91,14 +101,18 @@ function endpointFetch(useCorsProxy: boolean): typeof fetch {
     }
 
     const target = input instanceof Request ? input.url : String(input);
-    return fetch(
+    const response = await fetch(
       useCorsProxy
         ? `${CORS_PROXY_URL}?url=${encodeURIComponent(target)}`
         : target,
       // A redirect could carry the API key to another host. The proxy itself
       // follows redirects, so this protects only direct requests.
-      { ...init, headers, redirect: 'error' },
+      { ...init, headers, redirect: 'manual' },
     );
+    if (response.type === 'opaqueredirect') {
+      throw new EndpointRedirectError('The endpoint redirects.');
+    }
+    return response;
   };
 }
 
@@ -177,6 +191,7 @@ export const ENDPOINT_REASONING_EFFORT: AnthropicReasoningEffort = 'high';
 /** Tried in order: many models reject a `max_tokens` above their own limit. */
 const OUTPUT_TOKEN_LIMITS = [64_000, 32_000, 16_000, 8_000] as const;
 const REQUEST_TIMEOUT_MS = 90_000;
+const RETRY_DELAY_MS = 1_000;
 const TEST_SYSTEM_PROMPT =
   'You are part of an automated connection test. Follow the instructions exactly.';
 const ECHO_TOOL: Tool = {
@@ -206,11 +221,66 @@ class EndpointTestError extends Error {
   constructor(
     readonly step: EndpointTestStep,
     message: string,
-    readonly unreachable = false,
+    readonly kind?: 'unreachable' | 'timeout',
   ) {
     super(message);
     this.name = 'EndpointTestError';
   }
+}
+
+const BUSY_STATUSES = new Set([408, 409, 429, 503, 504, 529]);
+const BUSY_ERROR_TYPES = new Set([
+  'overloaded_error',
+  'rate_limit_error',
+  'timeout_error',
+]);
+
+/** An answer from the endpoint, as a status or as an error in the stream. */
+function isAnswer(
+  cause: unknown,
+): cause is InstanceType<typeof Anthropic.APIError> {
+  return (
+    cause instanceof Anthropic.APIError &&
+    !(cause instanceof Anthropic.APIConnectionError) &&
+    !(cause instanceof Anthropic.APIUserAbortError)
+  );
+}
+
+/** The endpoint can't answer now: this says nothing about the request. */
+function isBusy(cause: unknown): boolean {
+  return (
+    isAnswer(cause) &&
+    (BUSY_STATUSES.has(cause.status ?? 0) ||
+      BUSY_ERROR_TYPES.has(cause.type ?? ''))
+  );
+}
+
+/** Busy, or a server error that may be a glitch or a refused field. */
+function mayBeTemporary(cause: unknown): boolean {
+  return (
+    isBusy(cause) ||
+    (isAnswer(cause) &&
+      ((cause.status ?? 0) >= 500 || cause.type === 'api_error'))
+  );
+}
+
+function describeAnswer(
+  cause: InstanceType<typeof Anthropic.APIError>,
+  apiKey: string,
+): string {
+  const detail = (apiErrorDetail(cause) || 'no details given')
+    .replaceAll(apiKey.trim(), '[redacted]')
+    .slice(0, 300);
+  const status = cause.status === undefined ? '' : ` (${cause.status})`;
+  if (isBusy(cause)) {
+    return `The endpoint is busy, so try again in a moment${status}: ${detail}`;
+  }
+  if (cause.status === 401 || cause.status === 403) {
+    return `The endpoint refused the API key${status}: ${detail}`;
+  }
+  return cause.status === 404
+    ? `Nothing found at this URL, or no such model${status}: ${detail}`
+    : `The endpoint answered with an error${status}: ${detail}`;
 }
 
 function describeFailure(
@@ -222,24 +292,19 @@ function describeFailure(
     return cause;
   }
   if (cause instanceof Anthropic.APIConnectionError) {
-    return new EndpointTestError(
-      step,
-      'The browser got no answer it can read. The host may not allow browser requests (CORS), may be out of reach from this network, or may have refused the key without CORS headers.',
-      true,
-    );
+    return cause.cause instanceof EndpointRedirectError
+      ? new EndpointTestError(
+          step,
+          'This URL redirects to another one, and the API key isn’t sent along. Enter the final URL of the endpoint.',
+        )
+      : new EndpointTestError(
+          step,
+          'The browser got no answer it can read. The host may not allow browser requests (CORS), may be out of reach from this network, or may have refused the key or redirected without CORS headers.',
+          'unreachable',
+        );
   }
-  if (cause instanceof Anthropic.APIError && cause.status !== undefined) {
-    const detail = (apiErrorDetail(cause) || 'no details given')
-      .replaceAll(apiKey.trim(), '[redacted]')
-      .slice(0, 300);
-    return new EndpointTestError(
-      step,
-      cause.status === 401 || cause.status === 403
-        ? `The endpoint refused the API key (${cause.status}): ${detail}`
-        : cause.status === 404
-          ? `Nothing found at this URL, or no such model (404): ${detail}`
-          : `The endpoint answered with an error (${cause.status}): ${detail}`,
-    );
+  if (isAnswer(cause)) {
+    return new EndpointTestError(step, describeAnswer(cause, apiKey));
   }
   return new EndpointTestError(
     step,
@@ -255,6 +320,21 @@ type SendMessage = (
   step: EndpointTestStep,
   params: TestParams,
 ) => Promise<Message>;
+
+/** Repeats a request once after a failure that may be temporary. */
+function withRetry(send: SendMessage): SendMessage {
+  return async (step, params) => {
+    try {
+      return await send(step, params);
+    } catch (cause) {
+      if (!mayBeTemporary(cause)) {
+        throw cause;
+      }
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+      return send(step, params);
+    }
+  };
+}
 
 /** Streams one message and checks the event sequence the runtime relies on. */
 function messageSender(
@@ -300,6 +380,7 @@ function messageSender(
         throw new EndpointTestError(
           step,
           `The endpoint didn’t finish its answer in ${REQUEST_TIMEOUT_MS / 1000} seconds.`,
+          'timeout',
         );
       }
       throw cause;
@@ -310,25 +391,32 @@ function messageSender(
   };
 }
 
-function isRejectedRequest(cause: unknown): boolean {
+/** Whether the endpoint refused `max_tokens`. */
+function isRejectedLimit(cause: unknown): boolean {
   return (
-    cause instanceof Anthropic.APIError &&
-    (cause.status === 400 || cause.status === 422)
+    isAnswer(cause) &&
+    !isBusy(cause) &&
+    [undefined, 400, 422].includes(cause.status) &&
+    /token/i.test(cause.message)
   );
 }
 
 /**
  * Gateways refuse an unknown field in many ways: a 4xx, a 5xx or an error
- * event in the stream. Only access, rate-limit and network failures are not
- * about the field.
+ * event in the stream. Only access, busy and network failures are not about
+ * the field.
  */
 function isRejectedFeature(cause: unknown): boolean {
   return (
-    cause instanceof Anthropic.APIError &&
-    !(cause instanceof Anthropic.APIConnectionError) &&
-    !(cause instanceof Anthropic.APIUserAbortError) &&
-    ![401, 403, 429].includes(cause.status ?? 0)
+    isAnswer(cause) && !isBusy(cause) && ![401, 403].includes(cause.status ?? 0)
   );
+}
+
+/** The tool round trip failed for a reason that other settings may avoid. */
+function isRoundTripMistake(cause: unknown): boolean {
+  return cause instanceof EndpointTestError
+    ? cause.kind === undefined
+    : isRejectedFeature(cause) || !(cause instanceof Anthropic.APIError);
 }
 
 const PING: MessageParam[] = [{ role: 'user', content: 'Reply with: OK' }];
@@ -346,11 +434,7 @@ async function findOutputLimit(send: SendMessage): Promise<number> {
       });
       return limit;
     } catch (cause) {
-      const isLimitError =
-        isRejectedRequest(cause) &&
-        cause instanceof Error &&
-        /token/i.test(cause.message);
-      if (!isLimitError) {
+      if (!isRejectedLimit(cause)) {
         throw cause;
       }
       lastError = cause;
@@ -452,6 +536,42 @@ async function checkToolRoundTrip(
   }
 }
 
+/** Finds the settings that a tool round trip works with, or throws. */
+async function findWorkingCapabilities(
+  send: SendMessage,
+  detected: EndpointCapabilities,
+  signal: AbortSignal | undefined,
+): Promise<EndpointCapabilities> {
+  const hasFeatures = detected.reasoning || detected.promptCaching;
+  const attempts: EndpointCapabilities[] = [
+    detected,
+    // A model can miss a tool call once: that alone turns no feature off.
+    detected,
+    // Some gateways accept an optional field alone, but not next to tools.
+    ...(hasFeatures
+      ? [{ ...detected, reasoning: false, promptCaching: false }]
+      : []),
+  ];
+
+  let lastCause: unknown;
+  for (const [index, capabilities] of attempts.entries()) {
+    if (index === 1 && !(lastCause instanceof EndpointTestError)) {
+      continue;
+    }
+    try {
+      // biome-ignore lint/performance/noAwaitInLoops: Each attempt runs only when the one before failed.
+      await checkToolRoundTrip(send, capabilities);
+      return capabilities;
+    } catch (cause) {
+      if (signal?.aborted || !isRoundTripMistake(cause)) {
+        throw cause;
+      }
+      lastCause = cause;
+    }
+  }
+  throw lastCause;
+}
+
 /**
  * Checks from this browser that an endpoint speaks enough of the Messages API
  * for the agent, and finds the optional features it accepts. It never offers a
@@ -471,7 +591,7 @@ export async function testEndpoint(
 
   try {
     const client = createEndpointClient(connection, { maxRetries: 0 });
-    const send = messageSender(client, model.trim(), signal);
+    const send = withRetry(messageSender(client, model.trim(), signal));
 
     enter('connect');
     const maxOutputTokens = await findOutputLimit(send);
@@ -488,22 +608,10 @@ export async function testEndpoint(
     };
 
     enter('tools');
-    try {
-      await checkToolRoundTrip(send, detected);
-      return { ok: true, capabilities: detected };
-    } catch (cause) {
-      if (signal?.aborted || (!detected.reasoning && !detected.promptCaching)) {
-        throw cause;
-      }
-    }
-    // Some gateways accept an optional field alone, but not next to tools.
-    const minimal: EndpointCapabilities = {
-      maxOutputTokens,
-      reasoning: false,
-      promptCaching: false,
+    return {
+      ok: true,
+      capabilities: await findWorkingCapabilities(send, detected, signal),
     };
-    await checkToolRoundTrip(send, minimal);
-    return { ok: true, capabilities: minimal };
   } catch (cause) {
     if (signal?.aborted) {
       throw cause;
@@ -513,7 +621,7 @@ export async function testEndpoint(
       ok: false,
       step: failure.step,
       message: failure.message,
-      unreachable: failure.unreachable,
+      unreachable: failure.kind === 'unreachable',
     };
   }
 }

@@ -17,6 +17,37 @@ const CONNECTION: EndpointConnection = {
   useCorsProxy: false,
 };
 
+/** Answers like a gateway, except where `intercept` gives another answer. */
+function stubFlakyGateway(
+  intercept: (
+    body: Record<string, unknown>,
+    index: number,
+  ) => Response | undefined,
+) {
+  let index = 0;
+  const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body));
+    return (
+      intercept(body, index++) ??
+      mockGatewayResponse(new Headers(init.headers), body)
+    );
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+const overloaded = () =>
+  Response.json(
+    { type: 'error', error: { type: 'overloaded_error', message: 'Busy' } },
+    { status: 529 },
+  );
+
+const ALL_CAPABILITIES = {
+  maxOutputTokens: 64_000,
+  reasoning: true,
+  promptCaching: true,
+};
+
 function stubGateway(options?: MockGatewayOptions) {
   const fetchMock = vi.fn(async (_url: string, init: RequestInit) =>
     mockGatewayResponse(
@@ -73,7 +104,7 @@ describe('testEndpoint', () => {
 
     for (const [url, init] of fetchMock.mock.calls) {
       expect(url).toBe('https://llm.example.com/anthropic/v1/messages');
-      expect(init.redirect).toBe('error');
+      expect(init.redirect).toBe('manual');
       expect([...new Headers(init.headers).keys()].sort()).toEqual([
         'anthropic-version',
         'authorization',
@@ -176,6 +207,90 @@ describe('testEndpoint', () => {
     await expect(
       testEndpoint(CONNECTION, 'vendor/model'),
     ).resolves.toMatchObject({ ok: false, step: 'connect' });
+  });
+
+  it('keeps a feature on after one overloaded answer', async () => {
+    let failures = 0;
+    stubFlakyGateway((body) =>
+      body.cache_control && failures++ === 0 ? overloaded() : undefined,
+    );
+    await expect(testEndpoint(CONNECTION, 'vendor/model')).resolves.toEqual({
+      ok: true,
+      capabilities: ALL_CAPABILITIES,
+    });
+  });
+
+  it('fails, and turns nothing off, while the endpoint stays overloaded', async () => {
+    stubFlakyGateway((body) => (body.cache_control ? overloaded() : undefined));
+    const result = await testEndpoint(CONNECTION, 'vendor/model');
+    expect(result).toMatchObject({ ok: false, step: 'features' });
+    expect(JSON.stringify(result)).toContain('try again in a moment');
+  });
+
+  it('keeps the features on when the model misses one tool call', async () => {
+    let misses = 0;
+    stubFlakyGateway((body) =>
+      body.tools && misses++ === 0
+        ? mockGatewayResponse(
+            new Headers({ 'x-api-key': 'gateway-key' }),
+            body as Parameters<typeof mockGatewayResponse>[1],
+            { hasTools: false },
+          )
+        : undefined,
+    );
+    await expect(testEndpoint(CONNECTION, 'vendor/model')).resolves.toEqual({
+      ok: true,
+      capabilities: ALL_CAPABILITIES,
+    });
+  });
+
+  it('turns the features off when they are refused next to tools', async () => {
+    stubFlakyGateway((body) =>
+      body.tools && body.thinking
+        ? Response.json({ error: { message: 'No' } }, { status: 400 })
+        : undefined,
+    );
+    await expect(testEndpoint(CONNECTION, 'vendor/model')).resolves.toEqual({
+      ok: true,
+      capabilities: {
+        maxOutputTokens: 64_000,
+        reasoning: false,
+        promptCaching: false,
+      },
+    });
+  });
+
+  it('tries a lower output limit when the refusal is in the stream', async () => {
+    stubGateway({ maxOutputTokens: 20_000, streamsLimitError: true });
+    await expect(
+      testEndpoint(CONNECTION, 'vendor/model'),
+    ).resolves.toMatchObject({
+      ok: true,
+      capabilities: { maxOutputTokens: 16_000 },
+    });
+  });
+
+  it('shows the message of an error in the stream, not its JSON', async () => {
+    stubGateway({ maxOutputTokens: 100, streamsLimitError: true });
+    const result = await testEndpoint(CONNECTION, 'vendor/model');
+    expect(result).toMatchObject({
+      message:
+        'The endpoint answered with an error: max_tokens must be at most 100',
+    });
+  });
+
+  it('names a redirect instead of blaming CORS', async () => {
+    // A real opaque redirect cannot be constructed.
+    const redirect = Object.defineProperty(new Response(), 'type', {
+      value: 'opaqueredirect',
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => redirect),
+    );
+    const result = await testEndpoint(CONNECTION, 'vendor/model');
+    expect(result).toMatchObject({ ok: false, unreachable: false });
+    expect(JSON.stringify(result)).toContain('redirects to another');
   });
 
   it('rejects when it is aborted', async () => {

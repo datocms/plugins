@@ -65,6 +65,43 @@ describe('normalizeConfig', () => {
     expect(normalizeConfig({ provider: 'unknown' }).provider).toBe('openai');
   });
 
+  it('normalizes a custom endpoint, and drops an unusable test result', () => {
+    const saved = {
+      provider: 'anthropic-compatible',
+      customEndpointUrl: ' https://llm.example.com/anthropic ',
+      customEndpointApiKey: ' gateway-key ',
+      customEndpointAuthHeader: 'x-api-key',
+      customEndpointUseCorsProxy: true,
+      customEndpointModel: ' vendor/model ',
+      customEndpointCapabilities: { maxOutputTokens: 16_000, reasoning: true },
+    };
+    expect(normalizeConfig(saved)).toMatchObject({
+      provider: 'anthropic-compatible',
+      customEndpointUrl: 'https://llm.example.com/anthropic',
+      customEndpointApiKey: 'gateway-key',
+      customEndpointAuthHeader: 'x-api-key',
+      customEndpointUseCorsProxy: true,
+      customEndpointModel: 'vendor/model',
+      customEndpointCapabilities: {
+        maxOutputTokens: 16_000,
+        reasoning: true,
+        promptCaching: false,
+      },
+    });
+    expect(
+      normalizeConfig({
+        ...saved,
+        customEndpointAuthHeader: 'cookie',
+        customEndpointUseCorsProxy: 'yes',
+        customEndpointCapabilities: { maxOutputTokens: 0, reasoning: true },
+      }),
+    ).toMatchObject({
+      customEndpointAuthHeader: 'bearer',
+      customEndpointUseCorsProxy: false,
+      customEndpointCapabilities: null,
+    });
+  });
+
   it('falls back when either provider effort is unsupported', () => {
     expect(
       normalizeConfig({

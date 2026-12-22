@@ -2140,6 +2140,21 @@ export default function AgentFrame(props: AgentFrameProps) {
       return false;
     }
   });
+  const [autoApprovedStore, setAutoApprovedStore] = useState(autoApprovalStore);
+  if (autoApprovedStore !== autoApprovalStore) {
+    // Another endpoint, environment or user: consent given for the previous
+    // one ends here. This never turns auto-approve on in an open chat.
+    setAutoApprovedStore(autoApprovalStore);
+    setAutoApproveEnabled((enabled) => {
+      try {
+        return enabled && autoApprovalStore.isEnabled();
+      } catch {
+        return false;
+      }
+    });
+  }
+  const autoApprovalStoreRef = useRef(autoApprovalStore);
+  autoApprovalStoreRef.current = autoApprovalStore;
   const [autoApproveChanging, setAutoApproveChanging] = useState(false);
   const [conversationPersistenceError, setConversationPersistenceError] =
     useState<string>();
@@ -5574,6 +5589,7 @@ export default function AgentFrame(props: AgentFrameProps) {
       if (
         !mountedRef.current ||
         !confirmed ||
+        autoApprovalStoreRef.current !== autoApprovalStore ||
         activeTurnRef.current ||
         pendingApprovalsRef.current.size > 0 ||
         approvalDispatchRef.current.size > 0

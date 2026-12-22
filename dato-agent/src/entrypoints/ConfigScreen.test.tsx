@@ -443,6 +443,82 @@ describe('ConfigScreen', () => {
     vi.unstubAllGlobals();
   });
 
+  it('can test again after an edit and its undo during a test', async () => {
+    let isStalled = true;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        if (isStalled) {
+          return new Promise<Response>((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () =>
+              reject(new DOMException('Aborted', 'AbortError')),
+            );
+          });
+        }
+        return mockGatewayResponse(
+          new Headers(init.headers),
+          JSON.parse(String(init.body)),
+        );
+      }),
+    );
+    const { ctx } = createCtx({
+      parameters: {
+        ...PARAMETERS,
+        provider: 'anthropic-compatible',
+        customEndpointUrl: 'https://llm.example.com/anthropic',
+        customEndpointApiKey: 'gateway-key',
+        customEndpointModel: 'vendor/model',
+      },
+    });
+    render(<ConfigScreen ctx={ctx} />);
+    vi.useRealTimers();
+    const testButton = () =>
+      screen.getByRole('button', { name: /Test connection/ });
+
+    fireEvent.click(testButton());
+    expect(testButton()).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByText('Testing the connection…')).toHaveAttribute(
+      'role',
+      'status',
+    );
+    for (const value of ['vendor/other', 'vendor/model']) {
+      fireEvent.change(screen.getByLabelText('Model ID*'), {
+        target: { value },
+      });
+    }
+    expect(testButton()).not.toHaveAttribute('aria-busy');
+
+    isStalled = false;
+    fireEvent.click(testButton());
+    await screen.findByText('Connection test passed');
+    vi.unstubAllGlobals();
+  });
+
+  it('refuses the CORS proxy for a URL on this computer', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const { ctx } = createCtx({
+      parameters: {
+        ...PARAMETERS,
+        provider: 'anthropic-compatible',
+        customEndpointUrl: 'http://localhost:4000',
+        customEndpointApiKey: 'gateway-key',
+        customEndpointModel: 'vendor/model',
+      },
+    });
+    render(<ConfigScreen ctx={ctx} />);
+    const message =
+      'The proxy can’t reach a URL on your computer. Turn it off.';
+    expect(screen.queryByText(message)).toBeNull();
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'Use the DatoCMS CORS proxy' }),
+    );
+    expect(screen.getByText(message)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+    expect(fetchMock).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
   it('marks Medium as the recommended OpenAI balance', async () => {
     const { ctx } = createCtx();
     render(<ConfigScreen ctx={ctx} />);

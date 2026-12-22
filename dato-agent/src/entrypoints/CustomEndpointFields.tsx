@@ -17,6 +17,7 @@ import {
   type EndpointConnection,
   type EndpointTestResult,
   type EndpointTestStep,
+  isLocalUrl,
   parseEndpointUrl,
   preflightCommand,
   testEndpoint,
@@ -72,12 +73,21 @@ function connectionKey(config: AgentConfig): string {
   return JSON.stringify([connectionOf(config), config.customEndpointModel]);
 }
 
+/** The proxy runs on a server: it can't reach the user's own computer */
+function corsProxyError(config: AgentConfig): string | undefined {
+  return config.customEndpointUseCorsProxy &&
+    isLocalUrl(config.customEndpointUrl)
+    ? 'The proxy can’t reach a URL on your computer. Turn it off.'
+    : undefined;
+}
+
 /** The first problem with the values of the fields, before any request */
 export function customEndpointFieldsError(
   config: AgentConfig,
 ): string | undefined {
   return (
     parseEndpointUrl(config.customEndpointUrl).error ??
+    corsProxyError(config) ??
     (config.customEndpointApiKey.trim() ? undefined : 'Enter an API key.') ??
     (config.customEndpointModel.trim() ? undefined : 'Enter a model ID.')
   );
@@ -113,9 +123,16 @@ export default function CustomEndpointFields({
   const testing = currentTest?.step !== undefined;
   const disabled = !canEdit || saving;
 
-  // A test of other values is of no use, and it costs tokens
+  // A test of other values is of no use, and it costs tokens. Its state goes
+  // too, or the button would stay busy when the tested values come back.
   // biome-ignore lint/correctness/useExhaustiveDependencies: The key is the trigger.
-  useEffect(() => () => controllerRef.current?.abort(), [key]);
+  useEffect(
+    () => () => {
+      controllerRef.current?.abort();
+      setTestState((state) => (state?.step ? undefined : state));
+    },
+    [key],
+  );
 
   const change = (changes: Parameters<typeof withCustomEndpoint>[1]) =>
     setConfig((current) => withCustomEndpoint(current, changes));
@@ -183,7 +200,10 @@ export default function CustomEndpointFields({
           onChange={(value) => change({ customEndpointUrl: value ?? '' })}
         />
       </FieldWrapper>
-      <FieldWrapper hint="Only for a public host that doesn’t allow browser requests (CORS). The API key, messages and project content then pass through DatoCMS’ proxy, which has no uptime guarantee.">
+      <FieldWrapper
+        hint="Only for a public host that doesn’t allow browser requests (CORS). The API key, messages and project content then pass through DatoCMS’ proxy, which has no uptime guarantee."
+        error={corsProxyError(config)}
+      >
         <SwitchInput
           label="Use the DatoCMS CORS proxy"
           value={config.customEndpointUseCorsProxy}
@@ -266,6 +286,10 @@ export default function CustomEndpointFields({
           />
         </FieldWrapper>
       )}
+      {/* The callouts below announce the result themselves */}
+      <span className="visually-hidden" role="status">
+        {testing ? 'Testing the connection…' : ''}
+      </span>
       {config.customEndpointCapabilities && !testing && (
         <Callout tone="success" title="Connection test passed">
           {capabilitiesSummary(config.customEndpointCapabilities)}

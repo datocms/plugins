@@ -3623,6 +3623,69 @@ describe('AgentFrame', () => {
     expect(store.isEnabled()).toBe(false);
   });
 
+  describe('when the custom endpoint changes in an open chat', () => {
+    const endpointConfig = (host: string) => ({
+      ...DEFAULT_CONFIG,
+      provider: 'anthropic-compatible' as const,
+      customEndpointUrl: `https://${host}.example.com`,
+      customEndpointApiKey: 'gateway-key',
+      customEndpointModel: 'vendor/model',
+      customEndpointCapabilities: {
+        maxOutputTokens: 16_000,
+        reasoning: true,
+        promptCaching: true,
+      },
+    });
+
+    it('turns auto-approve off', async () => {
+      const frameProps = props({ config: endpointConfig('first') });
+      const { rerender } = render(<AgentFrame {...frameProps} />);
+      await waitFor(() =>
+        expect(mocks.surfaceProps?.onAutoApproveChange).toBeDefined(),
+      );
+      await act(async () => {
+        await mocks.surfaceProps?.onAutoApproveChange?.(true);
+      });
+      expect(mocks.surfaceProps?.autoApproveEnabled).toBe(true);
+
+      rerender(
+        <AgentFrame {...frameProps} config={endpointConfig('second')} />,
+      );
+      expect(mocks.surfaceProps?.autoApproveEnabled).toBe(false);
+    });
+
+    it('drops a confirmation that was open for the previous one', async () => {
+      let confirm: ((confirmed: boolean) => void) | undefined;
+      const frameProps = props({
+        config: endpointConfig('first'),
+        onConfirmEnableAutoApprove: () =>
+          new Promise<boolean>((resolve) => {
+            confirm = resolve;
+          }),
+      });
+      const { rerender } = render(<AgentFrame {...frameProps} />);
+      await waitFor(() =>
+        expect(mocks.surfaceProps?.onAutoApproveChange).toBeDefined(),
+      );
+      let change: Promise<boolean | undefined> | undefined;
+      act(() => {
+        change = Promise.resolve(
+          mocks.surfaceProps?.onAutoApproveChange?.(true) as
+            | Promise<boolean>
+            | undefined,
+        );
+      });
+      rerender(
+        <AgentFrame {...frameProps} config={endpointConfig('second')} />,
+      );
+      await act(async () => {
+        confirm?.(true);
+        await change;
+      });
+      expect(mocks.surfaceProps?.autoApproveEnabled).toBe(false);
+    });
+  });
+
   it('opens only one auto-approve confirmation chain at a time', async () => {
     let resolveConfirmation: ((confirmed: boolean) => void) | undefined;
     const onConfirmEnableAutoApprove = vi.fn(
