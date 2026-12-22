@@ -11,6 +11,7 @@ import FieldWrapper from 'datocms-react-ui/FieldWrapper';
 import { Page } from 'datocms-react-ui/Page';
 import SelectInput from 'datocms-react-ui/SelectInput';
 import { useEffect, useState } from 'react';
+import { formatApiKeyOptionLabel } from '../../../components/BulkTranslations/chipOption';
 import { formatList, formatLocaleLabel } from '../../../utils/localeUtils';
 import {
   type DeepLLocaleChoices,
@@ -26,8 +27,12 @@ import { type DeepLStylesState, useDeepLStyles } from './useDeepLStyles';
 
 const rootOf = (code: string) => code.split('-')[0].toLowerCase();
 
-const styleLabel = ({ name, language }: DeepLStyleList) =>
-  `${name}: ${formatLocaleLabel(language)}`;
+/** The option of a list. Its ID tells apart two lists with the same name. */
+const styleOption = ({ style_id, name, language }: DeepLStyleList) => ({
+  value: style_id,
+  label: `${name}: ${formatLocaleLabel(language)}`,
+  code: style_id,
+});
 
 /** A project locale with style lists of its language. */
 interface StyleRow {
@@ -56,6 +61,21 @@ const pickError = (
       ? formatLocaleLabel(code)
       : `DeepL's default, ${formatLocaleLabel(variant)}`;
   return `“${picked.name}” is for ${formatLocaleLabel(picked.language)}, and this locale is translated as ${written}.`;
+};
+
+/** The hint names this many lists, and counts them when there are more. */
+const MAX_NAMED_LISTS = 3;
+
+/** How to use the lists that are for another variant of the locale. */
+const otherVariantHint = (others: DeepLStyleList[]): string => {
+  const lists =
+    others.length > MAX_NAMED_LISTS
+      ? `${others.length} more lists`
+      : formatList(others.map(({ name }) => `“${name}”`));
+  const variants = [
+    ...new Set(others.map(({ language }) => formatLocaleLabel(language))),
+  ].join(' or ');
+  return `For ${lists}, translate this locale as ${variants} under Locale regional mappings.`;
 };
 
 /**
@@ -113,10 +133,7 @@ function styleRows(
           code,
         )
       : undefined;
-    const hint =
-      others.length > 0
-        ? `For ${formatList(others.map(({ name }) => `“${name}”`))}, translate this locale as ${formatList([...new Set(others.map(({ language }) => formatLocaleLabel(language)))])} under Locale regional mappings.`
-        : undefined;
+    const hint = others.length > 0 ? otherVariantHint(others) : undefined;
     return [{ locale, options, hint, error }];
   });
 }
@@ -180,15 +197,17 @@ function StyleFields({
         name={`deeplStyle-${locale}`}
         value={choices[locale] ?? null}
         onChange={(next) => pick(locale, next)}
-        options={options.map((style) => ({
-          value: style.style_id,
-          label: styleLabel(style),
-        }))}
+        options={options.map(styleOption)}
+        formatOptionLabel={formatApiKeyOptionLabel}
         acceptValueNotIncludedInOptions={(value) => {
           const style = styles.find(({ style_id }) => style_id === value);
-          return { value, label: style ? styleLabel(style) : value };
+          return style ? styleOption(style) : { value, label: value };
         }}
-        noOptionsMessage={() => 'No style rules for this variant'}
+        noOptionsMessage={({ inputValue }: { inputValue: string }) =>
+          inputValue
+            ? 'No style rules found'
+            : 'No style rules for this variant'
+        }
         clearable
         placeholder="None"
       />

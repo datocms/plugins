@@ -32,7 +32,7 @@ For each translation, the plugin picks the first match among: the exact language
 
 ### Style rules
 
-[Style rules](https://developers.deepl.com/docs/customize/using-style-rules) are lists of formatting rules and instructions that you write in your DeepL account, such as where the currency symbol goes. Open **Style rules** to pick a list for each project locale. You can use them with glossaries and formality.
+[Style rules](https://developers.deepl.com/docs/customize/using-style-rules) are lists of formatting rules and instructions that you write in your DeepL account, such as where the currency symbol goes. Open **Style rules** to pick a list for each project locale: the menu has the lists of the account of your API key, each with its name, language and style ID. You can use them with glossaries and formality.
 
 A list is for one language, so each locale offers only the lists that fit what it is translated into:
 

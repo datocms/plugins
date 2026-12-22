@@ -426,6 +426,8 @@ describe('DeepLConfig', () => {
     expect(
       screen.getByText('House style: English (United Kingdom)'),
     ).toBeInTheDocument();
+    // Its style_id follows the name
+    expect(screen.getByText('s-gb')).toBeInTheDocument();
     expect(screen.queryByText(/is for English \(United Kingdom\)/)).toBeNull();
   });
 
@@ -452,5 +454,54 @@ describe('DeepLConfig', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await requestsSettled(fetchMock);
     expect(screen.getByText('Stile: Italian')).toBeInTheDocument();
+  });
+
+  it('finds style rules by name or by ID', async () => {
+    const fetchMock = stubDeepL({});
+    renderWithCanvas(
+      <Harness saved={{ deeplApiKey: 'k' }} siteLocales={['en-GB']} />,
+    );
+    await requestsSettled(fetchMock);
+    fireEvent.click(screen.getByRole('button', { name: 'Style rules' }));
+    const field = screen.getByLabelText(
+      'Style rules for English (United Kingdom)',
+    );
+    const optionsFor = (text: string) => {
+      fireEvent.change(field, { target: { value: text } });
+      return screen.queryAllByRole('option');
+    };
+    expect(optionsFor('house')).toHaveLength(1);
+    expect(optionsFor('s-gb')).toHaveLength(1);
+    expect(optionsFor('nothing')).toHaveLength(0);
+    expect(screen.getByText('No style rules found')).toBeInTheDocument();
+  });
+
+  it('counts the lists of other variants when there are many', async () => {
+    const languages = ['en-GB', 'en-GB', 'en-US', 'en-US'];
+    const fetchMock = vi.fn(
+      async (url: string) =>
+        new Response(
+          JSON.stringify(
+            url.includes(encodeURIComponent('/v3/style_rules'))
+              ? {
+                  style_rules: languages.map((language, index) => ({
+                    style_id: `s-${index}`,
+                    name: `List ${index}`,
+                    language,
+                  })),
+                }
+              : { glossaries: [] },
+          ),
+        ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    renderWithCanvas(<Harness saved={{ deeplApiKey: 'k' }} />);
+    await requestsSettled(fetchMock);
+    fireEvent.click(screen.getByRole('button', { name: 'Style rules' }));
+    expect(
+      screen.getByText(
+        'For 4 more lists, translate this locale as English (United Kingdom) or English (United States) under Locale regional mappings.',
+      ),
+    ).toBeInTheDocument();
   });
 });
