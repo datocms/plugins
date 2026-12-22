@@ -6,9 +6,8 @@
  */
 
 import { useEffect, useState } from 'react';
+import { viaCorsProxy } from '../../../utils/corsProxy';
 import { DEEPL_TARGETS } from '../../../utils/translation/DeepLMap';
-
-const CORS_PROXY = 'https://cors-proxy.datocms.com';
 
 /** The target codes of a `/v3/languages` answer, or null when it isn't one. */
 export function parseTargets(json: unknown): string[] | null {
@@ -43,13 +42,10 @@ export function useDeepLTargets(
 
     const load = async () => {
       try {
-        const res = await fetch(
-          `${CORS_PROXY}/?url=${encodeURIComponent(url)}`,
-          {
-            headers: { Authorization: `DeepL-Auth-Key ${apiKey}` },
-            signal: controller.signal,
-          },
-        );
+        const res = await fetch(viaCorsProxy(url), {
+          headers: { Authorization: `DeepL-Auth-Key ${apiKey}` },
+          signal: controller.signal,
+        });
         const loaded = parseTargets(await res.json());
         if (loaded && !controller.signal.aborted) setTargets(loaded);
       } catch {

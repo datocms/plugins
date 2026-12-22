@@ -5,6 +5,7 @@
  */
 
 import type { DeepLLocaleChoices } from '../../utils/translation/DeepLMap';
+import type { DeepLStyleChoices } from '../../utils/translation/DeepLStyles';
 import type { VendorId } from '../../utils/translation/types';
 
 /**
@@ -33,6 +34,7 @@ export type ctxParamsType = {
   deeplNonSplittingTags?: string;
   deeplSplittingTags?: string;
   deeplLocales?: DeepLLocaleChoices; // DeepL language of each project locale
+  deeplStyles?: DeepLStyleChoices; // DeepL style rules of each project locale
   // DeepL glossary settings
   deeplGlossaryId?: string; // default glossary id (optional)
   deeplGlossaryPairs?: string; // per-pair mapping text (optional)

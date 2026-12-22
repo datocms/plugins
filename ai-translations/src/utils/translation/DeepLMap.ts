@@ -264,6 +264,15 @@ export function choicesToSave(
   return saved;
 }
 
+/** The picks of the project's locales, without the ones of removed locales. */
+export const onlyLocales = (
+  choices: Record<string, string>,
+  locales: readonly string[],
+): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(choices).filter(([locale]) => locales.includes(locale)),
+  );
+
 /** Whether two sets of picks are the same, whatever their order. */
 export const areSameChoices = (
   first: DeepLLocaleChoices,

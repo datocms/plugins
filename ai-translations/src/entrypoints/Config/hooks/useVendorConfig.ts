@@ -11,6 +11,7 @@ import {
   DEEPL_DEFAULT_NON_SPLITTING_TAGS,
   DEEPL_DEFAULT_SPLITTING_TAGS,
 } from '../../../utils/translation/DeepLSettings';
+import type { DeepLStyleChoices } from '../../../utils/translation/DeepLStyles';
 import type { VendorId } from '../../../utils/translation/types';
 import type { ctxParamsType } from '../ConfigScreen';
 
@@ -39,6 +40,7 @@ export interface VendorConfigState {
   deeplGlossaryId: string;
   deeplGlossaryPairs: string;
   deeplLocales: DeepLLocaleChoices;
+  deeplStyles: DeepLStyleChoices;
   // Yandex Translate
   yandexApiKey: string;
   yandexFolderId: string;
@@ -62,6 +64,7 @@ export interface VendorConfigActions {
   setDeeplGlossaryId: (value: string) => void;
   setDeeplGlossaryPairs: (value: string) => void;
   setDeeplLocales: (value: DeepLLocaleChoices) => void;
+  setDeeplStyles: (value: DeepLStyleChoices) => void;
   setYandexApiKey: (value: string) => void;
   setYandexFolderId: (value: string) => void;
 }
@@ -83,6 +86,7 @@ function resolveDeepLDefaults(pluginParams: ctxParamsType): {
   deeplGlossaryId: string;
   deeplGlossaryPairs: string;
   deeplLocales: DeepLLocaleChoices;
+  deeplStyles: DeepLStyleChoices;
 } {
   return {
     deeplApiKey: pluginParams.deeplApiKey ?? '',
@@ -97,6 +101,7 @@ function resolveDeepLDefaults(pluginParams: ctxParamsType): {
     deeplGlossaryId: pluginParams.deeplGlossaryId ?? '',
     deeplGlossaryPairs: pluginParams.deeplGlossaryPairs ?? '',
     deeplLocales: pluginParams.deeplLocales ?? {},
+    deeplStyles: pluginParams.deeplStyles ?? {},
   };
 }
 
@@ -167,6 +172,7 @@ export function useVendorConfig(
     initial.deeplGlossaryPairs,
   );
   const [deeplLocales, setDeeplLocales] = useState(initial.deeplLocales);
+  const [deeplStyles, setDeeplStyles] = useState(initial.deeplStyles);
   const [yandexApiKey, setYandexApiKey] = useState(initial.yandexApiKey);
   const [yandexFolderId, setYandexFolderId] = useState(initial.yandexFolderId);
 
@@ -188,6 +194,7 @@ export function useVendorConfig(
     deeplGlossaryId,
     deeplGlossaryPairs,
     deeplLocales,
+    deeplStyles,
     yandexApiKey,
     yandexFolderId,
   };
@@ -228,6 +235,10 @@ export function useVendorConfig(
       (v: DeepLLocaleChoices) => setDeeplLocales(v),
       [],
     ),
+    setDeeplStyles: useCallback(
+      (v: DeepLStyleChoices) => setDeeplStyles(v),
+      [],
+    ),
     setYandexApiKey: useCallback((v: string) => setYandexApiKey(v), []),
     setYandexFolderId: useCallback((v: string) => setYandexFolderId(v), []),
   };
@@ -259,6 +270,7 @@ export function getVendorConfigParams(
     deeplGlossaryId: state.deeplGlossaryId,
     deeplGlossaryPairs: state.deeplGlossaryPairs,
     deeplLocales: state.deeplLocales,
+    deeplStyles: state.deeplStyles,
     yandexApiKey: state.yandexApiKey,
     yandexFolderId: state.yandexFolderId.trim(),
   };

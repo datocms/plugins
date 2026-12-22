@@ -30,6 +30,17 @@ Open **Glossaries** to enforce your own terminology. The plugin lists the glossa
 
 For each translation, the plugin picks the first match among: the exact language pair, any language into the target, the source into any language, and finally the default glossary. A glossary can hold several language pairs, as the DeepL website makes them: DeepL applies the pair of the translation, and a glossary without that pair is skipped. If DeepL still rejects a glossary, the text is translated again without it. Glossaries only apply to DeepL.
 
+### Style rules
+
+[Style rules](https://developers.deepl.com/docs/customize/using-style-rules) are lists of formatting rules and instructions that you write in your DeepL account, such as where the currency symbol goes. Open **Style rules** to pick a list for each project locale: the menu has the lists of the account of your API key, each with its name, language and style ID. You can use them with glossaries and formality.
+
+A list is for one language, so each locale offers only the lists that fit what it is translated into:
+
+- A list for a base language (`en`) works for all its variants.
+- A list for a variant (`en-GB`) needs a locale translated into that variant. For a locale without a region, such as `en`, first pick English (United Kingdom) under **Locale regional mappings**.
+
+If a picked list is deleted in DeepL, translations into that locale fail with an error instead of ignoring your rules, and a bulk translation stops. DeepL can take a minute or two to notice the deletion.
+
 ## OpenAI, Google Gemini and Anthropic
 
 | Provider | API key | Model |
