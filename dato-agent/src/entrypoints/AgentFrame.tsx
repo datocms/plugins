@@ -3311,6 +3311,8 @@ export default function AgentFrame(props: AgentFrameProps) {
                 (typeof entry.error === 'string' && entry.error.trim()
                   ? entry.error
                   : message),
+              errorProviderDetail:
+                result?.error?.providerDetail ?? entry.errorProviderDetail,
               failure: { id: failureId, retryable },
             }
           : entry,
@@ -4011,6 +4013,7 @@ export default function AgentFrame(props: AgentFrameProps) {
               ? {
                   ...entry,
                   error: event.error.message,
+                  errorProviderDetail: event.error.providerDetail,
                 }
               : entry,
           ),

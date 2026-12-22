@@ -755,6 +755,8 @@ export interface AgentRuntimeError {
     | 'invalid_request'
     | 'unsafe_outcome_unknown';
   message: string;
+  /** The provider's own words, which `message` ends with */
+  providerDetail?: string;
   retryable: boolean;
   mcpAuthRequired?: boolean;
 }
@@ -2673,13 +2675,21 @@ function transientProviderMessage(
   return fallback;
 }
 
-function deterministicRequestMessage(
+function rejectedRequestError(
   provider: ProviderRuntimeName,
   detail: string,
-): string {
-  return detail
-    ? `${providerLabel(provider)} rejected this request. ${detail}`
-    : `${providerLabel(provider)} rejected this request.`;
+): AgentRuntimeError {
+  const summary = `${providerLabel(provider)} rejected this request`;
+  return {
+    code: 'invalid_request',
+    ...(detail
+      ? {
+          message: `${summary} with an error: ${detail}`,
+          providerDetail: detail,
+        }
+      : { message: `${summary}.` }),
+    retryable: false,
+  };
 }
 
 function classifyProviderHttpStatus(
@@ -2713,11 +2723,7 @@ function classifyProviderHttpStatus(
     };
   }
   if (status !== undefined && status >= 400 && status < 500) {
-    return {
-      code: 'invalid_request',
-      message: deterministicRequestMessage(provider, detail),
-      retryable: false,
-    };
+    return rejectedRequestError(provider, detail);
   }
   return undefined;
 }
@@ -2750,11 +2756,7 @@ function classifyProviderErrorCode(
     };
   }
   if (code && DETERMINISTIC_REQUEST_ERROR_CODES.has(code)) {
-    return {
-      code: 'invalid_request',
-      message: deterministicRequestMessage(provider, detail),
-      retryable: false,
-    };
+    return rejectedRequestError(provider, detail);
   }
   return undefined;
 }
@@ -2811,11 +2813,7 @@ function classifyProviderErrorMessage(
       message,
     )
   ) {
-    return {
-      code: 'invalid_request',
-      message: deterministicRequestMessage(provider, detail),
-      retryable: false,
-    };
+    return rejectedRequestError(provider, detail);
   }
   if (
     /(?:rate limit|server error|service unavailable|temporarily unavailable|too many requests|overloaded)/i.test(

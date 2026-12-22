@@ -14,6 +14,17 @@ export function messageError(entry: AgentMessageEntry) {
   return entry.error ? 'The response was interrupted.' : undefined;
 }
 
+/** The text of an error, with what the provider said set apart as code */
+function ErrorText({ message, detail }: { message: string; detail?: string }) {
+  if (!detail || !message.endsWith(detail)) return message;
+  return (
+    <>
+      {message.slice(0, -detail.length)}
+      <code className={styles.errorDetail}>{detail}</code>
+    </>
+  );
+}
+
 /** The text of a user message, with its references as pills in the line */
 function UserMessageContent({
   content,
@@ -102,7 +113,10 @@ export function AssistantMessageContent({
       )}
       {errorMessage && (
         <Callout className={styles.callout} tone="danger">
-          {errorMessage}
+          <ErrorText
+            detail={entry.errorProviderDetail}
+            message={errorMessage}
+          />
         </Callout>
       )}
       {errorMessage && entry.failure && (

@@ -610,6 +610,24 @@ describe('Transcript', () => {
     );
   });
 
+  it('sets what the provider said apart from the rest of the error', () => {
+    const error = 'Anthropic rejected this request with an error: No credit.';
+    renderTranscript([
+      {
+        id: 'failed',
+        kind: 'message',
+        role: 'assistant',
+        content: '',
+        error,
+        errorProviderDetail: 'No credit.',
+      },
+    ]);
+
+    const detail = screen.getByText('No credit.');
+    expect(detail.tagName).toBe('CODE');
+    expect(detail.closest('.Callout')).toHaveTextContent(error);
+  });
+
   it('keeps a partial response with its error and offers the recovery actions', async () => {
     let finishRetry: (() => void) | undefined;
     const onRetry = vi.fn(

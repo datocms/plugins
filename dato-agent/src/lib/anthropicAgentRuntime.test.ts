@@ -3932,14 +3932,14 @@ describe('AnthropicAgentRuntime', () => {
       'Invalid request body.',
       'invalid_request',
       false,
-      'Anthropic rejected this request. Invalid request body.',
+      'Anthropic rejected this request with an error: Invalid request body.',
     ],
     [
       422,
       'The request could not be processed.',
       'invalid_request',
       false,
-      'Anthropic rejected this request. The request could not be processed.',
+      'Anthropic rejected this request with an error: The request could not be processed.',
     ],
     [
       408,
@@ -4002,7 +4002,7 @@ describe('AnthropicAgentRuntime', () => {
         request_id: 'req_1',
       },
       undefined,
-      'Anthropic rejected this request. Your credit balance is too low.',
+      'Anthropic rejected this request with an error: Your credit balance is too low.',
     ],
     [
       413,
@@ -4052,7 +4052,9 @@ describe('AnthropicAgentRuntime', () => {
       {
         code: 'invalid_request',
         retryable: false,
-        message: 'Anthropic rejected this request. Invalid request.',
+        message:
+          'Anthropic rejected this request with an error: Invalid request.',
+        providerDetail: 'Invalid request.',
       },
     ],
     [
