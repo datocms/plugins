@@ -4291,14 +4291,14 @@ describe('AgentRuntime', () => {
       'Unsupported request parameter.',
       'invalid_request',
       false,
-      'OpenAI rejected this request. Unsupported request parameter.',
+      'OpenAI rejected this request with an error: Unsupported request parameter.',
     ],
     [
       422,
       'The request could not be processed.',
       'invalid_request',
       false,
-      'OpenAI rejected this request. The request could not be processed.',
+      'OpenAI rejected this request with an error: The request could not be processed.',
     ],
     [
       408,
@@ -4364,7 +4364,9 @@ describe('AgentRuntime', () => {
       {
         code: 'invalid_request',
         retryable: false,
-        message: 'OpenAI rejected this request. Unsupported request.',
+        message:
+          'OpenAI rejected this request with an error: Unsupported request.',
+        providerDetail: 'Unsupported request.',
       },
     ],
     [
@@ -4407,7 +4409,7 @@ describe('AgentRuntime', () => {
       'The prompt is invalid.',
       'invalid_request',
       false,
-      'OpenAI rejected this request. The prompt is invalid.',
+      'OpenAI rejected this request with an error: The prompt is invalid.',
     ],
     [
       'server_error',
