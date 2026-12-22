@@ -25,6 +25,7 @@ import {
 } from 'react';
 import { RetryIcon } from '../icons';
 import {
+  AGENT_PROVIDERS,
   type AgentConfig,
   type AgentProvider,
   activeApiKey,
@@ -49,6 +50,9 @@ import {
   providerModelSupportsFastMode,
 } from '../lib/providerModels';
 import { TEXTS } from '../texts';
+import CustomEndpointFields, {
+  customEndpointFieldsError,
+} from './CustomEndpointFields';
 
 type Props = {
   ctx: RenderConfigScreenCtx;
@@ -102,12 +106,14 @@ type RoleDiscoveryState = {
 
 const MODEL_DISCOVERY_DELAY_MS = 500;
 
+const ENDPOINT_NOT_TESTED_REASON = 'Test the connection first.';
+
 const PROVIDER_DETAILS: Record<
   AgentProvider,
   {
     name: string;
     apiKeyPlaceholder: string;
-    apiKeyDocs: { label: string; to: string };
+    apiKeyDocs?: { label: string; to: string };
   }
 > = {
   openai: {
@@ -126,11 +132,13 @@ const PROVIDER_DETAILS: Record<
       to: 'https://console.anthropic.com/settings/keys',
     },
   },
+  'anthropic-compatible': {
+    name: 'Anthropic-compatible endpoint',
+    apiKeyPlaceholder: '',
+  },
 };
 
-const PROVIDER_OPTIONS: ProviderOption[] = (
-  ['openai', 'anthropic'] as const
-).map((value) => ({
+const PROVIDER_OPTIONS: ProviderOption[] = AGENT_PROVIDERS.map((value) => ({
   label: PROVIDER_DETAILS[value].name,
   value,
 }));
@@ -197,6 +205,9 @@ function configFingerprint(config: AgentConfig): string {
 }
 
 function providerConfigurationFingerprint(config: AgentConfig): string {
+  if (config.provider === 'anthropic-compatible') {
+    return groupFingerprint(config, 'provider');
+  }
   return JSON.stringify(
     config.provider === 'openai'
       ? {
@@ -434,6 +445,12 @@ const SETTINGS_GROUP_KEYS: Record<
     'anthropicModelMaxOutputTokens',
     'anthropicReasoningEffort',
     'anthropicFastMode',
+    'customEndpointUrl',
+    'customEndpointApiKey',
+    'customEndpointAuthHeader',
+    'customEndpointUseCorsProxy',
+    'customEndpointModel',
+    'customEndpointCapabilities',
   ],
   behavior: ['additionalInstructions'],
   access: ['readOnly', 'enableRecordSidebar', 'allowedRoleIds'],
@@ -612,6 +629,15 @@ function configurationValidationError(
   config: AgentConfig,
   discovery: ModelDiscoveryState,
 ): string | undefined {
+  if (config.provider === 'anthropic-compatible') {
+    return (
+      customEndpointFieldsError(config) ??
+      (config.customEndpointCapabilities
+        ? undefined
+        : ENDPOINT_NOT_TESTED_REASON)
+    );
+  }
+
   const details = PROVIDER_DETAILS[config.provider];
   const apiKey = activeApiKey(config);
   const model = activeModel(config);
@@ -948,24 +974,44 @@ function ProviderConfigurationFields({
     : false;
   const fieldsDisabled = !canEditSchema || saving;
 
+  const providerField = (
+    <FieldWrapper label="Provider">
+      <SelectInput
+        value={config.provider}
+        options={PROVIDER_OPTIONS}
+        disabled={fieldsDisabled}
+        clearable={false}
+        isSearchable={false}
+        onChange={(_next, option) => {
+          if (option) {
+            const provider = option.value;
+            setAttemptedSave(false);
+            setConfig((current) => ({ ...current, provider }));
+          }
+        }}
+      />
+    </FieldWrapper>
+  );
+
+  if (config.provider === 'anthropic-compatible') {
+    return (
+      <>
+        {providerField}
+        <CustomEndpointFields
+          attempted={attemptedSave}
+          canEdit={canEditSchema}
+          config={config}
+          saving={saving}
+          setAttempted={setAttemptedSave}
+          setConfig={setConfig}
+        />
+      </>
+    );
+  }
+
   return (
     <>
-      <FieldWrapper label="Provider">
-        <SelectInput
-          value={config.provider}
-          options={PROVIDER_OPTIONS}
-          disabled={fieldsDisabled}
-          clearable={false}
-          isSearchable={false}
-          onChange={(_next, option) => {
-            if (option) {
-              const provider = option.value;
-              setAttemptedSave(false);
-              setConfig((current) => ({ ...current, provider }));
-            }
-          }}
-        />
-      </FieldWrapper>
+      {providerField}
       <FieldWrapper
         label="API key"
         required
@@ -1228,9 +1274,11 @@ export default function ConfigScreen({ ctx }: Props) {
     ctx.currentRole.meta.final_permissions.can_manage_users;
   const apiKey = activeApiKey(config);
   const model = activeModel(config);
+  const isCustomEndpoint = config.provider === 'anthropic-compatible';
   const modelDiscovery = useProviderModels(
     config.provider,
-    apiKey,
+    // The model of a custom endpoint is typed: there is no list to load
+    isCustomEndpoint ? '' : apiKey,
     modelRetryAttempt,
   );
   const roleDiscovery = useProjectRoles(
@@ -1357,6 +1405,7 @@ export default function ConfigScreen({ ctx }: Props) {
     // A failed load keeps the select open to its Retry
     (!modelDiscovery.loaded && !modelDiscovery.error);
   const waitingForModelDiscovery =
+    !isCustomEndpoint &&
     providerConfigurationFingerprint(config) !==
       providerConfigurationFingerprint(savedConfig) &&
     (modelDiscovery.loading ||
@@ -1367,6 +1416,14 @@ export default function ConfigScreen({ ctx }: Props) {
   const saveBlockedReason = (group: SettingsGroup): string | undefined => {
     if (saving) {
       return 'Wait for the settings to save.';
+    }
+    if (
+      group === 'provider' &&
+      isCustomEndpoint &&
+      isDirty(group) &&
+      !config.customEndpointCapabilities
+    ) {
+      return ENDPOINT_NOT_TESTED_REASON;
     }
     return group === 'provider'
       ? saveDisabledReason(

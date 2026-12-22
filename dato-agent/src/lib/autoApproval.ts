@@ -10,6 +10,8 @@ export type AutoApprovalScope = {
   siteId: string;
   environment: string;
   currentUserId: string;
+  /** A custom model endpoint: auto-approval never carries over to another. */
+  endpoint?: string;
 };
 
 export type AutoApprovalStorage = Pick<
@@ -54,6 +56,7 @@ export function autoApprovalStorageKey(scope: AutoApprovalScope): string {
     normalizeKeyPart(scope.siteId, 'Site ID'),
     normalizeKeyPart(scope.environment, 'Environment ID'),
     normalizeKeyPart(scope.currentUserId, 'Current user ID'),
+    ...(scope.endpoint ? [normalizeKeyPart(scope.endpoint, 'Endpoint')] : []),
   ].join(':');
 }
 

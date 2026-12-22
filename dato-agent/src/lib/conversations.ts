@@ -129,7 +129,7 @@ export interface Conversation {
    * Provider/model identity for the transient response chain. Visible chat text
    * remains portable across providers; opaque provider state never is.
    */
-  responseProvider?: 'openai' | 'anthropic';
+  responseProvider?: AgentProvider;
   responseModel?: string;
   /**
    * Identifies the most recent host-provided CMS context snapshot already
@@ -343,7 +343,7 @@ function normalizeHostContextFingerprint(value: unknown): string | undefined {
 function normalizeResponseProvider(
   value: unknown,
 ): Conversation['responseProvider'] {
-  return value === 'openai' || value === 'anthropic' ? value : undefined;
+  return AGENT_PROVIDERS.find((provider) => provider === value);
 }
 
 function normalizeResponseModel(value: unknown): string | undefined {
@@ -1629,5 +1629,6 @@ export function createConversationStore(
   };
 }
 
+import { AGENT_PROVIDERS, type AgentProvider } from './config';
 import type { CommentSegment, Mention } from './mentions';
 import { normalizeCommentSegments, normalizeMention } from './mentions';

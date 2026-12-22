@@ -14,6 +14,7 @@ import {
   providerModelOptionLabel,
 } from '../lib/providerModels';
 import { fakeCtx } from '../test/canvas';
+import { mockGatewayResponse } from '../test/mockGateway';
 import ConfigScreen from './ConfigScreen';
 
 const modelMocks = vi.hoisted(() => ({
@@ -372,7 +373,74 @@ describe('ConfigScreen', () => {
     expect(await menuOptions(combobox('Provider'))).toEqual([
       'OpenAI',
       'Anthropic',
+      'Anthropic-compatible endpoint',
     ]);
+  });
+
+  it('saves a custom endpoint only after its test passes', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) =>
+        mockGatewayResponse(
+          new Headers(init.headers),
+          JSON.parse(String(init.body)),
+        ),
+      ),
+    );
+    const { ctx, updatePluginParameters } = createCtx();
+    render(<ConfigScreen ctx={ctx} />);
+    await finishModelDiscovery();
+    await pickOption(combobox('Provider'), 'Anthropic-compatible endpoint');
+
+    expect(screen.getByLabelText('API key*')).toHaveValue('');
+    expect(
+      screen.getByRole('checkbox', { name: 'Use the DatoCMS CORS proxy' }),
+    ).not.toBeChecked();
+    for (const [label, value] of [
+      ['Endpoint URL*', 'https://llm.example.com/anthropic'],
+      ['API key*', 'gateway-key'],
+      ['Model ID*', 'vendor/model'],
+    ] as const) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+    expect(saveButton('Model provider')).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+
+    vi.useRealTimers();
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+    await screen.findByText('Connection test passed');
+    expect(saveButton('Model provider')).not.toHaveAttribute('aria-disabled');
+
+    fireEvent.change(screen.getByLabelText('Model ID*'), {
+      target: { value: 'vendor/other' },
+    });
+    expect(screen.queryByText('Connection test passed')).toBeNull();
+    expect(saveButton('Model provider')).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+    await screen.findByText('Connection test passed');
+    fireEvent.click(saveButton('Model provider'));
+    await vi.waitFor(() =>
+      expect(updatePluginParameters).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: 'anthropic-compatible',
+          openAiApiKey: 'sk-project',
+          customEndpointModel: 'vendor/other',
+          customEndpointUseCorsProxy: false,
+          customEndpointCapabilities: {
+            maxOutputTokens: 64_000,
+            reasoning: true,
+            promptCaching: true,
+          },
+        }),
+      ),
+    );
+    vi.unstubAllGlobals();
   });
 
   it('marks Medium as the recommended OpenAI balance', async () => {
