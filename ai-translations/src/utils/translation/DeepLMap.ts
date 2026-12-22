@@ -8,7 +8,6 @@
  * user can change in the settings (`deeplLocales`).
  */
 
-import { match } from '@formatjs/intl-localematcher';
 import { formatList, formatLocaleLabel } from '../localeLabels';
 
 /** The user's picks: the DeepL language of each project locale. */
@@ -35,6 +34,29 @@ const DEFAULT_VARIANTS: Record<string, string> = {
   en: 'en-US',
   pt: 'pt-PT',
   zh: 'zh-Hans',
+};
+
+/*
+ * Which variant is closest to a region that DeepL lacks. The groups are from
+ * Unicode CLDR 49.1: `languageMatching` ($enUS, $americas) in
+ * https://github.com/unicode-org/cldr/blob/release-49-1/common/supplemental/languageInfo.xml
+ * and the regions of the Americas (019) in supplementalData.xml next to it.
+ * © Unicode, Inc., https://www.unicode.org/license.txt
+ */
+const US_ENGLISH_REGIONS = 'AS CA GU MH MP PH PR UM US VI'.split(' ');
+const AMERICAS_REGIONS =
+  'AG AI AR AW BB BL BM BO BQ BR BS BV BZ CA CL CO CR CU CW DM DO EC FK GD GF GL GP GS GT GY HN HT JM KN KY LC MF MQ MS MX NI PA PE PM PR PY SR SV SX TC TT US UY VC VE VG VI'.split(
+    ' ',
+  );
+
+/** The variant for the regions of a group, and for all the others. */
+const REGION_GROUPS: Record<
+  string,
+  { regions: string[]; inside: string; outside: string }
+> = {
+  en: { regions: US_ENGLISH_REGIONS, inside: 'en-US', outside: 'en-GB' },
+  es: { regions: AMERICAS_REGIONS, inside: 'es-419', outside: 'es-ES' },
+  pt: { regions: AMERICAS_REGIONS, inside: 'pt-BR', outside: 'pt-PT' },
 };
 
 /**
@@ -85,11 +107,19 @@ const expand = (locale: string): Intl.Locale | null => {
 };
 
 /**
- * The variant closest to the locale by Unicode's CLDR distances. The variants
- * are all of the locale's language, since CLDR also relates languages.
+ * The variant closest to a locale that DeepL lacks. CLDR has no groups for
+ * French and German: they get the variant of the main region (fr-FR, de-DE).
  */
-const closestVariant = (locale: string, variants: string[]): string =>
-  match([locale], variants, variants[0], { algorithm: 'best fit' });
+const closestVariant = (locale: Intl.Locale, variants: string[]): string => {
+  const base = locale.language;
+  const group = REGION_GROUPS[base];
+  const closest = group
+    ? group.regions.includes(locale.region ?? '')
+      ? group.inside
+      : group.outside
+    : `${base}-${expand(base)?.region}`;
+  return variants.includes(closest) ? closest : variants[0];
+};
 
 /** DeepL's variants of a language: "en" → en-GB, en-US. */
 const variantsOf = (base: string, targets: readonly string[]): string[] =>
@@ -122,7 +152,7 @@ const suggestTarget = (
   }
 
   const expanded = expand(locale);
-  // A malformed tag, which the matcher throws on
+  // A malformed tag
   if (!expanded) return { code: base, match: 'base', variants: [] };
   // Chinese varies by script ("zh-TW" is zh-Hant), and a tag can say more
   // than DeepL's ("en-Latn-US" is en-US)
@@ -134,7 +164,7 @@ const suggestTarget = (
   if (sameVariant) return { code: sameVariant, match: 'exact', variants: [] };
   if (variants.length > 0) {
     return {
-      code: closestVariant(locale, variants),
+      code: closestVariant(expanded, variants),
       match: 'closest',
       variants,
     };

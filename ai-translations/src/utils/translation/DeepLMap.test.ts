@@ -55,11 +55,13 @@ describe('resolveDeepLTarget', () => {
     ['zh', 'zh', 'default'],
     // The closest variant
     ['en-AU', 'en-GB', 'closest'],
+    ['en-001', 'en-GB', 'closest'],
     ['en-IE', 'en-GB', 'closest'],
     ['en-CA', 'en-US', 'closest'],
     ['es-MX', 'es-419', 'closest'],
     ['es-GQ', 'es-ES', 'closest'],
     ['pt-AO', 'pt-PT', 'closest'],
+    ['pt-US', 'pt-BR', 'closest'],
     ['fr-BE', 'fr-FR', 'closest'],
     ['de-AT', 'de-DE', 'closest'],
     // More detail than DeepL's tag

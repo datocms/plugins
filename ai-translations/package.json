@@ -36,7 +36,6 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^0.112.4",
     "@datocms/cma-client-browser": "^6.1.0",
-    "@formatjs/intl-localematcher": "^0.10.4",
     "@google/generative-ai": "^0.24.1",
     "datocms-plugin-sdk": "^3.0.0",
     "datocms-react-ui": "^3.4.0",
