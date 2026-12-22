@@ -24,6 +24,7 @@ import type {
   Tool,
 } from 'openai/resources/responses/responses';
 import { localActivityLabel, mcpActivityLabel } from './activityLabels';
+import { apiErrorDetail } from './apiErrorDetail';
 import { READ_ONLY_REJECTION_MESSAGE, validateMcpToolCall } from './approval';
 import type {
   AgentProvider,
@@ -754,6 +755,8 @@ export interface AgentRuntimeError {
     | 'invalid_request'
     | 'unsafe_outcome_unknown';
   message: string;
+  /** The provider's own words, which `message` ends with */
+  providerDetail?: string;
   retryable: boolean;
   mcpAuthRequired?: boolean;
 }
@@ -2672,21 +2675,28 @@ function transientProviderMessage(
   return fallback;
 }
 
-function deterministicRequestMessage(
+function rejectedRequestError(
   provider: ProviderRuntimeName,
-  message: string,
-): string {
-  const detail = message.replace(/^\d{3}\s+/, '').trim();
-  return detail
-    ? `${providerLabel(provider)} rejected this request. ${detail}`
-    : `${providerLabel(provider)} rejected this request.`;
+  detail: string,
+): AgentRuntimeError {
+  const summary = `${providerLabel(provider)} rejected this request`;
+  return {
+    code: 'invalid_request',
+    ...(detail
+      ? {
+          message: `${summary} with an error: ${detail}`,
+          providerDetail: detail,
+        }
+      : { message: `${summary}.` }),
+    retryable: false,
+  };
 }
 
 function classifyProviderHttpStatus(
   provider: ProviderRuntimeName,
   status: number | undefined,
   code: string | undefined,
-  message: string,
+  detail: string,
 ): AgentRuntimeError | undefined {
   if (status === 401) {
     return {
@@ -2708,16 +2718,12 @@ function classifyProviderHttpStatus(
   ) {
     return {
       code: 'api_error',
-      message: transientProviderMessage(provider, status, code, message),
+      message: transientProviderMessage(provider, status, code, detail),
       retryable: true,
     };
   }
   if (status !== undefined && status >= 400 && status < 500) {
-    return {
-      code: 'invalid_request',
-      message: deterministicRequestMessage(provider, message),
-      retryable: false,
-    };
+    return rejectedRequestError(provider, detail);
   }
   return undefined;
 }
@@ -2726,7 +2732,7 @@ function classifyProviderErrorCode(
   provider: ProviderRuntimeName,
   status: number | undefined,
   code: string | undefined,
-  message: string,
+  detail: string,
 ): AgentRuntimeError | undefined {
   if (code && AUTHENTICATION_ERROR_CODES.has(code)) {
     return {
@@ -2745,16 +2751,12 @@ function classifyProviderErrorCode(
   if (code && TRANSIENT_ERROR_CODES.has(code)) {
     return {
       code: 'api_error',
-      message: transientProviderMessage(provider, status, code, message),
+      message: transientProviderMessage(provider, status, code, detail),
       retryable: true,
     };
   }
   if (code && DETERMINISTIC_REQUEST_ERROR_CODES.has(code)) {
-    return {
-      code: 'invalid_request',
-      message: deterministicRequestMessage(provider, message),
-      retryable: false,
-    };
+    return rejectedRequestError(provider, detail);
   }
   return undefined;
 }
@@ -2765,6 +2767,7 @@ function classifyProviderErrorMessage(
   status: number | undefined,
   code: string | undefined,
   message: string,
+  detail: string,
 ): AgentRuntimeError | undefined {
   if (isProviderConnectionError(provider, error, message)) {
     return {
@@ -2810,11 +2813,7 @@ function classifyProviderErrorMessage(
       message,
     )
   ) {
-    return {
-      code: 'invalid_request',
-      message: deterministicRequestMessage(provider, message),
-      retryable: false,
-    };
+    return rejectedRequestError(provider, detail);
   }
   if (
     /(?:rate limit|server error|service unavailable|temporarily unavailable|too many requests|overloaded)/i.test(
@@ -2823,7 +2822,7 @@ function classifyProviderErrorMessage(
   ) {
     return {
       code: 'api_error',
-      message: transientProviderMessage(provider, status, code, message),
+      message: transientProviderMessage(provider, status, code, detail),
       retryable: true,
     };
   }
@@ -2836,12 +2835,21 @@ function classifyProviderFailure(
 ): AgentRuntimeError {
   const status = providerErrorStatus(error);
   const code = providerErrorCode(error);
+  // Matched against, never shown: it can be a whole JSON or HTML body.
   const message = safeErrorMessage(error);
+  const detail = redactAndTruncateErrorMessage(apiErrorDetail(error));
 
   const classified =
-    classifyProviderHttpStatus(provider, status, code, message) ??
-    classifyProviderErrorCode(provider, status, code, message) ??
-    classifyProviderErrorMessage(provider, error, status, code, message);
+    classifyProviderHttpStatus(provider, status, code, detail) ??
+    classifyProviderErrorCode(provider, status, code, detail) ??
+    classifyProviderErrorMessage(
+      provider,
+      error,
+      status,
+      code,
+      message,
+      detail,
+    );
   if (classified) {
     return classified;
   }
@@ -2850,7 +2858,8 @@ function classifyProviderFailure(
   // transports can terminate without carrying an HTTP status or provider code.
   return {
     code: 'api_error',
-    message,
+    message:
+      detail || `${providerLabel(provider)} returned an unexpected error.`,
     retryable: true,
   };
 }

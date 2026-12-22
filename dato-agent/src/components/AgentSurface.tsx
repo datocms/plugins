@@ -200,6 +200,8 @@ export type AgentMessageEntry = {
   timestampLabel?: string;
   streaming?: boolean;
   error?: string | boolean;
+  /** The provider's own words at the end of `error`, shown as code */
+  errorProviderDetail?: string;
   interrupted?: boolean;
   /**
    * Host-authored terminal notice persisted with the assistant message but

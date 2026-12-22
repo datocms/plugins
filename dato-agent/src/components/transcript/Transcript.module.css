@@ -29,6 +29,12 @@
   margin: 0;
 }
 
+/* What the AI provider said in an error, apart from the plugin's own words */
+.errorDetail {
+  font-size: var(--monospaced-font-size);
+  overflow-wrap: anywhere;
+}
+
 /* A user message: a bubble at the right, its error under it */
 .userTurn {
   display: flex;
