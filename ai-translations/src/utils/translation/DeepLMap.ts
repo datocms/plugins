@@ -37,27 +37,19 @@ const DEFAULT_VARIANTS: Record<string, string> = {
 };
 
 /*
- * Which variant is closest to a region that DeepL lacks. The groups are from
- * Unicode CLDR 49.1: `languageMatching` ($enUS, $americas) in
+ * The variant closest to a region that DeepL lacks, for the locales that
+ * DatoCMS offers. From the `languageMatching` rules of Unicode CLDR 49.1:
  * https://github.com/unicode-org/cldr/blob/release-49-1/common/supplemental/languageInfo.xml
- * and the regions of the Americas (019) in supplementalData.xml next to it.
  * © Unicode, Inc., https://www.unicode.org/license.txt
  */
-const US_ENGLISH_REGIONS = 'AS CA GU MH MP PH PR UM US VI'.split(' ');
-const AMERICAS_REGIONS =
-  'AG AI AR AW BB BL BM BO BQ BR BS BV BZ CA CL CO CR CU CW DM DO EC FK GD GF GL GP GS GT GY HN HT JM KN KY LC MF MQ MS MX NI PA PE PM PR PY SR SV SX TC TT US UY VC VE VG VI'.split(
-    ' ',
-  );
-
-/** The variant for the regions of a group, and for all the others. */
-const REGION_GROUPS: Record<
-  string,
-  { regions: string[]; inside: string; outside: string }
-> = {
-  en: { regions: US_ENGLISH_REGIONS, inside: 'en-US', outside: 'en-GB' },
-  es: { regions: AMERICAS_REGIONS, inside: 'es-419', outside: 'es-ES' },
-  pt: { regions: AMERICAS_REGIONS, inside: 'pt-BR', outside: 'pt-PT' },
+const CLOSEST_VARIANTS: Record<string, string> = {
+  de: 'de-DE',
+  en: 'en-GB',
+  es: 'es-419',
+  fr: 'fr-FR',
+  pt: 'pt-PT',
 };
+const US_ENGLISH_REGIONS = ['AS', 'CA', 'GU', 'MH', 'MP', 'PH', 'UM', 'VI'];
 
 /**
  * How a project locale maps to DeepL:
@@ -106,18 +98,18 @@ const expand = (locale: string): Intl.Locale | null => {
   }
 };
 
-/**
- * The variant closest to a locale that DeepL lacks. CLDR has no groups for
- * French and German: they get the variant of the main region (fr-FR, de-DE).
- */
-const closestVariant = (locale: Intl.Locale, variants: string[]): string => {
-  const base = locale.language;
-  const group = REGION_GROUPS[base];
-  const closest = group
-    ? group.regions.includes(locale.region ?? '')
-      ? group.inside
-      : group.outside
-    : `${base}-${expand(base)?.region}`;
+/** The variant closest to a locale that DeepL lacks. */
+const closestVariant = (
+  { language, region = '' }: Intl.Locale,
+  variants: string[],
+): string => {
+  const isUsEnglish = language === 'en' && US_ENGLISH_REGIONS.includes(region);
+  const isEuropeanSpanish = language === 'es' && region === 'GQ';
+  const closest = isUsEnglish
+    ? 'en-US'
+    : isEuropeanSpanish
+      ? 'es-ES'
+      : CLOSEST_VARIANTS[language];
   return variants.includes(closest) ? closest : variants[0];
 };
 
@@ -284,17 +276,6 @@ export const areSameChoices = (
   );
 };
 
-const languageNames = new Intl.DisplayNames(['en'], { type: 'language' });
-
-/** The English name of a DeepL language: "en-GB" → "British English". */
-export function deepLLanguageName(code: string): string {
-  try {
-    return languageNames.of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
-
 /** What a translation screen says about the picked target locales. */
 export interface DeepLTargetNote {
   message: string;
@@ -329,7 +310,7 @@ export function deepLTargetNote(
     const written = effectiveVariant(target.code);
     // "fr" stays "fr": DeepL doesn't say which French it writes
     if (target.match === 'exact' || written === locale) continue;
-    substitutions.push(`${name} as ${deepLLanguageName(written)}`);
+    substitutions.push(`${name} as ${formatLocaleLabel(written)}`);
     if (target.match === 'closest' && !target.isChosen) isWarning = true;
   }
 

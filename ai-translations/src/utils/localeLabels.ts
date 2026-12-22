@@ -23,6 +23,14 @@ export function formatLocaleWithCode(localeCode: string): string {
   return `${name} [${localeCode}]`;
 }
 
+// "standard" names the region apart from the language: "English (United
+// Kingdom)", not "British English"
+const localeNames = new Intl.DisplayNames(['en'], {
+  type: 'language',
+  languageDisplay: 'standard',
+  fallback: 'none',
+});
+
 /**
  * Resolves a BCP 47 locale tag to a friendly English label using only the
  * `Intl.DisplayNames` API. Plain string, no markup — render the locale code
@@ -31,6 +39,7 @@ export function formatLocaleWithCode(localeCode: string): string {
  * - `"en"` → `"English"`
  * - `"es-ES"` → `"Spanish (Spain)"`
  * - `"pt-BR"` → `"Portuguese (Brazil)"`
+ * - `"zh-Hant"` → `"Chinese (Traditional)"`
  *
  * Falls back to the input on environments without `Intl.DisplayNames` or
  * for malformed tags, so it's safe to call on arbitrary user data.
@@ -40,22 +49,7 @@ export function formatLocaleWithCode(localeCode: string): string {
  */
 export function formatLocaleLabel(localeCode: string): string {
   try {
-    const [lang, region] = localeCode.split('-');
-    if (!lang) return localeCode;
-
-    const languageName = new Intl.DisplayNames(['en'], {
-      type: 'language',
-    }).of(lang);
-    if (!languageName) return localeCode;
-
-    if (region) {
-      const regionName = new Intl.DisplayNames(['en'], { type: 'region' }).of(
-        region.toUpperCase(),
-      );
-      if (regionName) return `${languageName} (${regionName})`;
-    }
-
-    return languageName;
+    return localeNames.of(localeCode) ?? localeCode;
   } catch {
     return localeCode;
   }

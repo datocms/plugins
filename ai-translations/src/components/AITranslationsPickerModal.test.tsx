@@ -148,7 +148,7 @@ describe('AITranslationsPickerModal', () => {
     );
     expect(
       await screen.findByText(
-        'DeepL writes English (Australia) as British English.',
+        'DeepL writes English (Australia) as English (United Kingdom).',
       ),
     ).toBeInTheDocument();
   });

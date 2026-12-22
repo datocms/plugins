@@ -210,7 +210,7 @@ export interface DeepLConfigProps {
   setDeeplGlossaryPairs: (value: string) => void;
   deeplLocales: DeepLLocaleChoices;
   setDeeplLocales: (value: DeepLLocaleChoices) => void;
-  /** The DeepL languages of the saved settings. */
+  /** The regional mappings of the saved settings. */
   savedDeeplLocales: DeepLLocaleChoices;
   deeplTargets: readonly string[];
   siteLocales: ApiTypes.Site['locales'];

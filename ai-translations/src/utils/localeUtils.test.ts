@@ -158,4 +158,16 @@ describe('localeUtils.ts', () => {
       expect(formatLocaleLabel('')).toBe('');
     });
   });
+
+  it('names the script or the region of a locale', () => {
+    expect(formatLocaleWithCode('zh-Hant')).toBe(
+      'Chinese (Traditional) [zh-Hant]',
+    );
+    expect(formatLocaleWithCode('en-GB')).toBe(
+      'English (United Kingdom) [en-GB]',
+    );
+    expect(formatLocaleWithCode('es-419')).toBe(
+      'Spanish (Latin America) [es-419]',
+    );
+  });
 });

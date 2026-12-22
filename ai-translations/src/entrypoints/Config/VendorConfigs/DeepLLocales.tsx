@@ -13,7 +13,6 @@ import { formatLocaleWithCode } from '../../../utils/localeUtils';
 import {
   type DeepLLocaleChoices,
   type DeepLTarget,
-  deepLLanguageName,
   effectiveVariant,
   resolveDeepLTarget,
 } from '../../../utils/translation/DeepLMap';
@@ -27,7 +26,7 @@ const defaultOption = (locale: string) => {
     label:
       variant === code
         ? "DeepL's default"
-        : `DeepL's default (${deepLLanguageName(variant)})`,
+        : `DeepL's default: ${formatLocaleWithCode(variant)}`,
   };
 };
 
@@ -35,15 +34,15 @@ const optionsOf = (locale: string, target: DeepLTarget) => [
   ...(target.match === 'default' ? [defaultOption(locale)] : []),
   ...target.variants.map((code) => ({
     value: code,
-    label: deepLLanguageName(code),
+    label: formatLocaleWithCode(code),
   })),
 ];
 
 /** What the list says about a locale with nothing to pick. */
 const factOf = (target: DeepLTarget): string => {
   if (target.match === 'unsupported') return 'Not supported by DeepL';
-  const name = deepLLanguageName(target.code);
-  return target.match === 'base' ? `${name} (no regional variants)` : name;
+  const name = formatLocaleWithCode(target.code);
+  return target.match === 'base' ? `${name}, no regional variants` : name;
 };
 
 interface DeepLLocalesProps {
@@ -93,7 +92,7 @@ export default function DeepLLocales({
 
   return (
     <Page.Section>
-      <Page.SectionTitle>DeepL languages</Page.SectionTitle>
+      <Page.SectionTitle>Locale regional mappings</Page.SectionTitle>
       {picks.map(({ locale, target }) => (
         <FieldWrapper
           key={locale}
@@ -109,7 +108,7 @@ export default function DeepLLocales({
             options={optionsOf(locale, target)}
             acceptValueNotIncludedInOptions={(value) => ({
               value,
-              label: deepLLanguageName(value),
+              label: formatLocaleWithCode(value),
             })}
             clearable={false}
             isSearchable={false}

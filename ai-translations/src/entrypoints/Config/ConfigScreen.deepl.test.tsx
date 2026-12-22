@@ -1,4 +1,4 @@
-/** The DeepL languages through the settings screen: Save and what it saves. */
+/** The locale regional mappings through the settings screen: Save and what it saves. */
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { RenderConfigScreenCtx } from 'datocms-plugin-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -60,7 +60,7 @@ async function renderScreen(
 const saveButton = () => screen.getByRole('button', { name: 'Save' });
 const isSaveOff = () => saveButton().getAttribute('aria-disabled') === 'true';
 
-describe('ConfigScreen, DeepL languages', () => {
+describe('ConfigScreen, locale regional mappings', () => {
   beforeEach(() => stubDeepL(DEEPL_TARGETS));
   afterEach(() => vi.unstubAllGlobals());
 
@@ -92,6 +92,8 @@ describe('ConfigScreen, DeepL languages', () => {
     expect(
       screen.getByLabelText('Translate English (Australia) [en-AU] as'),
     ).toBeInTheDocument();
-    expect(screen.getByText('British English')).toBeInTheDocument();
+    expect(
+      screen.getByText('English (United Kingdom) [en-GB]'),
+    ).toBeInTheDocument();
   });
 });

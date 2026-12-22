@@ -61,7 +61,6 @@ describe('resolveDeepLTarget', () => {
     ['es-MX', 'es-419', 'closest'],
     ['es-GQ', 'es-ES', 'closest'],
     ['pt-AO', 'pt-PT', 'closest'],
-    ['pt-US', 'pt-BR', 'closest'],
     ['fr-BE', 'fr-FR', 'closest'],
     ['de-AT', 'de-DE', 'closest'],
     // More detail than DeepL's tag
@@ -163,7 +162,7 @@ describe('deepLTargetNote', () => {
   it('warns about a match that nobody confirmed', () => {
     expect(deepLTargetNote(['en-AU', 'es-MX'], { vendor: 'deepl' })).toEqual({
       message:
-        'DeepL writes English (Australia) as British English and Spanish (Mexico) as Latin American Spanish.',
+        'DeepL writes English (Australia) as English (United Kingdom) and Spanish (Mexico) as Spanish (Latin America).',
       isWarning: true,
     });
   });
@@ -176,7 +175,7 @@ describe('deepLTargetNote', () => {
       }),
     ).toEqual({
       message:
-        'DeepL writes English (Australia) as British English and English as American English.',
+        'DeepL writes English (Australia) as English (United Kingdom) and English as English (United States).',
       isWarning: false,
     });
   });
@@ -195,7 +194,7 @@ describe('deepLTargetNote', () => {
         deeplLocales: { 'pt-BR': 'pt-PT' },
       }),
     ).toEqual({
-      message: 'DeepL writes Portuguese (Brazil) as European Portuguese.',
+      message: 'DeepL writes Portuguese (Brazil) as Portuguese (Portugal).',
       isWarning: false,
     });
   });
