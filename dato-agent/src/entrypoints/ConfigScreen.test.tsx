@@ -518,6 +518,27 @@ describe('ConfigScreen', () => {
     vi.unstubAllGlobals();
   });
 
+  it.each([
+    'https://llm.example.com/anthropic/v1/messages',
+    'https://llm.example.com/anthropic/',
+  ])('shows where the requests go for %s', async (url) => {
+    const { ctx } = createCtx({
+      parameters: { ...PARAMETERS, provider: 'anthropic-compatible' },
+    });
+    render(<ConfigScreen ctx={ctx} />);
+    expect(
+      screen.getByText(/^Paste the full URL of the Messages endpoint/),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Endpoint URL*'), {
+      target: { value: url },
+    });
+    expect(
+      screen.getByText(
+        /^Requests go to https:\/\/llm\.example\.com\/anthropic\/v1\/messages\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('can test again after an edit and its undo during a test', async () => {
     let isStalled = true;
     vi.stubGlobal(

@@ -19,6 +19,9 @@ const AUTH_HEADER_OPTIONS = ENDPOINT_AUTH_HEADERS.map((value) => ({
 export default function CustomEndpointFields(props: EndpointFieldsProps) {
   const { attempted, canEdit, config, saving, setConfig } = props;
   const disabled = !canEdit || saving;
+  const { baseUrl, error: urlError } = parseEndpointUrl(
+    config.customEndpointUrl,
+  );
   const change = (changes: Parameters<typeof withCustomEndpoint>[1]) =>
     setConfig((current) => withCustomEndpoint(current, changes));
 
@@ -27,16 +30,16 @@ export default function CustomEndpointFields(props: EndpointFieldsProps) {
       <FieldWrapper
         label="Endpoint URL"
         required
-        hint="The base URL, without /v1/messages. Messages and project content are sent to this host."
-        error={
-          attempted
-            ? parseEndpointUrl(config.customEndpointUrl).error
-            : undefined
-        }
+        hint={`${
+          baseUrl
+            ? `Requests go to ${baseUrl}/v1/messages.`
+            : 'Paste the full URL of the Messages endpoint, or its base URL.'
+        } Messages and project content are sent to this host.`}
+        error={attempted ? urlError : undefined}
       >
         <StringInput
           value={config.customEndpointUrl}
-          placeholder="https://llm.example.com/anthropic"
+          placeholder="https://llm.example.com/v1/messages"
           autoComplete="off"
           spellCheck={false}
           disabled={disabled}
@@ -45,6 +48,10 @@ export default function CustomEndpointFields(props: EndpointFieldsProps) {
       </FieldWrapper>
       <FieldWrapper
         hint="Only for a public host that doesn’t allow browser requests (CORS). The API key, messages and project content then pass through DatoCMS’ proxy, which has no uptime guarantee."
+        docs={{
+          label: 'About the DatoCMS CORS proxy',
+          to: 'https://www.datocms.com/docs/plugin-sdk/cors-issues-for-datocms-plugins#datocms-cors-proxy-for-plugins',
+        }}
         error={corsProxyError(config)}
       >
         <SwitchInput

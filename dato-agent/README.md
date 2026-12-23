@@ -59,7 +59,7 @@ Access-Control-Allow-Headers: Authorization, X-Api-Key, Content-Type, Anthropic-
 #### Set it up
 
 1. In the plugin settings, pick **Anthropic-compatible endpoint** as the **Provider**.
-2. Enter the **Endpoint URL** without `/v1/messages`, for example `https://llm.example.com/anthropic`.
+2. Paste the **Endpoint URL**: the full one, such as `https://llm.example.com/anthropic/v1/messages`, or its base URL without `/v1/messages`. The field shows the address that the requests go to.
 3. Choose the **API key header** that the endpoint expects and paste the **API key**. Use a key with limited access and a spending limit if you can: it's used by the browser of everyone who uses the agent.
 4. Enter the **Model ID** exactly as the endpoint expects it, including any prefix. The plugin doesn't load a list of models from custom endpoints.
 5. Click **Test connection**. It sends a few short requests, without project data, to check access, streaming and tool use. It also finds the output limit to use, and whether the endpoint accepts reasoning effort and prompt caching.
@@ -71,7 +71,7 @@ Messages and project content are sent to the endpoint. Your DatoCMS access token
 
 #### If the host can't send CORS headers
 
-Turn on **Use the DatoCMS CORS proxy** (off by default), then test again. Before you do, note that:
+Turn on **Use the [DatoCMS CORS proxy](https://www.datocms.com/docs/plugin-sdk/cors-issues-for-datocms-plugins#datocms-cors-proxy-for-plugins)** (off by default), then test again. Before you do, note that:
 
 - The API key, messages and project content pass through DatoCMS' proxy, which has no uptime guarantee.
 - The host must be reachable from the public internet, not only from a private network or VPN.
