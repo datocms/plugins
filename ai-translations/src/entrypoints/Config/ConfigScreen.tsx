@@ -1114,7 +1114,7 @@ export default function ConfigScreen({ ctx }: { ctx: RenderConfigScreenCtx }) {
   const nextDeeplLocales =
     vendor === 'deepl'
       ? choicesToSave(siteLocales, deeplLocales, deeplTargets)
-      : savedDeeplLocales;
+      : onlyLocales(savedDeeplLocales, siteLocales);
   const nextDeeplStyles = onlyLocales(deeplStyles, siteLocales);
   const saveDisabled = saveDisabledReason(
     credentialReason,
