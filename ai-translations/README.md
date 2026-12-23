@@ -23,7 +23,7 @@ Your project needs at least two locales. DeepL is the fastest and cheapest choic
 
 API keys are saved in the plugin settings and used from each editor's browser, so treat them as visible to your team. Use a dedicated key, and restrict it where the provider allows.
 
-The settings also let you turn off the sidebar panel or the table action, exclude models, roles or fields under **Exclusions**, and edit the prompt or limit the translated field types under **Advanced**. See [docs/Providers.md](docs/Providers.md) for each provider's options, DeepL glossaries and the prompt.
+The settings also let you turn off the sidebar panel or the table action, exclude models, roles or fields under **Exclusions**, and edit the prompt or limit the translated field types under **Advanced**. See [docs/Providers.md](docs/Providers.md) for each provider's options, DeepL's regional variants, glossaries and style rules, and the prompt.
 
 ## Translate a field
 

@@ -1,6 +1,6 @@
 import { viaCorsProxy } from '@/utils/corsProxy';
-import { formatLocaleLabel } from '@/utils/localeLabels';
-import { isStyleNotFound, STYLE_ERROR_LEAD } from '../DeepLStyles';
+import { styleRulesError } from '../checkDeepLStyles';
+import { isStyleNotFound } from '../DeepLStyles';
 import {
   ProviderRequestControl,
   retryAfterMs,
@@ -559,11 +559,7 @@ export default class DeepLProvider implements TranslationProvider {
   ): void {
     if (!opts.styleId || !raw) return;
     if (!isStyleNotFound(this.extractDeepLErrorMessage(raw, ''))) return;
-    throw new ProviderError(
-      `${STYLE_ERROR_LEAD} ${formatLocaleLabel(opts.originalTargetLocale ?? opts.targetLang)} were deleted, or are for another language. Pick others in the plugin settings.`,
-      400,
-      'deepl',
-    );
+    throw styleRulesError([opts.originalTargetLocale ?? opts.targetLang]);
   }
 
   /**

@@ -34,6 +34,7 @@ import {
 } from 'react';
 import { keepEnterInSelects } from '@/components/BulkTranslations/keepEnterInSelects';
 import { defaultPrompt } from '@/prompts/DefaultPrompt';
+import { formatList, formatLocaleLabel } from '@/utils/localeLabels';
 import { useBusyFocus } from '@/utils/retryFocus';
 import { listRelevantAnthropicModels } from '@/utils/translation/AnthropicModels';
 import {
@@ -41,12 +42,14 @@ import {
   choicesToSave,
   type DeepLLocaleChoices,
   onlyLocales,
+  resolveDeepLTarget,
 } from '@/utils/translation/DeepLMap';
 import {
   DEEPL_DEFAULT_IGNORE_TAGS,
   DEEPL_DEFAULT_NON_SPLITTING_TAGS,
   DEEPL_DEFAULT_SPLITTING_TAGS,
 } from '@/utils/translation/DeepLSettings';
+import { unusableStyleLocales } from '@/utils/translation/DeepLStyles';
 import { listRelevantGeminiModels } from '@/utils/translation/GeminiModels';
 import { listRelevantOpenAIModels } from '@/utils/translation/OpenAIModels';
 import styles from './Config.module.css';
@@ -86,6 +89,10 @@ import {
 } from './VendorConfigs/ModelSelectField';
 // Vendor configuration components
 import OpenAIConfig from './VendorConfigs/OpenAIConfig';
+import {
+  type LoadedDeepLStyles,
+  useDeepLStyles,
+} from './VendorConfigs/useDeepLStyles';
 import { useDeepLTargets } from './VendorConfigs/useDeepLTargets';
 import YandexConfig from './VendorConfigs/YandexConfig';
 
@@ -382,14 +389,21 @@ function missingCredentialReason(
 
 /**
  * Why Save is off: a missing credential first (it says what to do), then no
- * change. Nothing while it saves (the button is busy instead).
+ * change, then style rules that would fail every translation into a locale.
+ * Nothing while it saves (the button is busy instead).
  */
 function saveDisabledReason(
   credentialReason: string | undefined,
   isFormDirty: boolean,
+  unusableStyles: readonly string[],
 ): { reason: string } | undefined {
   if (credentialReason) return { reason: credentialReason };
   if (!isFormDirty) return { reason: 'There are no changes to save.' };
+  if (unusableStyles.length > 0) {
+    return {
+      reason: `DeepL can't use the style rules for ${formatList(unusableStyles.map(formatLocaleLabel))}. Pick others or clear them first.`,
+    };
+  }
   return undefined;
 }
 
@@ -621,6 +635,7 @@ type VendorSettingsProps = {
   siteLocales: ApiTypes.Site['locales'];
   savedDeeplLocales: DeepLLocaleChoices;
   deeplTargets: readonly string[];
+  loadedDeeplStyles: LoadedDeepLStyles;
   /** The toast of a finished action, such as a passed credentials test. */
   notice: RenderConfigScreenCtx['notice'];
 };
@@ -633,6 +648,7 @@ function VendorSettings({
   siteLocales,
   savedDeeplLocales,
   deeplTargets,
+  loadedDeeplStyles,
   notice,
 }: VendorSettingsProps) {
   switch (vendorConfig.vendor) {
@@ -692,6 +708,7 @@ function VendorSettings({
           savedDeeplLocales={savedDeeplLocales}
           deeplStyles={vendorConfig.deeplStyles}
           setDeeplStyles={vendorActions.setDeeplStyles}
+          loadedDeeplStyles={loadedDeeplStyles}
           deeplTargets={deeplTargets}
           siteLocales={siteLocales}
           notice={notice}
@@ -1114,8 +1131,12 @@ export default function ConfigScreen({ ctx }: { ctx: RenderConfigScreenCtx }) {
   const nextDeeplLocales =
     vendor === 'deepl'
       ? choicesToSave(siteLocales, deeplLocales, deeplTargets)
-      : savedDeeplLocales;
+      : onlyLocales(savedDeeplLocales, siteLocales);
   const nextDeeplStyles = onlyLocales(deeplStyles, siteLocales);
+  const loadedDeeplStyles = useDeepLStyles(
+    vendor === 'deepl' ? deeplApiKey : '',
+    deeplUseFree,
+  );
   const saveDisabled = saveDisabledReason(
     credentialReason,
     isFormDirty ||
@@ -1128,6 +1149,16 @@ export default function ConfigScreen({ ctx }: { ctx: RenderConfigScreenCtx }) {
         nextDeeplStyles,
         onlyLocales(pluginParams.deeplStyles ?? {}, siteLocales),
       ),
+    // Lists that didn't load can't be checked: they don't block other changes
+    loadedDeeplStyles.status === 'success'
+      ? unusableStyleLocales(
+          siteLocales,
+          deeplStyles,
+          loadedDeeplStyles.styles,
+          (locale) =>
+            resolveDeepLTarget(locale, deeplLocales, deeplTargets).code,
+        )
+      : [],
   );
   // While Save is busy it is disabled, which drops its focus: once the save
   // ends, Save takes it back. After a failure (the host's alert) it is
@@ -1242,6 +1273,7 @@ export default function ConfigScreen({ ctx }: { ctx: RenderConfigScreenCtx }) {
         siteLocales={siteLocales}
         savedDeeplLocales={savedDeeplLocales}
         deeplTargets={deeplTargets}
+        loadedDeeplStyles={loadedDeeplStyles}
         notice={ctx.notice}
       />
 

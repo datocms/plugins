@@ -148,6 +148,39 @@ describe('testEndpoint', () => {
       });
     }, 20_000);
 
+    it.each([
+      [128_000, 64_000],
+      [20_000, 20_000],
+    ])(
+      'uses the documented limit of %i, whatever is refused once',
+      async (documented, used) => {
+        let failures = 2;
+        const fetchMock = stubFlakyGateway(() => {
+          if (failures-- > 0) throw new TypeError('Failed to fetch');
+          return undefined;
+        });
+        const test = () =>
+          testEndpoint(
+            vercel,
+            'vendor/model',
+            undefined,
+            undefined,
+            documented,
+          );
+        // An outage fails the test: it doesn't save a lower limit
+        await expect(test()).resolves.toMatchObject({ ok: false });
+        await expect(test()).resolves.toMatchObject({
+          ok: true,
+          capabilities: { maxOutputTokens: used },
+        });
+        const limits = fetchMock.mock.calls.map(
+          ([, init]) => JSON.parse(String(init.body)).max_tokens,
+        );
+        expect(new Set(limits)).toEqual(new Set([used]));
+      },
+      20_000,
+    );
+
     it('fails as unreachable when every request is refused', async () => {
       stubFlakyGateway(() => {
         throw new TypeError('Failed to fetch');

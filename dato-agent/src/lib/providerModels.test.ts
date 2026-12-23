@@ -204,6 +204,15 @@ describe('provider model discovery', () => {
     );
   });
 
+  it('picks only a recommended model of a gateway by default', () => {
+    const other = { id: 'a/other', label: 'Other', reasoningEfforts: [] };
+    const recommended = { ...other, id: 'b/good', recommended: true };
+    expect(preferredProviderModel('vercel', [other, recommended])?.id).toBe(
+      'b/good',
+    );
+    expect(preferredProviderModel('openrouter', [other])).toBeUndefined();
+  });
+
   it('paginates Anthropic models and uses returned capabilities and labels', async () => {
     const fetchModels = vi
       .fn<typeof fetch>()

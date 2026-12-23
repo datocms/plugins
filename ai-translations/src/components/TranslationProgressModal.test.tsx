@@ -582,6 +582,30 @@ describe('TranslationProgressModal', () => {
     );
   });
 
+  it('stops before it loads any record when DeepL can’t use the style rules', async () => {
+    mocks.getProvider.mockReturnValue({ vendor: 'deepl' });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ style_rules: [] }))),
+    );
+    Object.assign(pluginParams, {
+      vendor: 'deepl',
+      deeplApiKey: 'key',
+      deeplStyles: { it: 'deleted' },
+    });
+    try {
+      renderModal();
+      await waitForClose();
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'The style rules picked for Italian were deleted, or are for another language.',
+      );
+      expect(mocks.loadRecordBatches).not.toHaveBeenCalled();
+    } finally {
+      Object.assign(pluginParams, { vendor: 'openai', deeplStyles: undefined });
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('attributes fetch failures to DatoCMS without counting the fatal message as a failed record', async () => {
     mocks.loadRecordBatches.mockImplementation(async function* () {
       yield batch([record('r1')]);
