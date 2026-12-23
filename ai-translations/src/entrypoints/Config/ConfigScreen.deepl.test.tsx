@@ -31,15 +31,16 @@ async function renderScreen(
   locales: string[],
   deeplLocales?: Record<string, string>,
   deeplStyles?: Record<string, string>,
+  vendor = 'deepl',
 ) {
   const updatePluginParameters = vi.fn().mockResolvedValue(undefined);
   const ctx = makeCtx<RenderConfigScreenCtx>({
     plugin: {
       attributes: {
         parameters: {
-          vendor: 'deepl',
-          apiKey: '',
-          gptModel: 'None',
+          vendor,
+          apiKey: 'sk-key',
+          gptModel: 'gpt-5',
           deeplApiKey: 'key',
           deeplLocales,
           deeplStyles,
@@ -84,6 +85,11 @@ describe('ConfigScreen, locale regional mappings', () => {
 
   it('leaves Save off for confirmed picks and locales that left the project', async () => {
     await renderScreen(['en-AU'], { 'en-AU': 'en-US', 'es-MX': 'es-419' });
+    expect(isSaveOff()).toBe(true);
+  });
+
+  it('leaves Save off for another vendor when a locale with a pick left the project', async () => {
+    await renderScreen(['en'], { 'en-AU': 'en-GB' }, undefined, 'openai');
     expect(isSaveOff()).toBe(true);
   });
 

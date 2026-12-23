@@ -92,8 +92,8 @@ type RunTally = {
 /**
  * The one alert at the end of a run with failures. When every field failed
  * in the same locales, it names the locales only ("Couldn't translate into
- * German [de]."); otherwise the fields and their locales ("Couldn't
- * translate “Excerpt” into Italian [it] and German [de]."). Then the causes
+ * German."); otherwise the fields and their locales ("Couldn't
+ * translate “Excerpt” into Italian and German."). Then the causes
  * and, when something was translated, what to do next.
  */
 function failureAlert(failures: Failure[], run: RunTally): string {
