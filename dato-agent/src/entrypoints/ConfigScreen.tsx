@@ -1078,7 +1078,11 @@ function ProviderConfigurationFields({
       />
       {isGateway ? (
         // The key resets the test for another gateway
-        <ConnectionTest key={config.provider} {...endpointProps} />
+        <ConnectionTest
+          key={config.provider}
+          {...endpointProps}
+          isModelUnlisted={discovery.models.length > 0 && !selectedModel}
+        />
       ) : (
         <>
           {/* The levels of a Claude model come from the model: they show once

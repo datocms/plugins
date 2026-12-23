@@ -518,6 +518,51 @@ describe('ConfigScreen', () => {
     vi.unstubAllGlobals();
   });
 
+  it('doesn’t test a gateway model that the list of a new key lacks', async () => {
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) =>
+      mockGatewayResponse(
+        new Headers(init.headers),
+        JSON.parse(String(init.body)),
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    modelMocks.listProviderModels.mockResolvedValue([
+      { id: 'vendor/other', label: 'Other', reasoningEfforts: [] },
+    ]);
+    const { ctx } = createCtx({
+      parameters: {
+        ...PARAMETERS,
+        provider: 'openrouter',
+        gateways: {
+          openrouter: {
+            apiKey: 'old-key',
+            model: 'vendor/model',
+            capabilities: {
+              maxOutputTokens: 64_000,
+              reasoning: true,
+              promptCaching: true,
+            },
+          },
+        },
+      },
+    });
+    render(<ConfigScreen ctx={ctx} />);
+    fireEvent.change(screen.getByLabelText('API key*'), {
+      target: { value: 'gateway-key' },
+    });
+    await finishModelDiscovery();
+    // The select shows no model: the old one would be tested unseen
+    expect(shownValue(combobox('Model*'))).not.toContain('vendor/model');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+    await finishModelDiscovery();
+    expect(
+      screen.getByText('Choose a model returned by OpenRouter.'),
+    ).toBeVisible();
+    expect(fetchMock).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
   it.each([
     'https://llm.example.com/anthropic/v1/messages',
     'https://llm.example.com/anthropic/',
