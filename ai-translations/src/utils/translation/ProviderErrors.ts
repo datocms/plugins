@@ -1,4 +1,5 @@
-import type { Logger } from '../logging/Logger';
+import type { Logger } from '@/utils/logging/Logger';
+import { STYLE_ERROR_LEAD } from './DeepLStyles';
 import { providerRetryAfterMs } from './ProviderRequestControl';
 import {
   hasStatusCode,
@@ -792,8 +793,12 @@ export function isFatalProviderError(
   if (
     error.code === 'model' &&
     !includes(error.message, 'unexpected response', 'target language')
-  ) return true;
-  if (vendor === 'deepl' && includes(error.message, 'wrong endpoint')) {
+  )
+    return true;
+  if (
+    vendor === 'deepl' &&
+    includes(error.message, 'wrong endpoint', STYLE_ERROR_LEAD)
+  ) {
     return true;
   }
   if (vendor === 'openai' && includes(error.message, 'verified to stream')) {
@@ -906,6 +911,8 @@ function describeProviderError(
 ): UserFacingError {
   const name = VENDOR_NAMES[vendor] ?? 'The translation service';
   const { message } = error;
+  // Written by the plugin, not by DeepL: it says what to do already
+  if (includes(message, STYLE_ERROR_LEAD)) return { problem: message };
   switch (error.code) {
     case 'quota':
       return {

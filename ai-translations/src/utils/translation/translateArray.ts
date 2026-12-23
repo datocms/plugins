@@ -5,12 +5,12 @@
  * chat models (OpenAI, Gemini, Anthropic).
  */
 
-import { defaultPrompt } from '../../prompts/DefaultPrompt';
-import type { ctxParamsType } from '../../entrypoints/Config/ConfigScreen';
-import { createLogger, type Logger } from '../logging/Logger';
+import type { ctxParamsType } from '@/entrypoints/Config/ConfigScreen';
+import { defaultPrompt } from '@/prompts/DefaultPrompt';
+import { createLogger, type Logger } from '@/utils/logging/Logger';
 import { checkCancellation, isAbortError } from './Cancellation';
 import { resolveGlossaryId } from './DeepLGlossary';
-import { mapDatoToDeepL } from './DeepLMap';
+import { toDeepLSource, toDeepLTarget } from './DeepLMap';
 import {
   DEEPL_DEFAULT_IGNORE_TAGS,
   DEEPL_DEFAULT_NON_SPLITTING_TAGS,
@@ -303,7 +303,7 @@ function parseTranslationResponse(
 /**
  * Builds DeepL request options from the plugin's DeepL settings: formality
  * (a per-call `opts.formality` wins over the saved setting), preserve
- * formatting, the three tag lists, and the resolved glossary.
+ * formatting, the three tag lists, the resolved glossary and the style rules.
  */
 function buildDeepLBatchOptions(
   pluginParams: ctxParamsType,
@@ -312,8 +312,8 @@ function buildDeepLBatchOptions(
   opts: Options,
   providerDebugHooks: ProviderDebugHooks,
 ): BatchTranslationOptions {
-  const target = mapDatoToDeepL(toLocale, 'target');
-  const source = fromLocale ? mapDatoToDeepL(fromLocale, 'source') : undefined;
+  const target = toDeepLTarget(toLocale, pluginParams.deeplLocales);
+  const source = fromLocale ? toDeepLSource(fromLocale) : undefined;
 
   return {
     sourceLang: source,
@@ -334,6 +334,7 @@ function buildDeepLBatchOptions(
       DEEPL_DEFAULT_SPLITTING_TAGS,
     ),
     glossaryId: resolveGlossaryId(pluginParams, fromLocale, toLocale),
+    styleId: pluginParams.deeplStyles?.[toLocale],
     originalSourceLocale: fromLocale,
     originalTargetLocale: toLocale,
     debug: providerDebugHooks,
@@ -515,7 +516,12 @@ async function translateWithChatProvider(
   recordContext: string,
   opts: Options,
 ): Promise<string[]> {
-  const instruction = buildChatInstruction(pluginParams, fromLocale, toLocale, recordContext);
+  const instruction = buildChatInstruction(
+    pluginParams,
+    fromLocale,
+    toLocale,
+    recordContext,
+  );
 
   const encoder = new TextEncoder();
   const segmentBytes = protectedSegments.map(
@@ -654,8 +660,13 @@ export async function translateArray(
       );
     }
 
-    if (out.length !== segments.length || out.some(value => typeof value !== 'string')) {
-      throw new Error('The translation provider returned an incomplete or invalid array. No content was saved.');
+    if (
+      out.length !== segments.length ||
+      out.some((value) => typeof value !== 'string')
+    ) {
+      throw new Error(
+        'The translation provider returned an incomplete or invalid array. No content was saved.',
+      );
     }
 
     // Reinsert tokens after validating output cardinality and placeholders.

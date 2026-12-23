@@ -32,17 +32,23 @@ import {
   useRef,
   useState,
 } from 'react';
-import { keepEnterInSelects } from '../../components/BulkTranslations/keepEnterInSelects';
-import { defaultPrompt } from '../../prompts/DefaultPrompt';
-import { useBusyFocus } from '../../utils/retryFocus';
-import { listRelevantAnthropicModels } from '../../utils/translation/AnthropicModels';
+import { keepEnterInSelects } from '@/components/BulkTranslations/keepEnterInSelects';
+import { defaultPrompt } from '@/prompts/DefaultPrompt';
+import { useBusyFocus } from '@/utils/retryFocus';
+import { listRelevantAnthropicModels } from '@/utils/translation/AnthropicModels';
+import {
+  areSameChoices,
+  choicesToSave,
+  type DeepLLocaleChoices,
+  onlyLocales,
+} from '@/utils/translation/DeepLMap';
 import {
   DEEPL_DEFAULT_IGNORE_TAGS,
   DEEPL_DEFAULT_NON_SPLITTING_TAGS,
   DEEPL_DEFAULT_SPLITTING_TAGS,
-} from '../../utils/translation/DeepLSettings';
-import { listRelevantGeminiModels } from '../../utils/translation/GeminiModels';
-import { listRelevantOpenAIModels } from '../../utils/translation/OpenAIModels';
+} from '@/utils/translation/DeepLSettings';
+import { listRelevantGeminiModels } from '@/utils/translation/GeminiModels';
+import { listRelevantOpenAIModels } from '@/utils/translation/OpenAIModels';
 import styles from './Config.module.css';
 import {
   getVendorLabel,
@@ -80,6 +86,7 @@ import {
 } from './VendorConfigs/ModelSelectField';
 // Vendor configuration components
 import OpenAIConfig from './VendorConfigs/OpenAIConfig';
+import { useDeepLTargets } from './VendorConfigs/useDeepLTargets';
 import YandexConfig from './VendorConfigs/YandexConfig';
 
 // The plugin parameters live in ./ctxParams, free of this screen, so the
@@ -576,7 +583,7 @@ function checkDeepLConfigDirty(
  * it is picked. The three model vendors work alike: they have no hint.
  */
 const VENDOR_HINTS: Partial<Record<VendorType, string>> = {
-  deepl: 'Machine translation with formality and glossaries.',
+  deepl: 'Machine translation with formality, glossaries and style rules.',
   yandex: 'Machine translation.',
 };
 
@@ -612,6 +619,8 @@ type VendorSettingsProps = {
   vendorActions: VendorConfigActions;
   modelLists: Record<'openai' | 'google' | 'anthropic', ModelList>;
   siteLocales: ApiTypes.Site['locales'];
+  savedDeeplLocales: DeepLLocaleChoices;
+  deeplTargets: readonly string[];
   /** The toast of a finished action, such as a passed credentials test. */
   notice: RenderConfigScreenCtx['notice'];
 };
@@ -622,6 +631,8 @@ function VendorSettings({
   vendorActions,
   modelLists,
   siteLocales,
+  savedDeeplLocales,
+  deeplTargets,
   notice,
 }: VendorSettingsProps) {
   switch (vendorConfig.vendor) {
@@ -676,6 +687,12 @@ function VendorSettings({
           setDeeplGlossaryId={vendorActions.setDeeplGlossaryId}
           deeplGlossaryPairs={vendorConfig.deeplGlossaryPairs}
           setDeeplGlossaryPairs={vendorActions.setDeeplGlossaryPairs}
+          deeplLocales={vendorConfig.deeplLocales}
+          setDeeplLocales={vendorActions.setDeeplLocales}
+          savedDeeplLocales={savedDeeplLocales}
+          deeplStyles={vendorConfig.deeplStyles}
+          setDeeplStyles={vendorActions.setDeeplStyles}
+          deeplTargets={deeplTargets}
           siteLocales={siteLocales}
           notice={notice}
         />
@@ -747,6 +764,8 @@ export default function ConfigScreen({ ctx }: { ctx: RenderConfigScreenCtx }) {
     deeplSplittingTags,
     deeplGlossaryId,
     deeplGlossaryPairs,
+    deeplLocales,
+    deeplStyles,
     yandexApiKey,
     yandexFolderId,
   } = vendorConfig;
@@ -1085,7 +1104,31 @@ export default function ConfigScreen({ ctx }: { ctx: RenderConfigScreenCtx }) {
     },
     modelListStatuses[vendor],
   );
-  const saveDisabled = saveDisabledReason(credentialReason, isFormDirty);
+  // The suggested matches count as changes until they are saved, so Save is
+  // there to confirm them.
+  const savedDeeplLocales = pluginParams.deeplLocales ?? {};
+  const deeplTargets = useDeepLTargets(
+    vendor === 'deepl' ? deeplApiKey : '',
+    deeplUseFree,
+  );
+  const nextDeeplLocales =
+    vendor === 'deepl'
+      ? choicesToSave(siteLocales, deeplLocales, deeplTargets)
+      : savedDeeplLocales;
+  const nextDeeplStyles = onlyLocales(deeplStyles, siteLocales);
+  const saveDisabled = saveDisabledReason(
+    credentialReason,
+    isFormDirty ||
+      !areSameChoices(
+        nextDeeplLocales,
+        // A locale that left the project is not a change of the user
+        onlyLocales(savedDeeplLocales, siteLocales),
+      ) ||
+      !areSameChoices(
+        nextDeeplStyles,
+        onlyLocales(pluginParams.deeplStyles ?? {}, siteLocales),
+      ),
+  );
   // While Save is busy it is disabled, which drops its focus: once the save
   // ends, Save takes it back. After a failure (the host's alert) it is
   // enabled again; after a success it is disabled with a reason, which keeps
@@ -1151,6 +1194,8 @@ export default function ConfigScreen({ ctx }: { ctx: RenderConfigScreenCtx }) {
         deeplSplittingTags,
         deeplGlossaryId,
         deeplGlossaryPairs,
+        deeplLocales: nextDeeplLocales,
+        deeplStyles: nextDeeplStyles,
         yandexApiKey,
         yandexFolderId: yandexFolderId.trim(),
         translationFields,
@@ -1195,6 +1240,8 @@ export default function ConfigScreen({ ctx }: { ctx: RenderConfigScreenCtx }) {
           anthropic: anthropicModels,
         }}
         siteLocales={siteLocales}
+        savedDeeplLocales={savedDeeplLocales}
+        deeplTargets={deeplTargets}
         notice={ctx.notice}
       />
 

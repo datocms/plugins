@@ -9,7 +9,7 @@
 import type {
   TranslatableField,
   TranslationReadiness,
-} from '../../utils/translation/BulkTranslationHelpers';
+} from '@/utils/translation/BulkTranslationHelpers';
 
 const NO_MODEL_REASON = 'Pick at least one model first.';
 

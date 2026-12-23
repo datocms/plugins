@@ -3,8 +3,8 @@
  * Shared constants for ConfigScreen and related hooks.
  */
 
-import { defaultPrompt } from '../../prompts/DefaultPrompt';
-import type { VendorId } from '../../utils/translation/types';
+import { defaultPrompt } from '@/prompts/DefaultPrompt';
+import type { VendorId } from '@/utils/translation/types';
 
 /**
  * A mapping from field editor types to their user-friendly labels.

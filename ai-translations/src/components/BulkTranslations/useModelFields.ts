@@ -5,7 +5,7 @@ import {
   type SdkField,
   sortFieldsByLayoutOrder,
   type TranslatableField,
-} from '../../utils/translation/BulkTranslationHelpers';
+} from '@/utils/translation/BulkTranslationHelpers';
 
 /** Includes requests from a previous selection until their SDK promise settles. */
 export const MODEL_FIELD_CONCURRENCY = 4;

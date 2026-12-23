@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import type { ctxParamsType } from '../../entrypoints/Config/ConfigScreen';
+import type { ctxParamsType } from '@/entrypoints/Config/ConfigScreen';
 import { getProvider, isProviderConfigured } from './ProviderFactory';
 
 describe('ProviderFactory', () => {

@@ -6,7 +6,6 @@
 import locale from 'locale-codes';
 import {
   formatLocaleLabel as labelOf,
-  formatLocaleWithCode as labelWithCode,
   formatList as listOf,
 } from './localeLabels';
 
@@ -46,10 +45,6 @@ export function getLocaleName(localeCode: string): string {
 
 // The labels live in ./localeLabels, free of locale-codes, so the plugin entry
 // can use them without loading it.
-export function formatLocaleWithCode(localeCode: string): string {
-  return labelWithCode(localeCode);
-}
-
 export function formatLocaleLabel(localeCode: string): string {
   return labelOf(localeCode);
 }

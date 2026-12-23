@@ -1,9 +1,9 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { dropFocus } from '../../../test/dropFocus';
-import { renderWithCanvas } from '../../../test/renderWithCanvas';
-import YandexProvider from '../../../utils/translation/providers/YandexProvider';
-import { ProviderError } from '../../../utils/translation/types';
+import { dropFocus } from '@/test/dropFocus';
+import { renderWithCanvas } from '@/test/renderWithCanvas';
+import YandexProvider from '@/utils/translation/providers/YandexProvider';
+import { ProviderError } from '@/utils/translation/types';
 import YandexConfig from './YandexConfig';
 
 function renderConfig(apiKey = 'api-key', folderId = '') {

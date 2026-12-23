@@ -4,7 +4,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ctxParamsType } from '../../entrypoints/Config/ConfigScreen';
+import type { ctxParamsType } from '@/entrypoints/Config/ConfigScreen';
 import { tokenize, translateArray } from './translateArray';
 import { ProviderError, type TranslationProvider } from './types';
 

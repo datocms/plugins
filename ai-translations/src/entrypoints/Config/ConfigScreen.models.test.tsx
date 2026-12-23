@@ -1,21 +1,21 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { RenderConfigScreenCtx } from 'datocms-plugin-sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { makeCtx, renderWithCanvas } from '../../test/renderWithCanvas';
-import { listRelevantGeminiModels } from '../../utils/translation/GeminiModels';
-import { listRelevantOpenAIModels } from '../../utils/translation/OpenAIModels';
+import { makeCtx, renderWithCanvas } from '@/test/renderWithCanvas';
+import { listRelevantGeminiModels } from '@/utils/translation/GeminiModels';
+import { listRelevantOpenAIModels } from '@/utils/translation/OpenAIModels';
 import ConfigScreen from './ConfigScreen';
 
 vi.mock('@datocms/cma-client-browser', () => ({
   buildClient: () => ({ roles: { list: async () => [] } }),
 }));
-vi.mock('../../utils/translation/OpenAIModels', () => ({
+vi.mock('@/utils/translation/OpenAIModels', () => ({
   listRelevantOpenAIModels: vi.fn(),
 }));
-vi.mock('../../utils/translation/GeminiModels', () => ({
+vi.mock('@/utils/translation/GeminiModels', () => ({
   listRelevantGeminiModels: vi.fn(),
 }));
-vi.mock('../../utils/translation/AnthropicModels', () => ({
+vi.mock('@/utils/translation/AnthropicModels', () => ({
   listRelevantAnthropicModels: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('./VendorConfigs/DeepLConfig', () => ({ default: () => null }));

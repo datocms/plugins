@@ -20,14 +20,19 @@ import SelectInput from 'datocms-react-ui/SelectInput';
 import StringInput from 'datocms-react-ui/StringInput';
 import SwitchInput from 'datocms-react-ui/SwitchInput';
 import { useEffect, useId, useMemo, useState } from 'react';
-import { useBusyFocus } from '../../../utils/retryFocus';
+import { viaCorsProxy } from '@/utils/corsProxy';
+import { useBusyFocus } from '@/utils/retryFocus';
+import type { DeepLLocaleChoices } from '@/utils/translation/DeepLMap';
 import {
   DEEPL_DEFAULT_IGNORE_TAGS,
   DEEPL_DEFAULT_NON_SPLITTING_TAGS,
   type DeepLFormalitySetting,
-} from '../../../utils/translation/DeepLSettings';
+} from '@/utils/translation/DeepLSettings';
+import type { DeepLStyleChoices } from '@/utils/translation/DeepLStyles';
 import styles from '../Config.module.css';
 import { apiKeyDocs, apiKeyHint } from '../configConstants';
+import DeepLLocales from './DeepLLocales';
+import DeepLStyles from './DeepLStyles';
 import GlossaryPairEditor, {
   glossaryNoOptionsMessage,
   glossaryOptionsFrom,
@@ -82,7 +87,7 @@ async function requestDeepLTest(
   useFreeEndpoint: boolean,
 ): Promise<DeepLTestResponse> {
   const deeplApiUrl = `${getDeepLTestBaseUrl(useFreeEndpoint)}/v2/translate`;
-  const url = `https://cors-proxy.datocms.com/?url=${encodeURIComponent(deeplApiUrl)}`;
+  const url = viaCorsProxy(deeplApiUrl);
 
   const res = await fetch(url, {
     method: 'POST',
@@ -206,6 +211,13 @@ export interface DeepLConfigProps {
   setDeeplGlossaryId: (value: string) => void;
   deeplGlossaryPairs: string;
   setDeeplGlossaryPairs: (value: string) => void;
+  deeplLocales: DeepLLocaleChoices;
+  setDeeplLocales: (value: DeepLLocaleChoices) => void;
+  /** The regional mappings of the saved settings. */
+  savedDeeplLocales: DeepLLocaleChoices;
+  deeplTargets: readonly string[];
+  deeplStyles: DeepLStyleChoices;
+  setDeeplStyles: (value: DeepLStyleChoices) => void;
   siteLocales: ApiTypes.Site['locales'];
   /** Shows a toast (`ctx.notice`): the result of a passed test. */
   notice: (message: string) => unknown;
@@ -236,6 +248,12 @@ export default function DeepLConfig({
   setDeeplGlossaryId,
   deeplGlossaryPairs,
   setDeeplGlossaryPairs,
+  deeplLocales,
+  setDeeplLocales,
+  savedDeeplLocales,
+  deeplTargets,
+  deeplStyles,
+  setDeeplStyles,
   siteLocales,
   notice,
 }: DeepLConfigProps) {
@@ -418,6 +436,14 @@ export default function DeepLConfig({
         />
       </FieldWrapper>
 
+      <DeepLLocales
+        siteLocales={siteLocales}
+        choices={deeplLocales}
+        savedChoices={savedDeeplLocales}
+        onChange={setDeeplLocales}
+        targets={deeplTargets}
+      />
+
       <Page.Section>
         <Page.SectionTitle
           collapse={{ open: showTags, onToggle: () => setShowTags((v) => !v) }}
@@ -516,6 +542,16 @@ export default function DeepLConfig({
           </>
         )}
       </Page.Section>
+
+      <DeepLStyles
+        apiKey={deeplApiKey}
+        useFree={deeplUseFree}
+        siteLocales={siteLocales}
+        choices={deeplStyles}
+        onChange={setDeeplStyles}
+        localeChoices={deeplLocales}
+        targets={deeplTargets}
+      />
     </>
   );
 }

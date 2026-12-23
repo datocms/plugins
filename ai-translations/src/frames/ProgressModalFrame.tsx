@@ -1,8 +1,8 @@
 import type { RenderModalCtx } from 'datocms-plugin-sdk';
 import type { ComponentProps } from 'react';
-import InvalidModalParameters from '../components/InvalidModalParameters';
-import TranslationProgressModal from '../components/TranslationProgressModal';
-import { renderFrame } from '../utils/render';
+import InvalidModalParameters from '@/components/InvalidModalParameters';
+import TranslationProgressModal from '@/components/TranslationProgressModal';
+import { renderFrame } from '@/utils/render';
 
 type TranslationProgressModalParams = ComponentProps<
   typeof TranslationProgressModal

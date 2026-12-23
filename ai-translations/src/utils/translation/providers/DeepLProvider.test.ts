@@ -233,6 +233,79 @@ describe('DeepLProvider', () => {
       expect(body.splitting_tags).toEqual(['br']);
     });
 
+    it('sends the style rules, and explains the ones that DeepL rejects', async () => {
+      const opts = {
+        targetLang: 'EN',
+        originalTargetLocale: 'en',
+        styleId: 's-1',
+      };
+      mockFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify({ translations: [{ text: 'Hello' }] })),
+      );
+      await expect(provider.translateArray(['Ciao'], opts)).resolves.toEqual([
+        'Hello',
+      ]);
+      expect(JSON.parse(mockFetch.mock.calls[0][1].body).style_id).toBe('s-1');
+
+      mockFetch.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            message:
+              'Bad request. Reason: Style Rules s-1 not found for language EN',
+          }),
+          { status: 404 },
+        ),
+      );
+      await expect(provider.translateArray(['Ciao'], opts)).rejects.toThrow(
+        'The style rules picked for English were deleted, or are for another language.',
+      );
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
+
+    it('explains rejected style rules in an error relayed with HTTP 200', async () => {
+      mockFetch.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            message: 'Bad request. Reason: Style Rules s-1 not found',
+          }),
+        ),
+      );
+      await expect(
+        provider.translateArray(['Ciao'], { targetLang: 'EN', styleId: 's-1' }),
+      ).rejects.toThrow('The style rules picked for');
+    });
+
+    it('keeps the style rules when it retries without a rejected glossary', async () => {
+      const json = (body: unknown, status = 200) =>
+        new Response(JSON.stringify(body), { status });
+      mockFetch
+        .mockResolvedValueOnce(
+          json({
+            glossary_id: 'g-1',
+            dictionaries: [{ source_lang: 'it', target_lang: 'en' }],
+          }),
+        )
+        .mockResolvedValueOnce(
+          json({ message: 'Glossary language pair does not match' }, 400),
+        )
+        .mockResolvedValueOnce(
+          json({ message: 'Style Rules s-1 not found' }, 404),
+        );
+      await expect(
+        provider.translateArray(['Ciao'], {
+          sourceLang: 'IT',
+          targetLang: 'EN',
+          glossaryId: 'g-1',
+          styleId: 's-1',
+        }),
+      ).rejects.toThrow('The style rules picked for');
+      const retry = JSON.parse(mockFetch.mock.calls[2][1].body);
+      expect(retry.glossary_id).toBeUndefined();
+      expect(retry.style_id).toBe('s-1');
+      // Never translated again without the rules
+      expect(mockFetch).toHaveBeenCalledTimes(3);
+    });
+
     it('should include glossary_id when provided and glossary matches language pair', async () => {
       mockFetch
         // First call: fetch glossary info

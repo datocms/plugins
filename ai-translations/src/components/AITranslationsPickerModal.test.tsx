@@ -7,9 +7,9 @@ import {
 } from '@testing-library/react';
 import type { RenderModalCtx } from 'datocms-plugin-sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ctxParamsType } from '../entrypoints/Config/ConfigScreen';
-import { makeCtx, renderWithCanvas } from '../test/renderWithCanvas';
-import type { SdkField } from '../utils/translation/BulkTranslationHelpers';
+import type { ctxParamsType } from '@/entrypoints/Config/ConfigScreen';
+import { makeCtx, renderWithCanvas } from '@/test/renderWithCanvas';
+import type { SdkField } from '@/utils/translation/BulkTranslationHelpers';
 import AITranslationsPickerModal, {
   type AITranslationsPickerModalParams,
   PICKER_DISMISSED,
@@ -137,6 +137,20 @@ describe('AITranslationsPickerModal', () => {
       ),
     ).toBeTruthy();
     expect(ctx.resolve).not.toHaveBeenCalled();
+  });
+
+  it('says which variant DeepL writes for a locale that it lacks', async () => {
+    renderModal(
+      {
+        pluginParams: { ...pluginParams, vendor: 'deepl', deeplApiKey: 'key' },
+      },
+      ['en', 'en-AU'],
+    );
+    expect(
+      await screen.findByText(
+        'DeepL writes English (Australia) as English (United Kingdom).',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('keeps the field selects of many models behind a disclosure', async () => {

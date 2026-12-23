@@ -1,7 +1,7 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { renderWithCanvas } from '../../../test/renderWithCanvas';
+import { renderWithCanvas } from '@/test/renderWithCanvas';
 import GlossaryPairEditor, {
   glossaryOptionsFrom,
   parseRows,

@@ -7,7 +7,7 @@
  */
 import BlankSlate from 'datocms-react-ui/BlankSlate';
 import Button from 'datocms-react-ui/Button';
-import { CircleExclamationIcon } from '../icons';
+import { CircleExclamationIcon } from '@/icons';
 import { useCloseOnEscape } from './useCloseOnEscape';
 
 type Props = {

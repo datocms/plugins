@@ -5,8 +5,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-
-const CORS_PROXY = 'https://cors-proxy.datocms.com';
+import { viaCorsProxy } from '@/utils/corsProxy';
 
 /** One language pair of a glossary, with its number of entries. */
 export interface DeepLGlossaryDictionary {
@@ -100,7 +99,7 @@ async function fetchDeepLGlossariesList(
     ? 'https://api-free.deepl.com'
     : 'https://api.deepl.com';
   const deeplApiUrl = `${baseUrl}/v3/glossaries`;
-  const url = `${CORS_PROXY}/?url=${encodeURIComponent(deeplApiUrl)}`;
+  const url = viaCorsProxy(deeplApiUrl);
 
   const res = await fetch(url, {
     method: 'GET',

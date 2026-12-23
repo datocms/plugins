@@ -353,5 +353,43 @@ FR->ES=gls-also-valid`;
         expect(resolveGlossaryId(params, 'en', 'de')).toBe('gls-test');
       });
     });
+
+    describe('variants', () => {
+      it('matches a base-language key for a regional source and target', () => {
+        const params = { deeplGlossaryPairs: 'EN->ES=gls-enes' };
+        expect(resolveGlossaryId(params, 'en-US', 'es-MX')).toBe('gls-enes');
+      });
+
+      it('prefers the most specific key', () => {
+        const params = {
+          deeplGlossaryPairs: 'EN->PT=gls-base\nEN->PT-BR=gls-brazil',
+        };
+        expect(resolveGlossaryId(params, 'en', 'pt-BR')).toBe('gls-brazil');
+        expect(resolveGlossaryId(params, 'en', 'pt-PT')).toBe('gls-base');
+      });
+
+      it('still matches the variant that DeepL writes for a base language', () => {
+        const params = { deeplGlossaryPairs: 'EN->PT-PT=gls-portugal' };
+        expect(resolveGlossaryId(params, 'en', 'pt')).toBe('gls-portugal');
+      });
+
+      it('matches the codes that keys used before', () => {
+        const portuguese = { deeplGlossaryPairs: 'PT-PT->EN=gls-pt' };
+        expect(resolveGlossaryId(portuguese, 'pt', 'en')).toBe('gls-pt');
+        const norwegian = {
+          deeplGlossaryPairs: 'NO->EN=gls-from\nEN->NO=gls-to',
+        };
+        expect(resolveGlossaryId(norwegian, 'no-NO', 'en')).toBe('gls-from');
+        expect(resolveGlossaryId(norwegian, 'en', 'no-NO')).toBe('gls-to');
+      });
+
+      it('follows the variant picked in the settings', () => {
+        const params = {
+          deeplGlossaryPairs: 'DE->EN-GB=gls-british',
+          deeplLocales: { en: 'en-GB' },
+        };
+        expect(resolveGlossaryId(params, 'de', 'en')).toBe('gls-british');
+      });
+    });
   });
 });

@@ -1,8 +1,8 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 import RowList from 'datocms-react-ui/RowList';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { renderWithCanvas } from '../../../test/renderWithCanvas';
-import { PENDING_HINT_THRESHOLD_SECONDS } from '../../../utils/constants';
+import { renderWithCanvas } from '@/test/renderWithCanvas';
+import { PENDING_HINT_THRESHOLD_SECONDS } from '@/utils/constants';
 import {
   type FieldRowState,
   fieldRows,
@@ -52,12 +52,12 @@ describe('TranslationRow', () => {
 
   it('names the locale of a run into one locale', () => {
     renderRow(field(['it', 'done']));
-    expect(rowNamed('Translated into Italian [it]')).toBeInTheDocument();
+    expect(rowNamed('Translated into Italian')).toBeInTheDocument();
   });
 
   it('counts the translated locales and names the ones that failed', () => {
     renderRow(field(['it', 'done'], ['de', 'error'], ['fr', 'done']));
-    const row = rowNamed('Translated into 2 of 3 locales. German [de] failed.');
+    const row = rowNamed('Translated into 2 of 3 locales. German failed.');
     // Partly translated: amber, as in the progress modal.
     expect(row.querySelector('.FeedbackDot--warning')).not.toBeNull();
   });

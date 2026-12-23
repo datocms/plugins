@@ -49,11 +49,7 @@ import {
   buildLocaleSettingsPath,
   buildPluginSettingsPath,
 } from './utils/dashboardPaths';
-import {
-  formatList,
-  formatLocaleLabel,
-  formatLocaleWithCode,
-} from './utils/localeLabels';
+import { formatList, formatLocaleLabel } from './utils/localeLabels';
 import { createLogger } from './utils/logging/Logger';
 import { mount } from './utils/mount';
 import { isProviderConfigured } from './utils/translation/providerCredentials';
@@ -77,6 +73,20 @@ interface TranslationProgressModalParams {
   pluginParams: ctxParamsType;
   itemIds: string[];
   selectedFieldsByModel?: Record<string, string[]>;
+}
+
+/**
+ * The end of a success toast: which locales DeepL wrote in another variant.
+ * A field action has no screen before it runs, so the toast says it.
+ */
+async function targetNoteSuffix(
+  locales: string[],
+  pluginParams: ctxParamsType,
+): Promise<string> {
+  if (pluginParams.vendor !== 'deepl') return '';
+  const { deepLTargetNote } = await import('./utils/translation/DeepLMap');
+  const note = deepLTargetNote(locales, pluginParams);
+  return note ? ` ${note.message}` : '';
 }
 
 /** The translation code, which carries the vendor SDKs, loads on first use. */
@@ -150,25 +160,27 @@ async function errorText(
  * @param ctx - The ctx of the field dropdown action.
  * @param failures - The locales that failed, with their causes.
  * @param targetLocales - The number of locales that the action translated to.
+ * @param localeNote - What DeepL did with the translated locales, if anything.
  */
 function reportAllLocales(
   ctx: ExecuteFieldDropdownActionCtx,
   failures: LocaleFailure[],
   targetLocales: number,
+  localeNote: string,
 ) {
   const label = ctx.field.attributes.label;
   if (failures.length === 0) {
     ctx.notice(
-      `Translated “${label}” into all other locales. Review them, then save the record.`,
+      `Translated “${label}” into all other locales.${localeNote} Review them, then save the record.`,
     );
     return;
   }
   const translated = targetLocales - failures.length;
   const lead =
     translated > 0
-      ? `Translated “${label}” into ${translated} of ${targetLocales} locales.`
+      ? `Translated “${label}” into ${translated} of ${targetLocales} locales.${localeNote}`
       : `Couldn't translate “${label}”.`;
-  const failed = `${formatList(failures.map((failure) => formatLocaleWithCode(failure.locale)))} failed.`;
+  const failed = `${formatList(failures.map((failure) => formatLocaleLabel(failure.locale)))} failed.`;
   const causes = [...new Set(failures.map((failure) => failure.message))];
   const next =
     translated > 0
@@ -806,7 +818,7 @@ connect({
       // that was emptied after the menu was built.
       if (!fieldValueInSourceLocale) {
         ctx.alert(
-          `“${label}” is empty in ${formatLocaleWithCode(locale)}, so there's nothing to translate from.`,
+          `“${label}” is empty in ${formatLocaleLabel(locale)}, so there's nothing to translate from.`,
         );
         return;
       }
@@ -826,7 +838,7 @@ connect({
         );
       } catch (e) {
         ctx.alert(
-          `Couldn't translate “${label}” from ${formatLocaleWithCode(locale)}. ${await errorText(e, pluginParams)}`,
+          `Couldn't translate “${label}” from ${formatLocaleLabel(locale)}. ${await errorText(e, pluginParams)}`,
         );
         return;
       }
@@ -857,7 +869,7 @@ connect({
       });
       await ctx.setFieldValue(fieldPath, translatedValue);
       ctx.notice(
-        `Translated “${label}” from ${formatLocaleWithCode(locale)}. Review it, then save the record.`,
+        `Translated “${label}” from ${formatLocaleLabel(locale)}.${await targetNoteSuffix([ctx.locale], pluginParams)} Review it, then save the record.`,
       );
 
       return;
@@ -928,7 +940,17 @@ connect({
             (chain, loc) => chain.then(() => translateToLocale(loc)),
             Promise.resolve(),
           );
-          reportAllLocales(ctx, failures, targetLocales.length);
+          reportAllLocales(
+            ctx,
+            failures,
+            targetLocales.length,
+            await targetNoteSuffix(
+              targetLocales.filter(
+                (loc) => !failures.some((failure) => failure.locale === loc),
+              ),
+              pluginParams,
+            ),
+          );
         });
         return;
       }
@@ -950,7 +972,7 @@ connect({
         );
       } catch (e) {
         ctx.alert(
-          `Couldn't translate “${label}” into ${formatLocaleWithCode(locale)}. ${await errorText(e, pluginParams)}`,
+          `Couldn't translate “${label}” into ${formatLocaleLabel(locale)}. ${await errorText(e, pluginParams)}`,
         );
         return;
       }
@@ -980,7 +1002,7 @@ connect({
       });
       await ctx.setFieldValue(fieldPath, translatedValue);
       ctx.notice(
-        `Translated “${label}” into ${formatLocaleWithCode(locale)}. Review it, then save the record.`,
+        `Translated “${label}” into ${formatLocaleLabel(locale)}.${await targetNoteSuffix([locale], pluginParams)} Review it, then save the record.`,
       );
       return;
     }

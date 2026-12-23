@@ -2,7 +2,7 @@ import { cleanup, render } from '@testing-library/react';
 import type { RenderModalCtx } from 'datocms-plugin-sdk';
 import Canvas from 'datocms-react-ui/Canvas';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { makeCtx } from '../test/renderWithCanvas';
+import { makeCtx } from '@/test/renderWithCanvas';
 import { useFrameHeight } from './useFrameHeight';
 
 function Probe({ ctx }: { ctx: RenderModalCtx }) {

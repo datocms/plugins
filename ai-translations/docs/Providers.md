@@ -11,6 +11,16 @@ This page covers the plugin settings in more detail than the [README](../README.
 - **Tag handling** also has three comma-separated lists of tag names: **Ignored tags** keep their content untranslated (`notranslate,ph` by default), **Non-splitting tags** never split a sentence (`a,code,pre,strong,em,ph,notranslate` by default), and **Splitting tags** always start a new one (empty by default).
 - Requests go through DatoCMS's CORS proxy (`cors-proxy.datocms.com`), because DeepL can't be called directly from the browser. You don't need to set anything up.
 
+### Locale regional mappings
+
+DeepL translates into base languages (`en`) and a short list of variants (`en-GB`), and translates from base languages only. **Locale regional mappings** shows what each project locale becomes:
+
+- **A locale without a region**, such as `en` or `pt`, uses DeepL's default (English for the United States, Portuguese for Portugal) until you pick a variant.
+- **A region that DeepL doesn't have**, such as `en-AU`, starts on the closest variant, by [Unicode's locale distances](https://www.unicode.org/reports/tr35/tr35.html#LanguageMatching). Save to confirm it, or pick another. Until then, translations use the suggestion and the translation screens show a warning.
+- **The other locales** have an exact match, or a language without variants, and nothing to pick.
+
+The list comes from DeepL when the settings open, with a built-in copy in case it can't load. DeepL leaves the text as it is when both locales are the same language, such as `en-US` into `en-GB`.
+
 ### Glossaries
 
 Open **Glossaries** to enforce your own terminology. The plugin lists the glossaries your key can use, with their languages and number of entries. They work with every field type, Structured Text included.
@@ -19,6 +29,17 @@ Open **Glossaries** to enforce your own terminology. The plugin lists the glossa
 - **Glossaries by language pair → Add language pair** adds a row with **From**, **To** and **Glossary**. **From** and **To** can be a project locale or **Any locale**.
 
 For each translation, the plugin picks the first match among: the exact language pair, any language into the target, the source into any language, and finally the default glossary. A glossary can hold several language pairs, as the DeepL website makes them: DeepL applies the pair of the translation, and a glossary without that pair is skipped. If DeepL still rejects a glossary, the text is translated again without it. Glossaries only apply to DeepL.
+
+### Style rules
+
+[Style rules](https://developers.deepl.com/docs/customize/using-style-rules) are lists of formatting rules and instructions that you write in your DeepL account, such as where the currency symbol goes. Open **Style rules** to pick a list for each project locale: the menu has the lists of the account of your API key, each with its name, language and style ID. You can use them with glossaries and formality.
+
+A list is for one language, so each locale offers only the lists that fit what it is translated into:
+
+- A list for a base language (`en`) works for all its variants.
+- A list for a variant (`en-GB`) needs a locale translated into that variant. For a locale without a region, such as `en`, first pick English (United Kingdom) under **Locale regional mappings**.
+
+If a picked list is deleted in DeepL, translations into that locale fail with an error instead of ignoring your rules, and a bulk translation stops. DeepL can take a minute or two to notice the deletion.
 
 ## OpenAI, Google Gemini and Anthropic
 

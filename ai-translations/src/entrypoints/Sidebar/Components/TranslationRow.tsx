@@ -13,8 +13,8 @@ import FeedbackDot from 'datocms-react-ui/FeedbackDot';
 import RowList from 'datocms-react-ui/RowList';
 import Spinner from 'datocms-react-ui/Spinner';
 import { type ReactNode, useEffect, useState } from 'react';
-import { PENDING_HINT_THRESHOLD_SECONDS } from '../../../utils/constants';
-import { formatList, formatLocaleWithCode } from '../../../utils/localeUtils';
+import { PENDING_HINT_THRESHOLD_SECONDS } from '@/utils/constants';
+import { formatList, formatLocaleLabel } from '@/utils/localeUtils';
 
 export type TranslationRowStatus = 'pending' | 'done' | 'error';
 
@@ -141,7 +141,7 @@ function stateText(
   const only = field.locales[0];
   const into =
     total === 1 && only
-      ? `into ${formatLocaleWithCode(only.locale)}`
+      ? `into ${formatLocaleLabel(only.locale)}`
       : `into ${total} locales`;
   if (status === 'pending') {
     return slow ? 'Still translating a large field…' : `Translating ${into}…`;
@@ -149,7 +149,7 @@ function stateText(
   if (status === 'done') return `Translated ${into}`;
   const failed = field.locales
     .filter((entry) => entry.status === 'error')
-    .map((entry) => formatLocaleWithCode(entry.locale));
+    .map((entry) => formatLocaleLabel(entry.locale));
   const translated = total - failed.length;
   if (translated === 0) return 'Failed';
   return `Translated into ${translated} of ${total} locales. ${formatList(failed)} failed.`;

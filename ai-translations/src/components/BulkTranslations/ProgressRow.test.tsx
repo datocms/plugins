@@ -1,8 +1,8 @@
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import RowList from 'datocms-react-ui/RowList';
 import { afterEach, describe, expect, it } from 'vitest';
-import { makeCtx, renderWithCanvas } from '../../test/renderWithCanvas';
-import type { ProgressUpdate } from '../../utils/translation/ItemsDropdownUtils';
+import { makeCtx, renderWithCanvas } from '@/test/renderWithCanvas';
+import type { ProgressUpdate } from '@/utils/translation/ItemsDropdownUtils';
 import { ProgressRow } from './ProgressRow';
 
 const warned: ProgressUpdate = {
@@ -106,10 +106,10 @@ describe('ProgressRow', () => {
       recordId: 'r3',
       status: 'processing',
       recordLabel: 'Lake Walk',
-      statusText: 'Translating to Italian [it]…',
+      statusText: 'Translating to Italian…',
     });
 
-    expect(screen.getByText('Translating to Italian [it]…')).toBeTruthy();
+    expect(screen.getByText('Translating to Italian…')).toBeTruthy();
     expect(container.querySelector('.Spinner')).not.toBeNull();
     expect(screen.queryByRole('tooltip')).toBeNull();
   });
@@ -121,13 +121,13 @@ describe('ProgressRow', () => {
         recordId: 'r3',
         status: 'processing',
         recordLabel: 'Lake Walk',
-        statusText: 'Translating to Italian [it]…',
+        statusText: 'Translating to Italian…',
       },
       { runEnded: true },
     );
 
     expect(screen.getByText('Not translated')).toBeTruthy();
-    expect(screen.queryByText('Translating to Italian [it]…')).toBeNull();
+    expect(screen.queryByText('Translating to Italian…')).toBeNull();
     expect(container.querySelector('.Spinner')).toBeNull();
   });
 });

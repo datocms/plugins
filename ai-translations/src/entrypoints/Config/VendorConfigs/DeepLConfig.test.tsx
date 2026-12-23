@@ -1,9 +1,10 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { dropFocus } from '../../../test/dropFocus';
-import { renderWithCanvas } from '../../../test/renderWithCanvas';
-import type { DeepLFormalitySetting } from '../../../utils/translation/DeepLSettings';
+import { dropFocus } from '@/test/dropFocus';
+import { renderWithCanvas } from '@/test/renderWithCanvas';
+import { DEEPL_TARGETS } from '@/utils/translation/DeepLMap';
+import type { DeepLFormalitySetting } from '@/utils/translation/DeepLSettings';
 import DeepLConfig from './DeepLConfig';
 
 type Saved = {
@@ -11,6 +12,8 @@ type Saved = {
   deeplUseFree?: boolean;
   deeplGlossaryId?: string;
   deeplGlossaryPairs?: string;
+  deeplLocales?: Record<string, string>;
+  deeplStyles?: Record<string, string>;
 };
 
 const GLOSSARIES = [
@@ -21,13 +24,20 @@ const GLOSSARIES = [
   },
 ];
 
+const STYLES = [
+  { style_id: 's-gb', name: 'House style', language: 'en-GB' },
+  { style_id: 's-it', name: 'Stile', language: 'it' },
+];
+
 /** The settings state of the config screen, around the DeepL settings. */
 function Harness({
   saved,
   notice = vi.fn(),
+  siteLocales = ['en', 'it'],
 }: {
   saved: Saved;
   notice?: (message: string) => unknown;
+  siteLocales?: string[];
 }) {
   const [deeplApiKey, setDeeplApiKey] = useState(saved.deeplApiKey ?? '');
   const [deeplUseFree, setDeeplUseFree] = useState(saved.deeplUseFree ?? false);
@@ -41,6 +51,9 @@ function Harness({
   const [glossaryPairs, setGlossaryPairs] = useState(
     saved.deeplGlossaryPairs ?? '',
   );
+
+  const [locales, setLocales] = useState(saved.deeplLocales ?? {});
+  const [styles, setStyles] = useState(saved.deeplStyles ?? {});
 
   return (
     <DeepLConfig
@@ -62,7 +75,13 @@ function Harness({
       setDeeplGlossaryId={setGlossaryId}
       deeplGlossaryPairs={glossaryPairs}
       setDeeplGlossaryPairs={setGlossaryPairs}
-      siteLocales={['en', 'it']}
+      deeplLocales={locales}
+      setDeeplLocales={setLocales}
+      savedDeeplLocales={saved.deeplLocales ?? {}}
+      deeplTargets={DEEPL_TARGETS}
+      deeplStyles={styles}
+      setDeeplStyles={setStyles}
+      siteLocales={siteLocales as [string, ...string[]]}
       notice={notice}
     />
   );
@@ -73,7 +92,9 @@ function stubDeepL(translateBody: unknown) {
   const fetchMock = vi.fn(async (url: string) => {
     const body = url.includes(encodeURIComponent('/v3/glossaries'))
       ? { glossaries: GLOSSARIES }
-      : translateBody;
+      : url.includes(encodeURIComponent('/v3/style_rules'))
+        ? { style_rules: STYLES }
+        : translateBody;
     return new Response(JSON.stringify(body), { status: 200 });
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -291,9 +312,11 @@ describe('DeepLConfig', () => {
     expect(
       screen.queryByText("This glossary isn't in your DeepL account."),
     ).toBeNull();
-    expect(String(fetchMock.mock.calls[0]?.[0])).toContain(
-      encodeURIComponent('/v3/glossaries'),
-    );
+    expect(
+      fetchMock.mock.calls.some(([url]) =>
+        url.includes(encodeURIComponent('/v3/glossaries')),
+      ),
+    ).toBe(true);
   });
 
   it('opens the glossaries when the saved default glossary is not in the account', async () => {
@@ -307,5 +330,178 @@ describe('DeepLConfig', () => {
     ).toBeInTheDocument();
     // The saved ID still shows, as it is
     expect(screen.getByText('g-404')).toBeInTheDocument();
+  });
+
+  it('asks to confirm the closest match of a locale that DeepL lacks', () => {
+    renderWithCanvas(
+      <Harness saved={{}} siteLocales={['en-AU', 'fr-CA', 'nl-BE', 'tlh']} />,
+    );
+
+    expect(
+      screen.getByLabelText('Translate English (Australia) as'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('English (United Kingdom)')).toBeInTheDocument();
+    expect(screen.getByText(/save to confirm it/)).toBeInTheDocument();
+    // The others have nothing to pick
+    // DeepL has it: the same name on both sides
+    expect(screen.getAllByText('French (Canada)')).toHaveLength(2);
+    expect(screen.getByText('Dutch, no regional variants')).toBeInTheDocument();
+    expect(screen.getByText('Not supported by DeepL')).toBeInTheDocument();
+  });
+
+  it('shows the saved variant without the warning', () => {
+    renderWithCanvas(
+      <Harness
+        saved={{ deeplLocales: { 'en-AU': 'en-US', en: 'en-GB' } }}
+        siteLocales={['en-AU', 'en']}
+      />,
+    );
+    expect(screen.getByText('English (United States)')).toBeInTheDocument();
+    expect(screen.getByText('English (United Kingdom)')).toBeInTheDocument();
+    expect(screen.queryByText(/save to confirm it/)).not.toBeInTheDocument();
+  });
+
+  it('offers the style rules that fit what each locale is translated into', async () => {
+    const fetchMock = stubDeepL({});
+    renderWithCanvas(
+      <Harness
+        saved={{ deeplApiKey: 'k' }}
+        siteLocales={['en', 'it', 'fr', 'en-US']}
+      />,
+    );
+    await requestsSettled(fetchMock);
+    fireEvent.click(screen.getByRole('button', { name: 'Style rules' }));
+
+    // en is translated as DeepL's default, which can't take an en-GB list
+    expect(
+      screen.getByText(
+        'For “House style”, translate this locale as English (United Kingdom) under Locale regional mappings.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByLabelText('Style rules for Italian'),
+    ).toBeInTheDocument();
+    // No list is for French
+    expect(screen.queryByLabelText('Style rules for French')).toBeNull();
+    // en-US is an exact match: it can't switch to en-GB
+    expect(
+      screen.queryByLabelText('Style rules for English (United States)'),
+    ).toBeNull();
+  });
+
+  it('opens the style rules on a pick that no longer works', async () => {
+    const fetchMock = stubDeepL({});
+    renderWithCanvas(
+      <Harness
+        saved={{
+          deeplApiKey: 'k',
+          deeplStyles: { en: 's-gb', it: 'deleted' },
+        }}
+      />,
+    );
+    await requestsSettled(fetchMock);
+    expect(
+      screen.getByText(
+        "“House style” is for English (United Kingdom), and this locale is translated as DeepL's default, English (United States).",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("These style rules aren't in your DeepL account."),
+    ).toBeInTheDocument();
+  });
+
+  it('accepts a style of the picked variant', async () => {
+    const fetchMock = stubDeepL({});
+    renderWithCanvas(
+      <Harness
+        saved={{
+          deeplApiKey: 'k',
+          deeplLocales: { en: 'en-GB' },
+          deeplStyles: { en: 's-gb' },
+        }}
+      />,
+    );
+    await requestsSettled(fetchMock);
+    fireEvent.click(screen.getByRole('button', { name: 'Style rules' }));
+    expect(
+      screen.getByText('House style: English (United Kingdom)'),
+    ).toBeInTheDocument();
+    // Its style_id follows the name
+    expect(screen.getByText('s-gb')).toBeInTheDocument();
+    expect(screen.queryByText(/is for English \(United Kingdom\)/)).toBeNull();
+  });
+
+  it('keeps the picks in view when the style rules fail to load, and tries again', async () => {
+    let isDown = true;
+    const fetchMock = vi.fn(async (url: string) => {
+      const isStyles = url.includes(encodeURIComponent('/v3/style_rules'));
+      return new Response(
+        JSON.stringify(isStyles ? { style_rules: STYLES } : { glossaries: [] }),
+        { status: isStyles && isDown ? 503 : 200 },
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderWithCanvas(
+      <Harness saved={{ deeplApiKey: 'k', deeplStyles: { it: 's-it' } }} />,
+    );
+    await requestsSettled(fetchMock);
+    expect(
+      screen.getByText("Couldn't load the style rules to check this one."),
+    ).toBeInTheDocument();
+    expect(screen.getByText('s-it')).toBeInTheDocument();
+
+    isDown = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await requestsSettled(fetchMock);
+    expect(screen.getByText('Stile: Italian')).toBeInTheDocument();
+  });
+
+  it('finds style rules by name or by ID', async () => {
+    const fetchMock = stubDeepL({});
+    renderWithCanvas(
+      <Harness saved={{ deeplApiKey: 'k' }} siteLocales={['en-GB']} />,
+    );
+    await requestsSettled(fetchMock);
+    fireEvent.click(screen.getByRole('button', { name: 'Style rules' }));
+    const field = screen.getByLabelText(
+      'Style rules for English (United Kingdom)',
+    );
+    const optionsFor = (text: string) => {
+      fireEvent.change(field, { target: { value: text } });
+      return screen.queryAllByRole('option');
+    };
+    expect(optionsFor('house')).toHaveLength(1);
+    expect(optionsFor('s-gb')).toHaveLength(1);
+    expect(optionsFor('nothing')).toHaveLength(0);
+    expect(screen.getByText('No style rules found')).toBeInTheDocument();
+  });
+
+  it('counts the lists of other variants when there are many', async () => {
+    const languages = ['en-GB', 'en-GB', 'en-US', 'en-US'];
+    const fetchMock = vi.fn(
+      async (url: string) =>
+        new Response(
+          JSON.stringify(
+            url.includes(encodeURIComponent('/v3/style_rules'))
+              ? {
+                  style_rules: languages.map((language, index) => ({
+                    style_id: `s-${index}`,
+                    name: `List ${index}`,
+                    language,
+                  })),
+                }
+              : { glossaries: [] },
+          ),
+        ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    renderWithCanvas(<Harness saved={{ deeplApiKey: 'k' }} />);
+    await requestsSettled(fetchMock);
+    fireEvent.click(screen.getByRole('button', { name: 'Style rules' }));
+    expect(
+      screen.getByText(
+        'For 4 more lists, translate this locale as English (United Kingdom) or English (United States) under Locale regional mappings.',
+      ),
+    ).toBeInTheDocument();
   });
 });

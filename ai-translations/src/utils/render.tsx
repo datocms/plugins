@@ -10,7 +10,7 @@ import Canvas, { type BaseCtx } from 'datocms-react-ui/Canvas';
 import { LucideProvider } from 'lucide-react';
 import { type ReactNode, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import ErrorBoundary from '../components/ErrorBoundary';
+import ErrorBoundary from '@/components/ErrorBoundary';
 import { PLUGIN_TEXTS } from './texts';
 
 const container = document.getElementById('root');

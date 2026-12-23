@@ -25,8 +25,8 @@ import {
   useLayoutEffect,
   useRef,
 } from 'react';
-import { CircleExclamationIcon } from '../icons';
-import { isFocusLost } from '../utils/retryFocus';
+import { CircleExclamationIcon } from '@/icons';
+import { isFocusLost } from '@/utils/retryFocus';
 import s from './ErrorBoundary.module.css';
 import { useCloseOnEscape } from './useCloseOnEscape';
 

@@ -1,8 +1,8 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import type { RenderItemFormSidebarPanelCtx } from 'datocms-plugin-sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { makeCtx, renderWithCanvas } from '../../test/renderWithCanvas';
-import type { TranslatableField } from '../../utils/translation/BulkTranslationHelpers';
+import { makeCtx, renderWithCanvas } from '@/test/renderWithCanvas';
+import type { TranslatableField } from '@/utils/translation/BulkTranslationHelpers';
 import {
   ModelFieldPicker,
   type ModelFieldPickerProps,
