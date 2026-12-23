@@ -39,7 +39,7 @@ A list is for one language, so each locale offers only the lists that fit what i
 - A list for a base language (`en`) works for all its variants.
 - A list for a variant (`en-GB`) needs a locale translated into that variant. For a locale without a region, such as `en`, first pick English (United Kingdom) under **Locale regional mappings**.
 
-If a picked list is deleted in DeepL, translations into that locale fail with an error instead of ignoring your rules, and a bulk translation stops. DeepL can take a minute or two to notice the deletion.
+If a picked list is deleted in DeepL, or no longer fits its locale, you can't save the settings until you pick another or clear it. Whole-record and bulk translations check the lists before they start, and stop with an error instead of ignoring your rules.
 
 ## OpenAI, Google Gemini and Anthropic
 

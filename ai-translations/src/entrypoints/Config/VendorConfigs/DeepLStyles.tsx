@@ -23,7 +23,7 @@ import {
   type DeepLStyleList,
   isStyleForTarget,
 } from '@/utils/translation/DeepLStyles';
-import { type DeepLStylesState, useDeepLStyles } from './useDeepLStyles';
+import type { DeepLStylesState, LoadedDeepLStyles } from './useDeepLStyles';
 
 const rootOf = (code: string) => code.split('-')[0].toLowerCase();
 
@@ -222,8 +222,7 @@ function StyleFields({
 }
 
 interface DeepLStylesProps {
-  apiKey: string;
-  useFree: boolean;
+  loaded: LoadedDeepLStyles;
   siteLocales: readonly string[];
   /** The style picked for each locale. */
   choices: DeepLStyleChoices;
@@ -234,8 +233,7 @@ interface DeepLStylesProps {
 }
 
 export default function DeepLStyles({
-  apiKey,
-  useFree,
+  loaded: { retry, ...state },
   siteLocales,
   choices,
   onChange,
@@ -243,7 +241,6 @@ export default function DeepLStyles({
   targets,
 }: DeepLStylesProps) {
   const [isShown, setIsShown] = useState(false);
-  const { retry, ...state } = useDeepLStyles(apiKey, useFree);
   const rows = styleRows(siteLocales, choices, localeChoices, targets, state);
 
   // A pick that is no longer valid keeps the section open, so its error

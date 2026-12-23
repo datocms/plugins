@@ -31,6 +31,7 @@ import {
   isFatalProviderError,
   normalizeProviderError,
 } from './translation/ProviderErrors';
+import { checkDeepLStyles } from './translation/checkDeepLStyles';
 import { getProvider } from './translation/ProviderFactory';
 import {
   getExactSourceValue,
@@ -541,6 +542,10 @@ export async function translateRecordFields(
   );
   const isCancelled = () => !!(options.abortSignal?.aborted || options.checkCancellation?.());
   if (locales.length === 0 || isCancelled()) return;
+  if (locales.some((locale) => pluginParams.deeplStyles?.[locale])) {
+    await checkDeepLStyles(pluginParams, locales, options.abortSignal);
+    if (isCancelled()) return;
+  }
   const schemaRepository = createSchemaRepository(buildDatoCMSClient(
     ctx.currentUserAccessToken as string, ctx.environment, ctx.cmaBaseUrl,
   ));

@@ -6,6 +6,7 @@ import { renderWithCanvas } from '@/test/renderWithCanvas';
 import { DEEPL_TARGETS } from '@/utils/translation/DeepLMap';
 import type { DeepLFormalitySetting } from '@/utils/translation/DeepLSettings';
 import DeepLConfig from './DeepLConfig';
+import { useDeepLStyles } from './useDeepLStyles';
 
 type Saved = {
   deeplApiKey?: string;
@@ -54,6 +55,7 @@ function Harness({
 
   const [locales, setLocales] = useState(saved.deeplLocales ?? {});
   const [styles, setStyles] = useState(saved.deeplStyles ?? {});
+  const loadedDeeplStyles = useDeepLStyles(deeplApiKey, deeplUseFree);
 
   return (
     <DeepLConfig
@@ -81,6 +83,7 @@ function Harness({
       deeplTargets={DEEPL_TARGETS}
       deeplStyles={styles}
       setDeeplStyles={setStyles}
+      loadedDeeplStyles={loadedDeeplStyles}
       siteLocales={siteLocales as [string, ...string[]]}
       notice={notice}
     />
