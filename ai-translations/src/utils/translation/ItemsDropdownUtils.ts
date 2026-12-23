@@ -298,8 +298,8 @@ export type FieldFailure = { label: string; toLocale: string; reason: string };
 /**
  * The warnings of a record's skipped fields, for its row: one sentence per
  * group of fields with the same locales and cause, with the field labels and
- * the locale names. "Excerpt wasn't translated into Italian [it] and German
- * [de]. DeepL returned an error: Text too long."
+ * the locale names. "Excerpt wasn't translated into Italian and German.
+ * DeepL returned an error: Text too long."
  *
  * @param failures - The field failures of one record, across its locales.
  * @returns One line per group, in the order of the fields.

@@ -49,7 +49,7 @@ function defaultStatusText(status: ProgressUpdate['status']): string {
 /**
  * The state of the record in words: the status phrase of the update, then
  * its warnings, which say in full sentences which fields weren't translated
- * and why ("Translated. Excerpt wasn't translated into Italian [it]. …").
+ * and why ("Translated. Excerpt wasn't translated into Italian. …").
  */
 function stateText(update: ProgressUpdate): string {
   const statusText = update.statusText ?? defaultStatusText(update.status);

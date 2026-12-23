@@ -129,7 +129,7 @@ function stateMark(
 
 /**
  * The state of the field in words: "Translating into 3 locales…",
- * "Translated into 3 locales", "Translated into 2 of 3 locales. German [de]
+ * "Translated into 3 locales", "Translated into 2 of 3 locales. German
  * failed." A run into one locale names it.
  */
 function stateText(
