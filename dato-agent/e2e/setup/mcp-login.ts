@@ -113,9 +113,7 @@ if (isHeadless && email && password) {
   // Least privilege: only the seed project, content edits only unless --anything.
   await page.getByRole('radio', { name: /^Only selected projects/ }).check();
   await page.getByRole('button', { name: 'Select projects…' }).click();
-  await page
-    .getByRole('textbox', { name: 'Filter projects…' })
-    .fill(projectName);
+  await page.getByRole('textbox', { name: 'Filter projects…' }).fill(projectName);
   await page.getByRole('checkbox', { name: projectName, exact: true }).check();
   await page.keyboard.press('Escape');
   await page
@@ -137,11 +135,7 @@ const redirected = await Promise.race([
       // Shows where the flow stopped, e.g. an unexpected consent or project picker.
       const screenshot = `${tmpdir()}/dato-agent-mcp-login-failure.png`;
       await page.screenshot({ path: screenshot }).catch(() => undefined);
-      reject(
-        new Error(
-          `No OAuth redirect after 2 minutes at ${new URL(page.url()).pathname}. See ${screenshot}`,
-        ),
-      );
+      reject(new Error(`No OAuth redirect after 2 minutes at ${new URL(page.url()).pathname}. See ${screenshot}`));
     }, 120_000),
   ),
 ]);
