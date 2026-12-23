@@ -9,7 +9,7 @@
  * translate too much or too little.
  */
 
-import { modularContentVariations } from '../../entrypoints/Config/configConstants';
+import { modularContentVariations } from '@/entrypoints/Config/configConstants';
 import { isFieldExcluded, isFieldTranslatable } from './SharedFieldUtils';
 
 /**

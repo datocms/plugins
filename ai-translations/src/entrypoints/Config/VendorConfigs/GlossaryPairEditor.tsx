@@ -15,12 +15,9 @@ import TableList, {
   type TableListRowErrors,
 } from 'datocms-react-ui/TableList';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { formatCount } from '../../../components/BulkTranslations/bulkCopy';
-import { formatLocaleLabel } from '../../../utils/localeUtils';
-import {
-  GLOSSARY_ERROR_ID,
-  GLOSSARY_LOCALE_ERROR_ID,
-} from '../../../utils/texts';
+import { formatCount } from '@/components/BulkTranslations/bulkCopy';
+import { formatLocaleLabel } from '@/utils/localeUtils';
+import { GLOSSARY_ERROR_ID, GLOSSARY_LOCALE_ERROR_ID } from '@/utils/texts';
 import type { DeepLGlossary, GlossaryFetchStatus } from './useDeepLGlossaries';
 
 /** A single row in the editor. */

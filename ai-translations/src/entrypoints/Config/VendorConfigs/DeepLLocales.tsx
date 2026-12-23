@@ -9,13 +9,13 @@ import FieldWrapper from 'datocms-react-ui/FieldWrapper';
 import InfoList from 'datocms-react-ui/InfoList';
 import { Page } from 'datocms-react-ui/Page';
 import SelectInput from 'datocms-react-ui/SelectInput';
-import { formatLocaleLabel } from '../../../utils/localeUtils';
+import { formatLocaleLabel } from '@/utils/localeUtils';
 import {
   type DeepLLocaleChoices,
   type DeepLTarget,
   effectiveVariant,
   resolveDeepLTarget,
-} from '../../../utils/translation/DeepLMap';
+} from '@/utils/translation/DeepLMap';
 
 /** The option that leaves the variant to DeepL: the base language. */
 const defaultOption = (locale: string) => {

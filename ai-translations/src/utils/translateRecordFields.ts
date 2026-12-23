@@ -20,7 +20,7 @@
  */
 
 import type { RenderItemFormSidebarPanelCtx } from 'datocms-plugin-sdk';
-import type { ctxParamsType } from '../entrypoints/Config/ConfigScreen';
+import type { ctxParamsType } from '@/entrypoints/Config/ConfigScreen';
 import { buildDatoCMSClient } from './clients';
 import { createSchemaRepository, type SchemaRepository } from './schemaRepository';
 import { STREAM_THROTTLE_MS } from './constants';

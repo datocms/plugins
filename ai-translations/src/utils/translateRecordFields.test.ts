@@ -1,6 +1,6 @@
 import type { RenderItemFormSidebarPanelCtx } from 'datocms-plugin-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ctxParamsType } from '../entrypoints/Config/ConfigScreen';
+import type { ctxParamsType } from '@/entrypoints/Config/ConfigScreen';
 import { translateRecordFields } from './translateRecordFields';
 import { translateFieldValue } from './translation/TranslateField';
 import { ProviderError } from './translation/types';

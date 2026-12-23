@@ -5,14 +5,14 @@
  */
 
 import { useCallback, useState } from 'react';
-import type { DeepLLocaleChoices } from '../../../utils/translation/DeepLMap';
+import type { DeepLLocaleChoices } from '@/utils/translation/DeepLMap';
 import {
   DEEPL_DEFAULT_IGNORE_TAGS,
   DEEPL_DEFAULT_NON_SPLITTING_TAGS,
   DEEPL_DEFAULT_SPLITTING_TAGS,
-} from '../../../utils/translation/DeepLSettings';
-import type { DeepLStyleChoices } from '../../../utils/translation/DeepLStyles';
-import type { VendorId } from '../../../utils/translation/types';
+} from '@/utils/translation/DeepLSettings';
+import type { DeepLStyleChoices } from '@/utils/translation/DeepLStyles';
+import type { VendorId } from '@/utils/translation/types';
 import type { ctxParamsType } from '../ConfigScreen';
 
 export type VendorType = VendorId;

@@ -7,11 +7,11 @@ import {
 } from '@testing-library/react';
 import type { RenderPageCtx } from 'datocms-plugin-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ModelFieldPickerProps } from '../../components/BulkTranslations/ModelFieldPicker';
-import { makeCtx, renderWithCanvas } from '../../test/renderWithCanvas';
-import type { collectRecordIds } from '../../utils/translation/BulkRecordLoader';
-import type { SdkField } from '../../utils/translation/BulkTranslationHelpers';
-import type { ctxParamsType } from '../Config/ConfigScreen';
+import type { ModelFieldPickerProps } from '@/components/BulkTranslations/ModelFieldPicker';
+import type { ctxParamsType } from '@/entrypoints/Config/ConfigScreen';
+import { makeCtx, renderWithCanvas } from '@/test/renderWithCanvas';
+import type { collectRecordIds } from '@/utils/translation/BulkRecordLoader';
+import type { SdkField } from '@/utils/translation/BulkTranslationHelpers';
 import AIBulkTranslationsPage from './AIBulkTranslationsPage';
 
 type CollectionOptions = NonNullable<Parameters<typeof collectRecordIds>[2]>;
@@ -25,15 +25,15 @@ const mocks = vi.hoisted(() => ({
   findSite: vi.fn(),
 }));
 
-vi.mock('../../utils/clients', () => ({
+vi.mock('@/utils/clients', () => ({
   buildDatoCMSClient: mocks.buildDatoCMSClient,
 }));
 
-vi.mock('../../utils/translation/BulkRecordLoader', () => ({
+vi.mock('@/utils/translation/BulkRecordLoader', () => ({
   collectRecordIds: mocks.collectRecordIds,
 }));
 
-vi.mock('../../components/BulkTranslations/ModelFieldPicker', () => ({
+vi.mock('@/components/BulkTranslations/ModelFieldPicker', () => ({
   ModelFieldPicker: ({
     model,
     selectedApiKeys,

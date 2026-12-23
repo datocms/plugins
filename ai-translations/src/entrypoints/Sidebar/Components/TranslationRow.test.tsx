@@ -1,8 +1,8 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 import RowList from 'datocms-react-ui/RowList';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { renderWithCanvas } from '../../../test/renderWithCanvas';
-import { PENDING_HINT_THRESHOLD_SECONDS } from '../../../utils/constants';
+import { renderWithCanvas } from '@/test/renderWithCanvas';
+import { PENDING_HINT_THRESHOLD_SECONDS } from '@/utils/constants';
 import {
   type FieldRowState,
   fieldRows,

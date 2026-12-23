@@ -8,7 +8,7 @@
  * user can change in the settings (`deeplLocales`).
  */
 
-import { formatList, formatLocaleLabel } from '../localeLabels';
+import { formatList, formatLocaleLabel } from '@/utils/localeLabels';
 
 /** The user's picks: the DeepL language of each project locale. */
 export type DeepLLocaleChoices = Record<string, string>;

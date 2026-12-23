@@ -35,15 +35,15 @@ import {
   useRef,
   useState,
 } from 'react';
-import { PICK_LOCALE_ERROR } from '../../components/BulkTranslations/bulkCopy';
-import { targetNoteProps } from '../../components/BulkTranslations/targetNoteProps';
-import { buildPluginSettingsPath } from '../../utils/dashboardPaths';
-import { formatList, formatLocaleLabel } from '../../utils/localeUtils';
-import { translateRecordFields } from '../../utils/translateRecordFields';
-import { deepLTargetNote } from '../../utils/translation/DeepLMap';
-import { handleUIError } from '../../utils/translation/ProviderErrors';
-import { isProviderConfigured } from '../../utils/translation/ProviderFactory';
-import type { ctxParamsType } from '../Config/ConfigScreen';
+import { PICK_LOCALE_ERROR } from '@/components/BulkTranslations/bulkCopy';
+import { targetNoteProps } from '@/components/BulkTranslations/targetNoteProps';
+import type { ctxParamsType } from '@/entrypoints/Config/ConfigScreen';
+import { buildPluginSettingsPath } from '@/utils/dashboardPaths';
+import { formatList, formatLocaleLabel } from '@/utils/localeUtils';
+import { translateRecordFields } from '@/utils/translateRecordFields';
+import { deepLTargetNote } from '@/utils/translation/DeepLMap';
+import { handleUIError } from '@/utils/translation/ProviderErrors';
+import { isProviderConfigured } from '@/utils/translation/ProviderFactory';
 import {
   type FieldRowState,
   fieldRows,

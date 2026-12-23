@@ -12,12 +12,12 @@ import IdText from 'datocms-react-ui/IdText';
 import PasswordInput from 'datocms-react-ui/PasswordInput';
 import StringInput from 'datocms-react-ui/StringInput';
 import { useId, useState } from 'react';
-import { useBusyFocus } from '../../../utils/retryFocus';
+import { useBusyFocus } from '@/utils/retryFocus';
 import {
   formatErrorForUser,
   normalizeProviderError,
-} from '../../../utils/translation/ProviderErrors';
-import YandexProvider from '../../../utils/translation/providers/YandexProvider';
+} from '@/utils/translation/ProviderErrors';
+import YandexProvider from '@/utils/translation/providers/YandexProvider';
 import { apiKeyDocs, apiKeyHint } from '../configConstants';
 
 /** The longest folder ID that Yandex Cloud accepts. */

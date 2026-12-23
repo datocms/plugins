@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { RenderModalCtx, RenderPageCtx } from 'datocms-plugin-sdk';
 import Canvas from 'datocms-react-ui/Canvas';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { makeCtx, renderWithCanvas } from '../test/renderWithCanvas';
+import { makeCtx, renderWithCanvas } from '@/test/renderWithCanvas';
 import ErrorBoundary from './ErrorBoundary';
 
 let shouldThrow = true;

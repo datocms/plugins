@@ -13,8 +13,8 @@
  */
 
 import locale from 'locale-codes';
-import type { ctxParamsType } from '../../entrypoints/Config/ConfigScreen';
-import { createLogger } from '../logging/Logger';
+import type { ctxParamsType } from '@/entrypoints/Config/ConfigScreen';
+import { createLogger } from '@/utils/logging/Logger';
 import { handleTranslationError } from './ProviderErrors';
 import { translateArray } from './translateArray';
 import { getCancellationOptions, isAbortError } from './Cancellation';

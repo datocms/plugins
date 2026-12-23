@@ -20,15 +20,15 @@ import SelectInput from 'datocms-react-ui/SelectInput';
 import StringInput from 'datocms-react-ui/StringInput';
 import SwitchInput from 'datocms-react-ui/SwitchInput';
 import { useEffect, useId, useMemo, useState } from 'react';
-import { viaCorsProxy } from '../../../utils/corsProxy';
-import { useBusyFocus } from '../../../utils/retryFocus';
-import type { DeepLLocaleChoices } from '../../../utils/translation/DeepLMap';
+import { viaCorsProxy } from '@/utils/corsProxy';
+import { useBusyFocus } from '@/utils/retryFocus';
+import type { DeepLLocaleChoices } from '@/utils/translation/DeepLMap';
 import {
   DEEPL_DEFAULT_IGNORE_TAGS,
   DEEPL_DEFAULT_NON_SPLITTING_TAGS,
   type DeepLFormalitySetting,
-} from '../../../utils/translation/DeepLSettings';
-import type { DeepLStyleChoices } from '../../../utils/translation/DeepLStyles';
+} from '@/utils/translation/DeepLSettings';
+import type { DeepLStyleChoices } from '@/utils/translation/DeepLStyles';
 import styles from '../Config.module.css';
 import { apiKeyDocs, apiKeyHint } from '../configConstants';
 import DeepLLocales from './DeepLLocales';

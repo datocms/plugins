@@ -3,7 +3,7 @@ import FieldWrapper from 'datocms-react-ui/FieldWrapper';
 import SelectInput from 'datocms-react-ui/SelectInput';
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { renderWithCanvas } from '../../test/renderWithCanvas';
+import { renderWithCanvas } from '@/test/renderWithCanvas';
 import { type ChipOption, formatApiKeyOptionLabel } from './chipOption';
 import { useBoundedChipSelect } from './useBoundedChipSelect';
 

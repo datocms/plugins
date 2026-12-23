@@ -32,23 +32,23 @@ import {
   useRef,
   useState,
 } from 'react';
-import { keepEnterInSelects } from '../../components/BulkTranslations/keepEnterInSelects';
-import { defaultPrompt } from '../../prompts/DefaultPrompt';
-import { useBusyFocus } from '../../utils/retryFocus';
-import { listRelevantAnthropicModels } from '../../utils/translation/AnthropicModels';
+import { keepEnterInSelects } from '@/components/BulkTranslations/keepEnterInSelects';
+import { defaultPrompt } from '@/prompts/DefaultPrompt';
+import { useBusyFocus } from '@/utils/retryFocus';
+import { listRelevantAnthropicModels } from '@/utils/translation/AnthropicModels';
 import {
   areSameChoices,
   choicesToSave,
   type DeepLLocaleChoices,
   onlyLocales,
-} from '../../utils/translation/DeepLMap';
+} from '@/utils/translation/DeepLMap';
 import {
   DEEPL_DEFAULT_IGNORE_TAGS,
   DEEPL_DEFAULT_NON_SPLITTING_TAGS,
   DEEPL_DEFAULT_SPLITTING_TAGS,
-} from '../../utils/translation/DeepLSettings';
-import { listRelevantGeminiModels } from '../../utils/translation/GeminiModels';
-import { listRelevantOpenAIModels } from '../../utils/translation/OpenAIModels';
+} from '@/utils/translation/DeepLSettings';
+import { listRelevantGeminiModels } from '@/utils/translation/GeminiModels';
+import { listRelevantOpenAIModels } from '@/utils/translation/OpenAIModels';
 import styles from './Config.module.css';
 import {
   getVendorLabel,

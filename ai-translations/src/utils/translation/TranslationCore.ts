@@ -10,14 +10,14 @@
  * - ItemsDropdownUtils.ts: CMA context, builds update payloads
  */
 
-import type { ctxParamsType } from '../../entrypoints/Config/ConfigScreen';
-import { modularContentVariations } from '../../entrypoints/Config/configConstants';
+import type { ctxParamsType } from '@/entrypoints/Config/ConfigScreen';
+import { modularContentVariations } from '@/entrypoints/Config/configConstants';
 import {
   DEFAULT_REQUEST_SPACING_MS,
   GEMINI_REQUEST_SPACING_MS,
   RATE_LIMIT_BASE_DELAY_MS,
   RATE_LIMIT_MAX_DELAY_MS,
-} from '../constants';
+} from '@/utils/constants';
 import { isFieldExcluded, isFieldTranslatable } from './SharedFieldUtils';
 import type { VendorId } from './types';
 import { isEmptyStructuredText } from './utils';

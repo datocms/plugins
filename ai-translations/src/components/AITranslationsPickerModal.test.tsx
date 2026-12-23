@@ -7,9 +7,9 @@ import {
 } from '@testing-library/react';
 import type { RenderModalCtx } from 'datocms-plugin-sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ctxParamsType } from '../entrypoints/Config/ConfigScreen';
-import { makeCtx, renderWithCanvas } from '../test/renderWithCanvas';
-import type { SdkField } from '../utils/translation/BulkTranslationHelpers';
+import type { ctxParamsType } from '@/entrypoints/Config/ConfigScreen';
+import { makeCtx, renderWithCanvas } from '@/test/renderWithCanvas';
+import type { SdkField } from '@/utils/translation/BulkTranslationHelpers';
 import AITranslationsPickerModal, {
   type AITranslationsPickerModalParams,
   PICKER_DISMISSED,

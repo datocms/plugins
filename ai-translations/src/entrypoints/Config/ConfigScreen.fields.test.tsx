@@ -2,8 +2,8 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { RenderConfigScreenCtx } from 'datocms-plugin-sdk';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { dropFocus } from '../../test/dropFocus';
-import { makeCtx, renderWithCanvas } from '../../test/renderWithCanvas';
+import { dropFocus } from '@/test/dropFocus';
+import { makeCtx, renderWithCanvas } from '@/test/renderWithCanvas';
 import ConfigScreen from './ConfigScreen';
 
 /** Picks a provider in the Provider select (a native select in these tests) */
@@ -67,13 +67,13 @@ vi.mock('datocms-react-ui/SelectInput', async () => {
 vi.mock('@datocms/cma-client-browser', () => ({
   buildClient: () => ({ roles: { list: listRoles } }),
 }));
-vi.mock('../../utils/translation/OpenAIModels', () => ({
+vi.mock('@/utils/translation/OpenAIModels', () => ({
   listRelevantOpenAIModels: vi.fn().mockResolvedValue(['test-model']),
 }));
-vi.mock('../../utils/translation/GeminiModels', () => ({
+vi.mock('@/utils/translation/GeminiModels', () => ({
   listRelevantGeminiModels: vi.fn().mockResolvedValue(['test-model']),
 }));
-vi.mock('../../utils/translation/AnthropicModels', () => ({
+vi.mock('@/utils/translation/AnthropicModels', () => ({
   listRelevantAnthropicModels: vi.fn().mockResolvedValue(['test-model']),
 }));
 vi.mock('./VendorConfigs/OpenAIConfig', () => ({ default: () => null }));

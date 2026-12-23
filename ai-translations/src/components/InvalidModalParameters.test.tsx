@@ -1,7 +1,7 @@
 import { fireEvent, screen } from '@testing-library/react';
 import type { RenderModalCtx } from 'datocms-plugin-sdk';
 import { describe, expect, it, vi } from 'vitest';
-import { makeCtx, renderWithCanvas } from '../test/renderWithCanvas';
+import { makeCtx, renderWithCanvas } from '@/test/renderWithCanvas';
 import InvalidModalParameters from './InvalidModalParameters';
 
 function renderSlate() {

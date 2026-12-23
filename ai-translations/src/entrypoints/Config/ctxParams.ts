@@ -4,9 +4,9 @@
  * plugin entry can read them without loading the config screen.
  */
 
-import type { DeepLLocaleChoices } from '../../utils/translation/DeepLMap';
-import type { DeepLStyleChoices } from '../../utils/translation/DeepLStyles';
-import type { VendorId } from '../../utils/translation/types';
+import type { DeepLLocaleChoices } from '@/utils/translation/DeepLMap';
+import type { DeepLStyleChoices } from '@/utils/translation/DeepLStyles';
+import type { VendorId } from '@/utils/translation/types';
 
 /**
  * The shape of the plugin parameters we store in DatoCMS.

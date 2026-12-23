@@ -1,4 +1,4 @@
-import type { Logger } from '../logging/Logger';
+import type { Logger } from '@/utils/logging/Logger';
 import { STYLE_ERROR_LEAD } from './DeepLStyles';
 import { providerRetryAfterMs } from './ProviderRequestControl';
 import {

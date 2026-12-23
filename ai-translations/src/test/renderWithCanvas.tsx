@@ -15,7 +15,7 @@ import {
 import Canvas, { type BaseCtx } from 'datocms-react-ui/Canvas';
 import type { ReactElement } from 'react';
 import { vi } from 'vitest';
-import { PLUGIN_TEXTS } from '../utils/texts';
+import { PLUGIN_TEXTS } from '@/utils/texts';
 
 /**
  * A fake hook `ctx`: what `Canvas` reads (tokens, color scheme, padding, the

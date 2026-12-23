@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type {
   TranslatableField,
   TranslationReadiness,
-} from '../../utils/translation/BulkTranslationHelpers';
+} from '@/utils/translation/BulkTranslationHelpers';
 import { getStartBlockedReason } from './startBlockedReason';
 
 const READY: TranslationReadiness = {

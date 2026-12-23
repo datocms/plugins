@@ -5,9 +5,9 @@
  * chat models (OpenAI, Gemini, Anthropic).
  */
 
-import type { ctxParamsType } from '../../entrypoints/Config/ConfigScreen';
-import { defaultPrompt } from '../../prompts/DefaultPrompt';
-import { createLogger, type Logger } from '../logging/Logger';
+import type { ctxParamsType } from '@/entrypoints/Config/ConfigScreen';
+import { defaultPrompt } from '@/prompts/DefaultPrompt';
+import { createLogger, type Logger } from '@/utils/logging/Logger';
 import { checkCancellation, isAbortError } from './Cancellation';
 import { resolveGlossaryId } from './DeepLGlossary';
 import { toDeepLSource, toDeepLTarget } from './DeepLMap';

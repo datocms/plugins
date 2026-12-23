@@ -13,8 +13,8 @@ import FeedbackDot from 'datocms-react-ui/FeedbackDot';
 import RowList from 'datocms-react-ui/RowList';
 import Spinner from 'datocms-react-ui/Spinner';
 import { type ReactNode, useEffect, useState } from 'react';
-import { PENDING_HINT_THRESHOLD_SECONDS } from '../../../utils/constants';
-import { formatList, formatLocaleLabel } from '../../../utils/localeUtils';
+import { PENDING_HINT_THRESHOLD_SECONDS } from '@/utils/constants';
+import { formatList, formatLocaleLabel } from '@/utils/localeUtils';
 
 export type TranslationRowStatus = 'pending' | 'done' | 'error';
 
