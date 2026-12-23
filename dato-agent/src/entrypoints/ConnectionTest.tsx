@@ -27,8 +27,8 @@ import {
   endpointCapabilities,
   withEndpointCapabilities,
 } from '../lib/config';
-import { formatTokenCount } from '../lib/formatTokenCount';
 import { explainUnreachableGateway, isGatewayProvider } from '../lib/gateways';
+import { formatTokenCount } from '../lib/providerModels';
 
 /** The props of the fields of a provider that is called as an endpoint */
 export type EndpointFieldsProps = {

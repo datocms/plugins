@@ -53,9 +53,8 @@ import {
   providerModelSupportsFastMode,
 } from '../lib/providerModels';
 import { TEXTS } from '../texts';
-import { endpointFieldsError } from './ConnectionTest';
+import ConnectionTest, { endpointFieldsError } from './ConnectionTest';
 import CustomEndpointFields from './CustomEndpointFields';
-import GatewayFields from './GatewayFields';
 
 type Props = {
   ctx: RenderConfigScreenCtx;
@@ -79,6 +78,12 @@ type ReasoningOption = {
 type ModelOption = {
   label: string;
   value: string;
+  recommended?: boolean;
+};
+
+type ModelOptionGroup = {
+  label: string;
+  options: ModelOption[];
 };
 
 type RoleOption = {
@@ -201,7 +206,24 @@ function modelOptions(
   return models.map((model) => ({
     label: providerModelOptionLabel(model),
     value: model.id,
+    recommended: model.recommended,
   }));
+}
+
+/** The recommended models apart from the others, when a provider has some */
+function groupedModelOptions(
+  options: ModelOption[],
+): ModelOption[] | ModelOptionGroup[] {
+  const recommended = options.filter((option) => option.recommended);
+  return recommended.length === 0
+    ? options
+    : [
+        { label: 'Recommended', options: recommended },
+        {
+          label: 'Other models',
+          options: options.filter((option) => !option.recommended),
+        },
+      ];
 }
 
 function configFingerprint(config: AgentConfig): string {
@@ -828,7 +850,7 @@ function ModelField({
     >
       <SelectInput
         value={shownModel}
-        options={availableModelOptions}
+        options={groupedModelOptions(availableModelOptions)}
         clearable={false}
         loading={discovery.loading}
         disabled={modelSelectDisabled}
@@ -996,31 +1018,23 @@ function ProviderConfigurationFields({
     </FieldWrapper>
   );
 
-  if (usesEndpoint(config.provider)) {
-    const fieldsProps = {
-      attempted: attemptedSave,
-      canEdit: canEditSchema,
-      config,
-      saving,
-      setAttempted: setAttemptedSave,
-      setConfig,
-    };
+  const endpointProps = {
+    attempted: attemptedSave,
+    canEdit: canEditSchema,
+    config,
+    saving,
+    setAttempted: setAttemptedSave,
+    setConfig,
+  };
+  if (config.provider === 'anthropic-compatible') {
     return (
       <>
         {providerField}
-        {isGatewayProvider(config.provider) ? (
-          // The key resets the fields and the test for another gateway
-          <GatewayFields
-            key={config.provider}
-            provider={config.provider}
-            {...fieldsProps}
-          />
-        ) : (
-          <CustomEndpointFields {...fieldsProps} />
-        )}
+        <CustomEndpointFields {...endpointProps} />
       </>
     );
   }
+  const isGateway = isGatewayProvider(config.provider);
 
   return (
     <>
@@ -1028,7 +1042,11 @@ function ProviderConfigurationFields({
       <FieldWrapper
         label="API key"
         required
-        hint={`Saved in the plugin settings. This browser sends it straight to ${details.name}.`}
+        hint={`Saved in the plugin settings. This browser sends it straight to ${details.name}.${
+          isGateway
+            ? ' Messages and project content go there too, and to the provider of the model.'
+            : ''
+        }`}
         docs={details.apiKeyDocs}
         error={
           attemptedSave && !apiKey.trim()
@@ -1058,26 +1076,37 @@ function ProviderConfigurationFields({
         retryModelDiscovery={retryModelDiscovery}
         setConfig={setConfig}
       />
-      {/* The levels of a Claude model come from the model: they show once
+      {isGateway ? (
+        // The key resets the test for another gateway
+        <ConnectionTest key={config.provider} {...endpointProps} />
+      ) : (
+        <>
+          {/* The levels of a Claude model come from the model: they show once
           one is selected */}
-      {(config.provider !== 'anthropic' || selectedModel) && (
-        <ReasoningEffortField
-          availableReasoningOptions={availableReasoningOptions}
-          disabled={fieldsDisabled}
-          reasoningEffort={reasoningEffort}
-          setConfig={setConfig}
-        />
+          {(config.provider !== 'anthropic' || selectedModel) && (
+            <ReasoningEffortField
+              availableReasoningOptions={availableReasoningOptions}
+              disabled={fieldsDisabled}
+              reasoningEffort={reasoningEffort}
+              setConfig={setConfig}
+            />
+          )}
+          <FieldWrapper
+            hint={fastModeHint(config.provider, apiKey, selectedModel)}
+          >
+            <SwitchInput
+              label="Fast mode"
+              value={activeFastMode(config)}
+              disabled={fieldsDisabled || !fastModeSupported}
+              onChange={(value) =>
+                setConfig((current) =>
+                  withActiveFastMode(current, value ?? false),
+                )
+              }
+            />
+          </FieldWrapper>
+        </>
       )}
-      <FieldWrapper hint={fastModeHint(config.provider, apiKey, selectedModel)}>
-        <SwitchInput
-          label="Fast mode"
-          value={activeFastMode(config)}
-          disabled={fieldsDisabled || !fastModeSupported}
-          onChange={(value) =>
-            setConfig((current) => withActiveFastMode(current, value ?? false))
-          }
-        />
-      </FieldWrapper>
     </>
   );
 }
@@ -1290,8 +1319,8 @@ export default function ConfigScreen({ ctx }: Props) {
   const isEndpoint = usesEndpoint(config.provider);
   const modelDiscovery = useProviderModels(
     config.provider,
-    // Gateways load their own list, and the model of a custom endpoint is typed
-    isEndpoint ? '' : apiKey,
+    // The model of a custom endpoint is typed: there is no list to load
+    config.provider === 'anthropic-compatible' ? '' : apiKey,
     modelRetryAttempt,
   );
   const roleDiscovery = useProjectRoles(

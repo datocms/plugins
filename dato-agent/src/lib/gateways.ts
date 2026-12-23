@@ -1,4 +1,4 @@
-import { formatTokenCount } from './formatTokenCount';
+import type { ProviderModel } from './providerModels';
 
 /** Gateways with one key for many models, called as Messages endpoints. */
 export const GATEWAY_PROVIDERS = ['vercel', 'openrouter'] as const;
@@ -9,7 +9,6 @@ type Gateway = {
   name: string;
   /** `/v1/messages` is appended to it. */
   baseUrl: string;
-  /** Public: the API key is never sent to it. */
   modelsUrl: string;
   /** Answers a refused key with CORS headers, where `/v1/messages` doesn't. */
   creditsUrl?: string;
@@ -60,13 +59,6 @@ export function isGatewayProvider(
   return GATEWAY_PROVIDERS.some((candidate) => candidate === provider);
 }
 
-export type GatewayModel = {
-  id: string;
-  /** Its name with the context and output limits. */
-  label: string;
-  recommended: boolean;
-};
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -94,43 +86,54 @@ function isAgentModel(
   }
 }
 
-function modelLabel(
+const positive = (value: unknown): number | undefined =>
+  typeof value === 'number' && value > 0 ? value : undefined;
+
+function toModel(
   provider: GatewayProvider,
   entry: Record<string, unknown>,
   id: string,
-): string {
-  const name =
-    typeof entry.name === 'string' && entry.name.trim()
-      ? entry.name.trim()
-      : id;
+): ProviderModel {
   const topProvider = isRecord(entry.top_provider) ? entry.top_provider : {};
   const [context, output] =
     provider === 'vercel'
       ? [entry.context_window, entry.max_tokens]
       : [entry.context_length, topProvider.max_completion_tokens];
-  const limit = (value: unknown, kind: string) =>
-    typeof value === 'number' && value > 0
-      ? [`${formatTokenCount(value)} ${kind}`]
-      : [];
-  return [name, ...limit(context, 'context'), ...limit(output, 'output')].join(
-    ' · ',
-  );
+  return {
+    id,
+    label: (typeof entry.name === 'string' && entry.name.trim()) || id,
+    contextWindowTokens: positive(context),
+    maxOutputTokens: positive(output),
+    // The effort isn't a choice for endpoints
+    reasoningEfforts: [],
+    recommended: GATEWAYS[provider].recommendedModels.includes(id),
+  };
 }
 
 /**
  * Loads the models of a gateway that the agent can work with, the recommended
- * ones first.
+ * ones first. The lists are public, but with the key the gateway checks it,
+ * and OpenRouter leaves out the models that the account can't use.
  *
  * @param provider - The gateway.
+ * @param apiKey - The key of the account.
  * @param signal - Aborts the request.
  * @returns The models, sorted for a menu.
  */
 export async function listGatewayModels(
   provider: GatewayProvider,
+  apiKey: string,
   signal?: AbortSignal,
-): Promise<GatewayModel[]> {
+  fetchModels: typeof fetch = fetch,
+): Promise<ProviderModel[]> {
   const { name, modelsUrl, recommendedModels } = GATEWAYS[provider];
-  const response = await fetch(modelsUrl, { signal });
+  const response = await fetchModels(modelsUrl, {
+    headers: { Authorization: `Bearer ${apiKey.trim()}` },
+    signal,
+  });
+  if (response.status === 401 || response.status === 403) {
+    throw new Error(`${name} refused it (${response.status}).`);
+  }
   if (!response.ok) {
     throw new Error(`${name} answered with status ${response.status}.`);
   }
@@ -144,17 +147,11 @@ export async function listGatewayModels(
     return index === -1 ? recommendedModels.length : index;
   };
   return payload.data
-    .flatMap((entry: unknown): GatewayModel[] => {
+    .flatMap((entry: unknown): ProviderModel[] => {
       const id =
         isRecord(entry) && typeof entry.id === 'string' ? entry.id.trim() : '';
       return isRecord(entry) && id && isAgentModel(provider, entry, id)
-        ? [
-            {
-              id,
-              label: modelLabel(provider, entry, id),
-              recommended: recommendedModels.includes(id),
-            },
-          ]
+        ? [toModel(provider, entry, id)]
         : [];
     })
     .sort(
@@ -190,10 +187,13 @@ export async function explainUnreachableGateway(
     if (response.status === 401 || response.status === 403) {
       return `${name} refused the API key (${response.status}).`;
     }
-    const payload: unknown = response.ok ? await response.json() : undefined;
+    if (!response.ok) {
+      return unknown;
+    }
+    const payload: unknown = await response.json();
     return isRecord(payload) && Number(payload.balance) <= 0
       ? `The ${name} account has no credit left. Add credit, or set up your own provider keys there.`
-      : unknown;
+      : `${name} accepts the API key but refused the request, and doesn’t let the browser read why. This model may be busy, or may need a paid account there: try again, check your ${name} dashboard, or pick another model.`;
   } catch {
     return unknown;
   }

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { formatTokenCount } from './formatTokenCount';
 import {
+  formatTokenCount,
   isCompatibleOpenAiAgentModel,
   listAnthropicProviderModels,
   listOpenAiProviderModels,

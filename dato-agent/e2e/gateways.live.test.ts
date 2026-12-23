@@ -12,7 +12,7 @@ const env = loadLiveEnv();
 
 /** Free or cheap models. `E2E_<GATEWAY>_MODEL` picks another one. */
 const MODELS = {
-  vercel: process.env.E2E_VERCEL_MODEL ?? 'anthropic/claude-haiku-5.5',
+  vercel: process.env.E2E_VERCEL_MODEL ?? 'nvidia/nemotron-3.5-lightning-free',
   openrouter:
     process.env.E2E_OPENROUTER_MODEL ??
     'nvidia/nemotron-3-ultra-550b-a55b:free',

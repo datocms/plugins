@@ -410,17 +410,17 @@ export function activeEndpoint(config: AgentConfig) {
   return address && capabilities ? { ...address, capabilities } : undefined;
 }
 
-/** Changes a gateway, which must then pass the test again. */
+/** Changes a gateway, which must then pass the test again if it's different. */
 export function withGateway(
   config: AgentConfig,
   provider: GatewayProvider,
   changes: Partial<Pick<GatewaySettings, 'apiKey' | 'model'>>,
 ): AgentConfig {
-  const gateway = {
-    ...config.gateways[provider],
-    ...changes,
-    capabilities: null,
-  };
+  const previous = config.gateways[provider];
+  const gateway = { ...previous, ...changes, capabilities: null };
+  if (gateway.apiKey === previous.apiKey && gateway.model === previous.model) {
+    return config;
+  }
   return { ...config, gateways: { ...config.gateways, [provider]: gateway } };
 }
 

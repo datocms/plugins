@@ -32,7 +32,7 @@ The API key is shared by the whole project and sent from each user's browser str
 Both give you models from many providers with one key, billed to your account there:
 
 1. Pick **Vercel AI Gateway** or **OpenRouter** as the **Provider** and paste an **API key** ([Vercel](https://vercel.com/docs/ai-gateway/authentication-and-byok/api-keys), [OpenRouter](https://openrouter.ai/settings/keys)). Give the key a spending limit if you can: it's used by the browser of everyone who uses the agent.
-2. Choose a **Model**. The recommended ones come first, and you can search the others. Only models that can use tools are listed.
+2. Choose a **Model** once the list loads. The recommended ones come first, and you can search the others. Only models that can use tools are listed.
 3. Click **Test connection**, then **Save**. The test sends a few short requests, without project data. Change the key or the model, and it must pass again.
 
 Your messages and project content go to the gateway and to the provider of the model. How they handle your data depends on your account there and on the model. Each gateway keeps its own key, which is never sent to another provider.

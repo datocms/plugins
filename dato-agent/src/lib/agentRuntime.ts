@@ -2803,7 +2803,10 @@ function classifyProviderErrorMessage(
       message:
         provider === 'openai'
           ? 'OpenAI couldn’t be reached: check your internet connection.'
-          : `${providerLabel(provider)} couldn’t be reached from this browser: ask a project admin to check the plugin settings.`,
+          : provider === 'vercel'
+            ? // It hides its errors from browsers, so this can be any of them
+              `${providerLabel(provider)} gave no answer that this browser can read. It may be busy, out of credit or unreachable: try again, or ask a project admin to check the account.`
+            : `${providerLabel(provider)} couldn’t be reached from this browser: ask a project admin to check the plugin settings.`,
       retryable: true,
     };
   }

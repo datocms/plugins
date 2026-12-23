@@ -85,6 +85,11 @@ const DIRECT_HEADERS = [
 ];
 /** Hosts whose CORS rules leave `anthropic-version` out. They don't need it. */
 const HOSTS_WITHOUT_VERSION_HEADER = new Set(['openrouter.ai']);
+/**
+ * Hosts that send CORS headers with their answers but not with their errors:
+ * to a browser, a refusal looks like a network failure.
+ */
+const HOSTS_THAT_HIDE_ERRORS = new Set(['ai-gateway.vercel.sh']);
 /** The only headers that the CORS proxy lets a browser send. */
 const PROXIED_HEADERS = ['authorization', 'content-type'];
 
@@ -237,6 +242,17 @@ class EndpointTestError extends Error {
   }
 }
 
+/** A failure without details from a host that hides its errors. */
+class HiddenAnswerError extends EndpointTestError {
+  constructor(step: EndpointTestStep) {
+    super(
+      step,
+      'The endpoint gave no answer that the browser can read. It hides its errors from browsers, so it may have refused the key, the model or the request.',
+      'unreachable',
+    );
+  }
+}
+
 const BUSY_STATUSES = new Set([408, 409, 429, 503, 504, 529]);
 const BUSY_ERROR_TYPES = new Set([
   'overloaded_error',
@@ -267,6 +283,7 @@ function isBusy(cause: unknown): boolean {
 /** Busy, or a server error that may be a glitch or a refused field. */
 function mayBeTemporary(cause: unknown): boolean {
   return (
+    cause instanceof HiddenAnswerError ||
     isBusy(cause) ||
     (isAnswer(cause) &&
       ((cause.status ?? 0) >= 500 || cause.type === 'api_error'))
@@ -348,10 +365,31 @@ function withRetry(send: SendMessage): SendMessage {
   };
 }
 
+/** What went wrong with a request, when the error itself doesn't say it. */
+function sendFailure(
+  step: EndpointTestStep,
+  cause: unknown,
+  timedOut: boolean,
+  hidesErrors: boolean,
+): unknown {
+  if (timedOut) {
+    return new EndpointTestError(
+      step,
+      `The endpoint didn’t finish its answer in ${REQUEST_TIMEOUT_MS / 1000} seconds.`,
+      'timeout',
+    );
+  }
+  const isUnreadable =
+    cause instanceof Anthropic.APIConnectionError &&
+    !(cause.cause instanceof EndpointRedirectError);
+  return hidesErrors && isUnreadable ? new HiddenAnswerError(step) : cause;
+}
+
 /** Streams one message and checks the event sequence the runtime relies on. */
 function messageSender(
   client: Anthropic,
   model: string,
+  hidesErrors: boolean,
   signal: AbortSignal | undefined,
 ): SendMessage {
   return async (step, params) => {
@@ -388,14 +426,7 @@ function messageSender(
       }
       return await stream.finalMessage();
     } catch (cause) {
-      if (timedOut) {
-        throw new EndpointTestError(
-          step,
-          `The endpoint didn’t finish its answer in ${REQUEST_TIMEOUT_MS / 1000} seconds.`,
-          'timeout',
-        );
-      }
-      throw cause;
+      throw sendFailure(step, cause, timedOut, hidesErrors);
     } finally {
       clearTimeout(timeoutId);
       signal?.removeEventListener('abort', abort);
@@ -406,10 +437,11 @@ function messageSender(
 /** Whether the endpoint refused `max_tokens`. */
 function isRejectedLimit(cause: unknown): boolean {
   return (
-    isAnswer(cause) &&
-    !isBusy(cause) &&
-    [undefined, 400, 422].includes(cause.status) &&
-    /token/i.test(cause.message)
+    cause instanceof HiddenAnswerError ||
+    (isAnswer(cause) &&
+      !isBusy(cause) &&
+      [undefined, 400, 422].includes(cause.status) &&
+      /token/i.test(cause.message))
   );
 }
 
@@ -420,14 +452,17 @@ function isRejectedLimit(cause: unknown): boolean {
  */
 function isRejectedFeature(cause: unknown): boolean {
   return (
-    isAnswer(cause) && !isBusy(cause) && ![401, 403].includes(cause.status ?? 0)
+    cause instanceof HiddenAnswerError ||
+    (isAnswer(cause) &&
+      !isBusy(cause) &&
+      ![401, 403].includes(cause.status ?? 0))
   );
 }
 
 /** The tool round trip failed for a reason that other settings may avoid. */
 function isRoundTripMistake(cause: unknown): boolean {
   return cause instanceof EndpointTestError
-    ? cause.kind === undefined
+    ? cause.kind === undefined || cause instanceof HiddenAnswerError
     : isRejectedFeature(cause) || !(cause instanceof Anthropic.APIError);
 }
 
@@ -603,7 +638,12 @@ export async function testEndpoint(
 
   try {
     const client = createEndpointClient(connection, { maxRetries: 0 });
-    const send = withRetry(messageSender(client, model.trim(), signal));
+    const hidesErrors =
+      !connection.useCorsProxy &&
+      HOSTS_THAT_HIDE_ERRORS.has(new URL(connection.baseUrl).hostname);
+    const send = withRetry(
+      messageSender(client, model.trim(), hidesErrors, signal),
+    );
 
     enter('connect');
     const maxOutputTokens = await findOutputLimit(send);

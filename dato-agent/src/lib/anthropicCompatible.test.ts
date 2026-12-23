@@ -128,6 +128,40 @@ describe('testEndpoint', () => {
     ]);
   });
 
+  describe('on Vercel, which hides its errors from browsers', () => {
+    const vercel = { ...CONNECTION, baseUrl: 'https://ai-gateway.vercel.sh' };
+
+    it('takes a hidden refusal as a limit or a feature it lacks', async () => {
+      stubFlakyGateway((body) => {
+        if (Number(body.max_tokens) > 32_000 || body.thinking) {
+          throw new TypeError('Failed to fetch');
+        }
+        return undefined;
+      });
+      await expect(testEndpoint(vercel, 'vendor/model')).resolves.toEqual({
+        ok: true,
+        capabilities: {
+          maxOutputTokens: 32_000,
+          reasoning: false,
+          promptCaching: true,
+        },
+      });
+    }, 20_000);
+
+    it('fails as unreachable when every request is refused', async () => {
+      stubFlakyGateway(() => {
+        throw new TypeError('Failed to fetch');
+      });
+      await expect(testEndpoint(vercel, 'vendor/model')).resolves.toMatchObject(
+        {
+          ok: false,
+          step: 'connect',
+          unreachable: true,
+        },
+      );
+    }, 20_000);
+  });
+
   it('says when the account has no credit', async () => {
     stubFlakyGateway(() =>
       Response.json(

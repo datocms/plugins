@@ -452,22 +452,7 @@ describe('ConfigScreen', () => {
       vi.fn(async (url: string, init?: RequestInit) => {
         const headers = new Headers(init?.headers);
         requests.push({ url, key: headers.get('authorization') });
-        return url.endsWith('/v1/models')
-          ? Response.json({
-              data: [
-                {
-                  id: 'vendor/other',
-                  name: 'Other',
-                  supported_parameters: ['tools'],
-                },
-                {
-                  id: 'anthropic/claude-sonnet-5.6',
-                  name: 'Claude Sonnet 5.6',
-                  supported_parameters: ['tools'],
-                },
-              ],
-            })
-          : mockGatewayResponse(headers, JSON.parse(String(init?.body)));
+        return mockGatewayResponse(headers, JSON.parse(String(init?.body)));
       }),
     );
     const { ctx, updatePluginParameters } = createCtx();
@@ -476,13 +461,25 @@ describe('ConfigScreen', () => {
     await pickOption(combobox('Provider'), 'OpenRouter');
     vi.useRealTimers();
 
+    modelMocks.listProviderModels.mockResolvedValue([
+      {
+        id: 'anthropic/claude-sonnet-5.6',
+        label: 'Claude Sonnet 5.6',
+        reasoningEfforts: [],
+        recommended: true,
+      },
+      { id: 'vendor/other', label: 'Other', reasoningEfforts: [] },
+    ]);
     // The key of the other provider isn't carried over
     expect(screen.getByLabelText('API key*')).toHaveValue('');
-    // The recommended model is the default
-    await screen.findByText('Claude Sonnet 5.6');
+    expect(
+      screen.getByText('Add an API key to load the models.'),
+    ).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('API key*'), {
       target: { value: 'gateway-key' },
     });
+    // The recommended model is the default
+    await screen.findByText('Claude Sonnet 5.6', {}, { timeout: 3000 });
     expect(saveButton('Model provider')).toHaveAttribute(
       'aria-disabled',
       'true',
@@ -512,11 +509,10 @@ describe('ConfigScreen', () => {
       ),
     );
     expect(
-      requests.every(({ url, key }) =>
-        url.endsWith('/v1/models')
-          ? key === null
-          : url === 'https://openrouter.ai/api/v1/messages' &&
-            key === 'Bearer gateway-key',
+      requests.every(
+        ({ url, key }) =>
+          url.startsWith('https://openrouter.ai/api/v1/') &&
+          key === 'Bearer gateway-key',
       ),
     ).toBe(true);
     vi.unstubAllGlobals();
