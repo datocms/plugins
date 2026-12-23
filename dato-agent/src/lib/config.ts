@@ -1,6 +1,10 @@
 export const DEFAULT_MODEL = 'gpt-5.6-terra';
 
-export const AGENT_PROVIDERS = ['openai', 'anthropic'] as const;
+export const AGENT_PROVIDERS = [
+  'openai',
+  'anthropic',
+  'anthropic-compatible',
+] as const;
 
 export type AgentProvider = (typeof AGENT_PROVIDERS)[number];
 
@@ -26,6 +30,19 @@ export const ANTHROPIC_REASONING_EFFORTS = [
 export type AnthropicReasoningEffort =
   (typeof ANTHROPIC_REASONING_EFFORTS)[number];
 
+export const ENDPOINT_AUTH_HEADERS = ['bearer', 'x-api-key'] as const;
+
+/** `bearer` sends `Authorization: Bearer <key>`. */
+export type EndpointAuthHeader = (typeof ENDPOINT_AUTH_HEADERS)[number];
+
+/** What the connection test found that a custom endpoint accepts. */
+export type EndpointCapabilities = {
+  maxOutputTokens: number;
+  /** Adaptive thinking and an effort level. */
+  reasoning: boolean;
+  promptCaching: boolean;
+};
+
 export type AgentConfig = {
   provider: AgentProvider;
   openAiApiKey: string;
@@ -46,6 +63,14 @@ export type AgentConfig = {
   anthropicModelMaxOutputTokens: number | null;
   anthropicReasoningEffort: AnthropicReasoningEffort;
   anthropicFastMode: boolean;
+  /** The custom endpoint has its own key: no other key is ever sent to it. */
+  customEndpointUrl: string;
+  customEndpointApiKey: string;
+  customEndpointAuthHeader: EndpointAuthHeader;
+  customEndpointUseCorsProxy: boolean;
+  customEndpointModel: string;
+  /** `null` until these exact connection settings pass the connection test. */
+  customEndpointCapabilities: EndpointCapabilities | null;
   additionalInstructions: string;
   readOnly: boolean;
   enableRecordSidebar: boolean;
@@ -67,6 +92,12 @@ export const DEFAULT_CONFIG: AgentConfig = {
   anthropicModelMaxOutputTokens: null,
   anthropicReasoningEffort: 'high',
   anthropicFastMode: false,
+  customEndpointUrl: '',
+  customEndpointApiKey: '',
+  customEndpointAuthHeader: 'bearer',
+  customEndpointUseCorsProxy: false,
+  customEndpointModel: '',
+  customEndpointCapabilities: null,
   additionalInstructions: '',
   readOnly: false,
   enableRecordSidebar: true,
@@ -107,11 +138,30 @@ function normalizeProvider(value: unknown): AgentProvider {
   if (candidate === 'anthropic' || candidate === 'claude') {
     return 'anthropic';
   }
+  if (candidate === 'anthropic-compatible') {
+    return 'anthropic-compatible';
+  }
   if (candidate === 'openai' || candidate === 'chatgpt') {
     return 'openai';
   }
 
   return DEFAULT_CONFIG.provider;
+}
+
+function normalizeEndpointCapabilities(
+  value: unknown,
+): EndpointCapabilities | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const maxOutputTokens = positiveSafeInteger(value.maxOutputTokens);
+  return maxOutputTokens === null
+    ? null
+    : {
+        maxOutputTokens,
+        reasoning: value.reasoning === true,
+        promptCaching: value.promptCaching === true,
+      };
 }
 
 export function normalizeConfig(parameters: unknown): AgentConfig {
@@ -164,6 +214,17 @@ export function normalizeConfig(parameters: unknown): AgentConfig {
     anthropicModelMaxOutputTokens,
     anthropicReasoningEffort,
     anthropicFastMode,
+    customEndpointUrl: trimmedString(source.customEndpointUrl),
+    customEndpointApiKey: trimmedString(source.customEndpointApiKey),
+    customEndpointAuthHeader:
+      ENDPOINT_AUTH_HEADERS.find(
+        (header) => header === source.customEndpointAuthHeader,
+      ) ?? DEFAULT_CONFIG.customEndpointAuthHeader,
+    customEndpointUseCorsProxy: source.customEndpointUseCorsProxy === true,
+    customEndpointModel: trimmedString(source.customEndpointModel),
+    customEndpointCapabilities: normalizeEndpointCapabilities(
+      source.customEndpointCapabilities,
+    ),
     additionalInstructions,
     readOnly,
     enableRecordSidebar,
@@ -177,6 +238,8 @@ export function providerLabel(provider: AgentProvider): string {
       return 'OpenAI (ChatGPT)';
     case 'anthropic':
       return 'Anthropic (Claude)';
+    case 'anthropic-compatible':
+      return 'Custom endpoint';
   }
 }
 
@@ -186,6 +249,8 @@ export function activeApiKey(config: AgentConfig): string {
       return config.openAiApiKey;
     case 'anthropic':
       return config.anthropicApiKey;
+    case 'anthropic-compatible':
+      return config.customEndpointApiKey;
   }
 }
 
@@ -195,6 +260,8 @@ export function activeModel(config: AgentConfig): string {
       return config.model;
     case 'anthropic':
       return config.anthropicModel;
+    case 'anthropic-compatible':
+      return config.customEndpointModel;
   }
 }
 
@@ -206,6 +273,8 @@ export function activeModelMaxOutputTokens(
       return undefined;
     case 'anthropic':
       return config.anthropicModelMaxOutputTokens ?? undefined;
+    case 'anthropic-compatible':
+      return config.customEndpointCapabilities?.maxOutputTokens;
   }
 }
 
@@ -215,6 +284,8 @@ export function activeReasoningEffort(config: AgentConfig): ReasoningEffort {
       return config.reasoningEffort;
     case 'anthropic':
       return config.anthropicReasoningEffort;
+    case 'anthropic-compatible':
+      return 'high';
   }
 }
 
@@ -224,7 +295,39 @@ export function activeFastMode(config: AgentConfig): boolean {
       return config.openAiFastMode;
     case 'anthropic':
       return config.anthropicFastMode;
+    case 'anthropic-compatible':
+      return false;
   }
+}
+
+/** The tested custom endpoint, or undefined for any other provider. */
+export function customEndpoint(config: AgentConfig) {
+  return config.provider === 'anthropic-compatible' &&
+    config.customEndpointCapabilities
+    ? {
+        baseUrl: config.customEndpointUrl,
+        authHeader: config.customEndpointAuthHeader,
+        useCorsProxy: config.customEndpointUseCorsProxy,
+        capabilities: config.customEndpointCapabilities,
+      }
+    : undefined;
+}
+
+/** Changes the custom endpoint, which must then pass the test again. */
+export function withCustomEndpoint(
+  config: AgentConfig,
+  changes: Partial<
+    Pick<
+      AgentConfig,
+      | 'customEndpointUrl'
+      | 'customEndpointApiKey'
+      | 'customEndpointAuthHeader'
+      | 'customEndpointUseCorsProxy'
+      | 'customEndpointModel'
+    >
+  >,
+): AgentConfig {
+  return { ...config, ...changes, customEndpointCapabilities: null };
 }
 
 export function withActiveApiKey(
@@ -236,6 +339,8 @@ export function withActiveApiKey(
       return { ...config, openAiApiKey: apiKey };
     case 'anthropic':
       return { ...config, anthropicApiKey: apiKey };
+    case 'anthropic-compatible':
+      return withCustomEndpoint(config, { customEndpointApiKey: apiKey });
   }
 }
 
@@ -253,6 +358,8 @@ export function withActiveModel(
         anthropicModel: model,
         anthropicModelMaxOutputTokens: positiveSafeInteger(maxOutputTokens),
       };
+    case 'anthropic-compatible':
+      return withCustomEndpoint(config, { customEndpointModel: model });
   }
 }
 
@@ -268,6 +375,8 @@ export function withActiveReasoningEffort(
         return config;
       }
       return { ...config, anthropicReasoningEffort: effort };
+    case 'anthropic-compatible':
+      return config;
   }
 }
 
@@ -280,6 +389,8 @@ export function withActiveFastMode(
       return { ...config, openAiFastMode: fastMode };
     case 'anthropic':
       return { ...config, anthropicFastMode: fastMode };
+    case 'anthropic-compatible':
+      return config;
   }
 }
 
@@ -312,11 +423,17 @@ export function diagnosticConfiguration(config: AgentConfig) {
     anthropicModelMaxOutputTokens: config.anthropicModelMaxOutputTokens,
     anthropicReasoningEffort: config.anthropicReasoningEffort,
     anthropicFastMode: config.anthropicFastMode,
+    customEndpointUrl: config.customEndpointUrl,
+    customEndpointAuthHeader: config.customEndpointAuthHeader,
+    customEndpointUseCorsProxy: config.customEndpointUseCorsProxy,
+    customEndpointModel: config.customEndpointModel,
+    customEndpointCapabilities: config.customEndpointCapabilities,
     additionalInstructions: config.additionalInstructions,
     readOnly: config.readOnly,
     enableRecordSidebar: config.enableRecordSidebar,
     allowedRoleIds: config.allowedRoleIds,
     hasOpenAiApiKey: config.openAiApiKey.trim() !== '',
     hasAnthropicApiKey: config.anthropicApiKey.trim() !== '',
+    hasCustomEndpointApiKey: config.customEndpointApiKey.trim() !== '',
   };
 }

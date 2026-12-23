@@ -14,6 +14,7 @@ import {
   providerModelOptionLabel,
 } from '../lib/providerModels';
 import { fakeCtx } from '../test/canvas';
+import { mockGatewayResponse } from '../test/mockGateway';
 import ConfigScreen from './ConfigScreen';
 
 const modelMocks = vi.hoisted(() => ({
@@ -372,7 +373,150 @@ describe('ConfigScreen', () => {
     expect(await menuOptions(combobox('Provider'))).toEqual([
       'OpenAI',
       'Anthropic',
+      'Anthropic-compatible endpoint',
     ]);
+  });
+
+  it('saves a custom endpoint only after its test passes', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) =>
+        mockGatewayResponse(
+          new Headers(init.headers),
+          JSON.parse(String(init.body)),
+        ),
+      ),
+    );
+    const { ctx, updatePluginParameters } = createCtx();
+    render(<ConfigScreen ctx={ctx} />);
+    await finishModelDiscovery();
+    await pickOption(combobox('Provider'), 'Anthropic-compatible endpoint');
+
+    expect(screen.getByLabelText('API key*')).toHaveValue('');
+    expect(
+      screen.getByRole('checkbox', { name: 'Use the DatoCMS CORS proxy' }),
+    ).not.toBeChecked();
+    for (const [label, value] of [
+      ['Endpoint URL*', 'https://llm.example.com/anthropic'],
+      ['API key*', 'gateway-key'],
+      ['Model ID*', 'vendor/model'],
+    ] as const) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+    expect(saveButton('Model provider')).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+
+    vi.useRealTimers();
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+    await screen.findByText('Connection test passed');
+    expect(saveButton('Model provider')).not.toHaveAttribute('aria-disabled');
+
+    fireEvent.change(screen.getByLabelText('Model ID*'), {
+      target: { value: 'vendor/other' },
+    });
+    expect(screen.queryByText('Connection test passed')).toBeNull();
+    expect(saveButton('Model provider')).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+    await screen.findByText('Connection test passed');
+    fireEvent.click(saveButton('Model provider'));
+    await vi.waitFor(() =>
+      expect(updatePluginParameters).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: 'anthropic-compatible',
+          openAiApiKey: 'sk-project',
+          customEndpointModel: 'vendor/other',
+          customEndpointUseCorsProxy: false,
+          customEndpointCapabilities: {
+            maxOutputTokens: 64_000,
+            reasoning: true,
+            promptCaching: true,
+          },
+        }),
+      ),
+    );
+    vi.unstubAllGlobals();
+  });
+
+  it('can test again after an edit and its undo during a test', async () => {
+    let isStalled = true;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        if (isStalled) {
+          return new Promise<Response>((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () =>
+              reject(new DOMException('Aborted', 'AbortError')),
+            );
+          });
+        }
+        return mockGatewayResponse(
+          new Headers(init.headers),
+          JSON.parse(String(init.body)),
+        );
+      }),
+    );
+    const { ctx } = createCtx({
+      parameters: {
+        ...PARAMETERS,
+        provider: 'anthropic-compatible',
+        customEndpointUrl: 'https://llm.example.com/anthropic',
+        customEndpointApiKey: 'gateway-key',
+        customEndpointModel: 'vendor/model',
+      },
+    });
+    render(<ConfigScreen ctx={ctx} />);
+    vi.useRealTimers();
+    const testButton = () =>
+      screen.getByRole('button', { name: /Test connection/ });
+
+    fireEvent.click(testButton());
+    expect(testButton()).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByText('Testing the connection…')).toHaveAttribute(
+      'role',
+      'status',
+    );
+    for (const value of ['vendor/other', 'vendor/model']) {
+      fireEvent.change(screen.getByLabelText('Model ID*'), {
+        target: { value },
+      });
+    }
+    expect(testButton()).not.toHaveAttribute('aria-busy');
+
+    isStalled = false;
+    fireEvent.click(testButton());
+    await screen.findByText('Connection test passed');
+    vi.unstubAllGlobals();
+  });
+
+  it('refuses the CORS proxy for a URL on this computer', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const { ctx } = createCtx({
+      parameters: {
+        ...PARAMETERS,
+        provider: 'anthropic-compatible',
+        customEndpointUrl: 'http://localhost:4000',
+        customEndpointApiKey: 'gateway-key',
+        customEndpointModel: 'vendor/model',
+      },
+    });
+    render(<ConfigScreen ctx={ctx} />);
+    const message =
+      'The proxy can’t reach a URL on your computer. Turn it off.';
+    expect(screen.queryByText(message)).toBeNull();
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'Use the DatoCMS CORS proxy' }),
+    );
+    expect(screen.getByText(message)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+    expect(fetchMock).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 
   it('marks Medium as the recommended OpenAI balance', async () => {

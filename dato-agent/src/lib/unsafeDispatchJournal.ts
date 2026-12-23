@@ -1,3 +1,4 @@
+import { AGENT_PROVIDERS, type AgentProvider } from './config';
 import {
   type ConversationScope,
   type ConversationStorageContext,
@@ -41,7 +42,7 @@ export interface UnsafeDispatchJournal {
     userEntryId: string;
     assistantEntryId: string;
     userMessage: string;
-    provider: 'openai' | 'anthropic';
+    provider: AgentProvider;
     model: string;
     startedAt: string;
   };
@@ -306,10 +307,9 @@ function normalizeJournal(value: unknown): UnsafeDispatchJournal {
   const now = new Date().toISOString();
   const conversation = candidate.conversation as Record<string, unknown>;
   const turn = candidate.turn as Record<string, unknown>;
-  const provider =
-    turn.provider === 'openai' || turn.provider === 'anthropic'
-      ? turn.provider
-      : undefined;
+  const provider = AGENT_PROVIDERS.find(
+    (candidate) => candidate === turn.provider,
+  );
   if (!provider) {
     throw new Error('The unsafe dispatch provider is invalid.');
   }

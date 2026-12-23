@@ -51,16 +51,18 @@ describe('auto-approval persistence', () => {
     expect(storage.getItem(store.key)).toBeNull();
   });
 
-  it('isolates the mode by plugin, project, environment, and user', () => {
+  it('isolates the mode by plugin, project, environment, user and endpoint', () => {
     const base = autoApprovalStorageKey(scope);
     const variants = [
       autoApprovalStorageKey({ ...scope, pluginId: 'other-plugin' }),
       autoApprovalStorageKey({ ...scope, siteId: 'other-site' }),
       autoApprovalStorageKey({ ...scope, environment: 'staging' }),
       autoApprovalStorageKey({ ...scope, currentUserId: 'other-user' }),
+      autoApprovalStorageKey({ ...scope, endpoint: 'https://a.example.com' }),
+      autoApprovalStorageKey({ ...scope, endpoint: 'https://b.example.com' }),
     ];
 
-    expect(new Set([base, ...variants])).toHaveLength(5);
+    expect(new Set([base, ...variants])).toHaveLength(7);
   });
 
   it('fails closed and removes malformed or stale values', () => {

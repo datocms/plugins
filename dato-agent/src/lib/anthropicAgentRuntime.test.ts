@@ -9,6 +9,7 @@ import type {
 } from '@anthropic-ai/sdk/resources/messages/messages';
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
+import { mockGatewayResponse } from '../test/mockGateway';
 import type {
   AgentAnthropicFileClient,
   AgentAnthropicMessageCreateParamsStreaming,
@@ -380,7 +381,7 @@ function mcpClientWith(
 }
 
 function runtimeWith(
-  anthropicClient: AgentAnthropicMessagesClient,
+  anthropicClient: AgentAnthropicMessagesClient | undefined,
   datoMcpClient: DatoMcpClient,
   overrides: Partial<Parameters<typeof createAgentRuntime>[0]> = {},
 ): AgentRuntimeHandle {
@@ -4652,5 +4653,162 @@ describe('Anthropic MCP authentication and access', () => {
     });
     await runtime.submitApprovals(args);
     expect(sdk.callTool).toHaveBeenCalledOnce();
+  });
+});
+
+describe('custom Anthropic-compatible endpoint', () => {
+  const endpoint = {
+    baseUrl: 'https://llm.example.com/anthropic',
+    authHeader: 'bearer' as const,
+    useCorsProxy: false,
+    capabilities: {
+      maxOutputTokens: 16_000,
+      reasoning: false,
+      promptCaching: false,
+    },
+  };
+
+  it('refuses to start without a tested endpoint', () => {
+    expect(() =>
+      createAgentRuntime({
+        provider: 'anthropic-compatible',
+        apiKey: 'gateway-key',
+        mcpAccessToken: 'mcp-token',
+      } as Parameters<typeof createAgentRuntime>[0]),
+    ).toThrow('has not passed its test');
+  });
+
+  it.each([
+    [
+      JSON.stringify({
+        type: 'error',
+        error: { type: 'billing_error', message: 'Add credits.' },
+        metadata: { reason: 'budget' },
+      }),
+      'The custom endpoint rejected this request with an error: Add credits.',
+    ],
+    [
+      '<html><body>Payment required</body></html>',
+      'The custom endpoint rejected this request.',
+    ],
+  ])('shows no raw response body in a failed chat', async (body, message) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(body, { status: 402 })),
+    );
+    try {
+      const runtime = runtimeWith(undefined, mcpClientWith().client, {
+        provider: 'anthropic-compatible',
+        apiKey: 'gateway-key',
+        endpoint,
+        model: 'vendor/model',
+        modelMaxOutputTokens: 16_000,
+      });
+      const result = await runtime.runTurn({ message: 'Hello' });
+      expect(result.error).toMatchObject({ message, retryable: false });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('hides the key when the endpoint repeats it, whatever its shape', async () => {
+    const apiKey = 'sk-abcdefghijklmnop.gateway/part';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json(
+          { error: { message: `No budget for ${apiKey}` } },
+          { status: 402 },
+        ),
+      ),
+    );
+    try {
+      const runtime = runtimeWith(undefined, mcpClientWith().client, {
+        provider: 'anthropic-compatible',
+        apiKey,
+        endpoint,
+        model: 'vendor/model',
+        modelMaxOutputTokens: 16_000,
+      });
+      const result = await runtime.runTurn({ message: 'Hello' });
+      expect(result.error?.providerDetail).toBe('No budget for [redacted]');
+      expect(JSON.stringify(result)).not.toContain('gateway/part');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([
+    [
+      { authHeader: 'x-api-key' as const, useCorsProxy: false },
+      'https://llm.example.com/anthropic/v1/messages',
+      ['anthropic-version', 'content-type', 'x-api-key'],
+    ],
+    [
+      { authHeader: 'x-api-key' as const, useCorsProxy: true },
+      'https://cors-proxy.datocms.com/?url=https%3A%2F%2Fllm.example.com%2Fanthropic%2Fv1%2Fmessages',
+      ['authorization', 'content-type'],
+    ],
+  ])('chats with %o', async (connection, expectedUrl, expectedHeaders) => {
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) =>
+      mockGatewayResponse(
+        new Headers(init.headers),
+        JSON.parse(String(init.body)),
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const runtime = runtimeWith(undefined, mcpClientWith().client, {
+        provider: 'anthropic-compatible',
+        apiKey: 'gateway-key',
+        endpoint: { ...endpoint, ...connection },
+        model: 'vendor/model',
+        modelMaxOutputTokens: 16_000,
+      });
+      const result = await runtime.runTurn({ message: 'Hello' });
+      expect(result).toMatchObject({ status: 'completed', text: 'OK' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe(expectedUrl);
+    expect([...new Headers(init?.headers).keys()].sort()).toEqual(
+      expectedHeaders,
+    );
+  });
+
+  it('calls only the endpoint, without the DatoCMS token or rejected fields', async () => {
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) =>
+      mockGatewayResponse(
+        new Headers(init.headers),
+        JSON.parse(String(init.body)),
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const runtime = runtimeWith(undefined, mcpClientWith().client, {
+        provider: 'anthropic-compatible',
+        apiKey: 'gateway-key',
+        endpoint,
+        model: 'vendor/model',
+        modelMaxOutputTokens: 16_000,
+      });
+      const result = await runtime.runTurn({ message: 'Hello' });
+      expect(result.error).toBeUndefined();
+      expect(result).toMatchObject({ status: 'completed', text: 'OK' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    const body = JSON.parse(String(init?.body));
+    expect(url).toBe('https://llm.example.com/anthropic/v1/messages');
+    expect(body).toMatchObject({ model: 'vendor/model', max_tokens: 16_000 });
+    expect(typeof body.system).toBe('string');
+    for (const field of ['thinking', 'output_config', 'cache_control']) {
+      expect(body).not.toHaveProperty(field);
+    }
+    expect(JSON.stringify(init)).not.toContain('mcp-token');
   });
 });
