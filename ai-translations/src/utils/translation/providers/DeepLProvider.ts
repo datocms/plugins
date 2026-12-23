@@ -1,5 +1,5 @@
-import { viaCorsProxy } from '../../corsProxy';
-import { formatLocaleLabel } from '../../localeLabels';
+import { viaCorsProxy } from '@/utils/corsProxy';
+import { formatLocaleLabel } from '@/utils/localeLabels';
 import { isStyleNotFound, STYLE_ERROR_LEAD } from '../DeepLStyles';
 import {
   ProviderRequestControl,

@@ -4,8 +4,8 @@
  */
 
 import { useEffect, useState } from 'react';
-import { viaCorsProxy } from '../../../utils/corsProxy';
-import type { DeepLStyleList } from '../../../utils/translation/DeepLStyles';
+import { viaCorsProxy } from '@/utils/corsProxy';
+import type { DeepLStyleList } from '@/utils/translation/DeepLStyles';
 
 /** The most lists that DeepL gives in one page. */
 const PAGE_SIZE = 25;

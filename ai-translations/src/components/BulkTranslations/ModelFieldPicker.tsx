@@ -34,9 +34,9 @@ import {
   useMemo,
   useRef,
 } from 'react';
-import { CircleExclamationIcon } from '../../icons';
-import { useRetryFocus } from '../../utils/retryFocus';
-import type { TranslatableField } from '../../utils/translation/BulkTranslationHelpers';
+import { CircleExclamationIcon } from '@/icons';
+import { useRetryFocus } from '@/utils/retryFocus';
+import type { TranslatableField } from '@/utils/translation/BulkTranslationHelpers';
 import { fieldCountHint } from './bulkCopy';
 import { type ChipOption, formatApiKeyOptionLabel } from './chipOption';
 import s from './ModelFieldPicker.module.css';

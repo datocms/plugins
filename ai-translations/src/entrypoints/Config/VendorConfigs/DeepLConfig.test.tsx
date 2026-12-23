@@ -1,10 +1,10 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { dropFocus } from '../../../test/dropFocus';
-import { renderWithCanvas } from '../../../test/renderWithCanvas';
-import { DEEPL_TARGETS } from '../../../utils/translation/DeepLMap';
-import type { DeepLFormalitySetting } from '../../../utils/translation/DeepLSettings';
+import { dropFocus } from '@/test/dropFocus';
+import { renderWithCanvas } from '@/test/renderWithCanvas';
+import { DEEPL_TARGETS } from '@/utils/translation/DeepLMap';
+import type { DeepLFormalitySetting } from '@/utils/translation/DeepLSettings';
 import DeepLConfig from './DeepLConfig';
 
 type Saved = {

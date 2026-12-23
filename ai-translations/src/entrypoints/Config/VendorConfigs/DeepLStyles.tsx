@@ -11,18 +11,18 @@ import FieldWrapper from 'datocms-react-ui/FieldWrapper';
 import { Page } from 'datocms-react-ui/Page';
 import SelectInput from 'datocms-react-ui/SelectInput';
 import { useEffect, useState } from 'react';
-import { formatApiKeyOptionLabel } from '../../../components/BulkTranslations/chipOption';
-import { formatList, formatLocaleLabel } from '../../../utils/localeUtils';
+import { formatApiKeyOptionLabel } from '@/components/BulkTranslations/chipOption';
+import { formatList, formatLocaleLabel } from '@/utils/localeUtils';
 import {
   type DeepLLocaleChoices,
   effectiveVariant,
   resolveDeepLTarget,
-} from '../../../utils/translation/DeepLMap';
+} from '@/utils/translation/DeepLMap';
 import {
   type DeepLStyleChoices,
   type DeepLStyleList,
   isStyleForTarget,
-} from '../../../utils/translation/DeepLStyles';
+} from '@/utils/translation/DeepLStyles';
 import { type DeepLStylesState, useDeepLStyles } from './useDeepLStyles';
 
 const rootOf = (code: string) => code.split('-')[0].toLowerCase();

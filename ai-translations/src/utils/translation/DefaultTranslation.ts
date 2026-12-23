@@ -12,8 +12,8 @@
  * - Supporting contextual information to improve translation quality
  */
 
-import type { ctxParamsType } from '../../entrypoints/Config/ConfigScreen';
-import { createLogger } from '../logging/Logger';
+import type { ctxParamsType } from '@/entrypoints/Config/ConfigScreen';
+import { createLogger } from '@/utils/logging/Logger';
 import { getCancellationOptions, isAbortError } from './Cancellation';
 import { handleTranslationError } from './ProviderErrors';
 import { translateArray } from './translateArray';

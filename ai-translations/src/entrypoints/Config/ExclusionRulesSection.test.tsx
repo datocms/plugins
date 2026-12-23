@@ -1,10 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import {
-  getChipRemoveButton,
-  renderWithCanvas,
-} from '../../test/renderWithCanvas';
+import { getChipRemoveButton, renderWithCanvas } from '@/test/renderWithCanvas';
 import ExclusionRulesSection, {
   type ExclusionRulesSectionProps,
   type Field,

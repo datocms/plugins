@@ -5,7 +5,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { viaCorsProxy } from '../../../utils/corsProxy';
+import { viaCorsProxy } from '@/utils/corsProxy';
 
 /** One language pair of a glossary, with its number of entries. */
 export interface DeepLGlossaryDictionary {

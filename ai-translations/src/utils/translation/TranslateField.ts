@@ -41,17 +41,17 @@
  * a natural consequence of DatoCMS's recursive content structure.
  */
 
-import { buildDatoCMSClient } from '../clients';
+import { buildDatoCMSClient } from '@/utils/clients';
 import type { ExecuteFieldDropdownActionCtx } from 'datocms-plugin-sdk';
-import type { ctxParamsType } from '../../entrypoints/Config/ConfigScreen';
-import { modularContentVariations } from '../../entrypoints/Config/configConstants';
-import { fieldPrompt } from '../../prompts/FieldPrompts';
-import { createLogger, type Logger } from '../logging/Logger';
+import type { ctxParamsType } from '@/entrypoints/Config/ConfigScreen';
+import { modularContentVariations } from '@/entrypoints/Config/configConstants';
+import { fieldPrompt } from '@/prompts/FieldPrompts';
+import { createLogger, type Logger } from '@/utils/logging/Logger';
 import {
   type BlockFieldMeta,
   getBlockFieldsFromRepo,
   type SchemaRepository,
-} from '../schemaRepository';
+} from '@/utils/schemaRepository';
 import { checkCancellation } from './Cancellation';
 import { cloneContent } from './ContentIntegrity';
 import { translateDefaultFieldValue } from './DefaultTranslation';

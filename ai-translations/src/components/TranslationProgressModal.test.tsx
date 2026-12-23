@@ -9,21 +9,21 @@ import {
 import type { RenderModalCtx } from 'datocms-plugin-sdk';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ctxParamsType } from '../entrypoints/Config/ConfigScreen';
-import { dropFocus } from '../test/dropFocus';
-import { makeCtx, renderWithCanvas } from '../test/renderWithCanvas';
-import type { bulkPublishTranslatedRecords } from '../utils/translation/BulkPublishUtils';
+import type { ctxParamsType } from '@/entrypoints/Config/ConfigScreen';
+import { dropFocus } from '@/test/dropFocus';
+import { makeCtx, renderWithCanvas } from '@/test/renderWithCanvas';
+import type { bulkPublishTranslatedRecords } from '@/utils/translation/BulkPublishUtils';
 import type {
   loadRecordBatches,
   RecordBatch,
-} from '../utils/translation/BulkRecordLoader';
+} from '@/utils/translation/BulkRecordLoader';
 import type {
   DatoCMSRecordFromAPI,
   ProgressUpdate,
   TranslateBatchOptions,
   translateAndUpdateRecords,
-} from '../utils/translation/ItemsDropdownUtils';
-import { TranslationProgressStore } from '../utils/translation/TranslationProgressStore';
+} from '@/utils/translation/ItemsDropdownUtils';
+import { TranslationProgressStore } from '@/utils/translation/TranslationProgressStore';
 import TranslationProgressModal from './TranslationProgressModal';
 
 type LoadingOptions = NonNullable<Parameters<typeof loadRecordBatches>[2]>;
@@ -59,23 +59,23 @@ const mocks = vi.hoisted(() => ({
   listPublishedRecords: vi.fn<PublicationLookup>(),
 }));
 
-vi.mock('../utils/clients', () => ({
+vi.mock('@/utils/clients', () => ({
   buildDatoCMSClient: mocks.buildDatoCMSClient,
 }));
 
-vi.mock('../utils/schemaRepository', () => ({
+vi.mock('@/utils/schemaRepository', () => ({
   createSchemaRepository: mocks.createSchemaRepository,
 }));
 
-vi.mock('../utils/translation/ProviderFactory', () => ({
+vi.mock('@/utils/translation/ProviderFactory', () => ({
   getProvider: mocks.getProvider,
 }));
 
-vi.mock('../utils/translation/BulkRecordLoader', () => ({
+vi.mock('@/utils/translation/BulkRecordLoader', () => ({
   loadRecordBatches: mocks.loadRecordBatches,
 }));
 
-vi.mock('../utils/translation/ItemsDropdownUtils', () => ({
+vi.mock('@/utils/translation/ItemsDropdownUtils', () => ({
   translateAndUpdateRecords: mocks.translateAndUpdateRecords,
   buildFieldTypeDictionaryWithRepo: vi.fn().mockResolvedValue({}),
 }));

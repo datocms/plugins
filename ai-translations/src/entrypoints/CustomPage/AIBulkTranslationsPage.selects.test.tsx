@@ -6,16 +6,16 @@
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { RenderPageCtx } from 'datocms-plugin-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { makeCtx, renderWithCanvas } from '../../test/renderWithCanvas';
-import type { SdkField } from '../../utils/translation/BulkTranslationHelpers';
-import type { ctxParamsType } from '../Config/ConfigScreen';
+import type { ctxParamsType } from '@/entrypoints/Config/ConfigScreen';
+import { makeCtx, renderWithCanvas } from '@/test/renderWithCanvas';
+import type { SdkField } from '@/utils/translation/BulkTranslationHelpers';
 import AIBulkTranslationsPage from './AIBulkTranslationsPage';
 
 const mocks = vi.hoisted(() => ({
   buildDatoCMSClient: vi.fn(),
 }));
 
-vi.mock('../../utils/clients', () => ({
+vi.mock('@/utils/clients', () => ({
   buildDatoCMSClient: mocks.buildDatoCMSClient,
 }));
 

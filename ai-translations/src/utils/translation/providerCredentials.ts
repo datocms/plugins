@@ -4,7 +4,7 @@
  * entry can call them without loading OpenAI, Gemini and the others.
  */
 
-import type { ctxParamsType } from '../../entrypoints/Config/ctxParams';
+import type { ctxParamsType } from '@/entrypoints/Config/ctxParams';
 import type { VendorId } from './types';
 
 /**

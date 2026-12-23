@@ -11,11 +11,11 @@ import { Page } from 'datocms-react-ui/Page';
 import Pill from 'datocms-react-ui/Pill';
 import SelectInput from 'datocms-react-ui/SelectInput';
 import { useCallback, useMemo } from 'react';
-import { formatCount } from '../../components/BulkTranslations/bulkCopy';
+import { formatCount } from '@/components/BulkTranslations/bulkCopy';
 import {
   type ChipOption,
   formatApiKeyOptionLabel,
-} from '../../components/BulkTranslations/chipOption';
+} from '@/components/BulkTranslations/chipOption';
 
 export interface AvailableModel {
   apiKey?: string;

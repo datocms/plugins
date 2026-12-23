@@ -32,41 +32,41 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { ctxParamsType } from '../entrypoints/Config/ConfigScreen';
-import { buildDatoCMSClient } from '../utils/clients';
-import { buildRecordEditorPath } from '../utils/recordUrl';
-import { isFocusLost, useBusyFocus } from '../utils/retryFocus';
+import type { ctxParamsType } from '@/entrypoints/Config/ConfigScreen';
+import { buildDatoCMSClient } from '@/utils/clients';
+import { buildRecordEditorPath } from '@/utils/recordUrl';
+import { isFocusLost, useBusyFocus } from '@/utils/retryFocus';
 import {
   createSchemaRepository,
   type SchemaRepository,
-} from '../utils/schemaRepository';
+} from '@/utils/schemaRepository';
 import {
   bulkPublishTranslatedRecords,
   getDraftModeItemTypeIds,
-} from '../utils/translation/BulkPublishUtils';
+} from '@/utils/translation/BulkPublishUtils';
 import {
   loadRecordBatches,
   type RecordBatch,
-} from '../utils/translation/BulkRecordLoader';
+} from '@/utils/translation/BulkRecordLoader';
 import {
   buildFieldTypeDictionaryWithRepo,
   type DatoCMSRecordFromAPI,
   type ProgressUpdate,
   translateAndUpdateRecords,
-} from '../utils/translation/ItemsDropdownUtils';
+} from '@/utils/translation/ItemsDropdownUtils';
 import {
   describeErrorForUser,
   formatErrorForUser,
   normalizeProviderError,
   type UserFacingError,
-} from '../utils/translation/ProviderErrors';
-import { getProvider } from '../utils/translation/ProviderFactory';
+} from '@/utils/translation/ProviderErrors';
+import { getProvider } from '@/utils/translation/ProviderFactory';
 import {
   FULL_TRANSLATION_HISTORY_LIMIT,
   TranslationProgressStore,
   VISIBLE_TRANSLATION_UPDATE_LIMIT,
-} from '../utils/translation/TranslationProgressStore';
-import { useFrameHeight } from '../utils/useFrameHeight';
+} from '@/utils/translation/TranslationProgressStore';
+import { useFrameHeight } from '@/utils/useFrameHeight';
 import {
   formatCount,
   recordCount,

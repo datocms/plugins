@@ -1,8 +1,8 @@
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import RowList from 'datocms-react-ui/RowList';
 import { afterEach, describe, expect, it } from 'vitest';
-import { makeCtx, renderWithCanvas } from '../../test/renderWithCanvas';
-import type { ProgressUpdate } from '../../utils/translation/ItemsDropdownUtils';
+import { makeCtx, renderWithCanvas } from '@/test/renderWithCanvas';
+import type { ProgressUpdate } from '@/utils/translation/ItemsDropdownUtils';
 import { ProgressRow } from './ProgressRow';
 
 const warned: ProgressUpdate = {

@@ -1,7 +1,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { StrictMode, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { SdkField } from '../../utils/translation/BulkTranslationHelpers';
+import type { SdkField } from '@/utils/translation/BulkTranslationHelpers';
 import { useModelFields } from './useModelFields';
 
 const fields: SdkField[] = [

@@ -16,8 +16,8 @@ import RowList from 'datocms-react-ui/RowList';
 import Spinner from 'datocms-react-ui/Spinner';
 import Tooltip from 'datocms-react-ui/Tooltip';
 import { memo, type ReactNode } from 'react';
-import { OpenInNewTabIcon } from '../../icons';
-import type { ProgressUpdate } from '../../utils/translation/ItemsDropdownUtils';
+import { OpenInNewTabIcon } from '@/icons';
+import type { ProgressUpdate } from '@/utils/translation/ItemsDropdownUtils';
 
 interface ProgressRowProps {
   update: ProgressUpdate;

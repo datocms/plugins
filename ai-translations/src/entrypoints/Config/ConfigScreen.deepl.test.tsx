@@ -2,8 +2,8 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { RenderConfigScreenCtx } from 'datocms-plugin-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { makeCtx, renderWithCanvas } from '../../test/renderWithCanvas';
-import { DEEPL_TARGETS } from '../../utils/translation/DeepLMap';
+import { makeCtx, renderWithCanvas } from '@/test/renderWithCanvas';
+import { DEEPL_TARGETS } from '@/utils/translation/DeepLMap';
 import ConfigScreen from './ConfigScreen';
 
 vi.mock('@datocms/cma-client-browser', () => ({

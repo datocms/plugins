@@ -4,7 +4,7 @@
  */
 
 import type { ApiTypes } from '@datocms/cma-client-browser';
-import { fieldPrompt } from '../../prompts/FieldPrompts';
+import { fieldPrompt } from '@/prompts/FieldPrompts';
 
 /** Union of all per-field-type validator shapes from the CMA client. */
 export type FieldValidators = ApiTypes.Field['validators'];

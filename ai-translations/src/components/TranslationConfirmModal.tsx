@@ -19,8 +19,8 @@ import { useRegisterActions } from 'datocms-react-ui/Actions';
 import Button from 'datocms-react-ui/Button';
 import Callout from 'datocms-react-ui/Callout';
 import InfoList from 'datocms-react-ui/InfoList';
-import { formatLocaleLabel } from '../utils/localeUtils';
-import type { DeepLTargetNote } from '../utils/translation/DeepLMap';
+import { formatLocaleLabel } from '@/utils/localeUtils';
+import type { DeepLTargetNote } from '@/utils/translation/DeepLMap';
 import {
   BULK_RUN_CONSEQUENCE,
   isLargeRun,

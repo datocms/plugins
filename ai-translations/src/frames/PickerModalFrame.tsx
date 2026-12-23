@@ -2,8 +2,8 @@ import type { RenderModalCtx } from 'datocms-plugin-sdk';
 import AITranslationsPickerModal, {
   type AITranslationsPickerModalParams,
   PICKER_DISMISSED,
-} from '../components/AITranslationsPickerModal';
-import { renderFrame } from '../utils/render';
+} from '@/components/AITranslationsPickerModal';
+import { renderFrame } from '@/utils/render';
 
 export default function showPickerModal(ctx: RenderModalCtx): void {
   renderFrame(

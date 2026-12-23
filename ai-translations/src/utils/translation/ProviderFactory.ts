@@ -1,4 +1,4 @@
-import type { ctxParamsType } from '../../entrypoints/Config/ConfigScreen';
+import type { ctxParamsType } from '@/entrypoints/Config/ConfigScreen';
 import {
   extractVendorCredentials,
   isProviderConfigured as hasProviderCredentials,

@@ -62,50 +62,50 @@ import {
   PICK_MODEL_ERROR,
   PROGRESS_MODAL_TITLE,
   reportTranslationOutcome,
-} from '../../components/BulkTranslations/bulkCopy';
+} from '@/components/BulkTranslations/bulkCopy';
 import {
   type ChipOption,
   formatApiKeyOptionLabel,
-} from '../../components/BulkTranslations/chipOption';
-import { keepEnterInSelects } from '../../components/BulkTranslations/keepEnterInSelects';
+} from '@/components/BulkTranslations/chipOption';
+import { keepEnterInSelects } from '@/components/BulkTranslations/keepEnterInSelects';
 import {
   ALL_LOCALES_OPTION,
   nextTargetSelection,
   targetsForNewSource,
-} from '../../components/BulkTranslations/localeSelection';
-import { ModelFieldPicker } from '../../components/BulkTranslations/ModelFieldPicker';
-import { getStartBlockedReason } from '../../components/BulkTranslations/startBlockedReason';
-import { targetNoteProps } from '../../components/BulkTranslations/targetNoteProps';
-import { useBoundedChipSelect } from '../../components/BulkTranslations/useBoundedChipSelect';
-import { useModelFields } from '../../components/BulkTranslations/useModelFields';
-import { useModelPickerPage } from '../../components/BulkTranslations/useModelPickerPage';
-import type { TranslationConfirmModalParams } from '../../components/TranslationConfirmModal';
-import type { ctxParamsType } from '../../entrypoints/Config/ConfigScreen';
-import { CircleExclamationIcon, LanguageIcon, ModelIcon } from '../../icons';
-import { buildDatoCMSClient } from '../../utils/clients';
+} from '@/components/BulkTranslations/localeSelection';
+import { ModelFieldPicker } from '@/components/BulkTranslations/ModelFieldPicker';
+import { getStartBlockedReason } from '@/components/BulkTranslations/startBlockedReason';
+import { targetNoteProps } from '@/components/BulkTranslations/targetNoteProps';
+import { useBoundedChipSelect } from '@/components/BulkTranslations/useBoundedChipSelect';
+import { useModelFields } from '@/components/BulkTranslations/useModelFields';
+import { useModelPickerPage } from '@/components/BulkTranslations/useModelPickerPage';
+import type { TranslationConfirmModalParams } from '@/components/TranslationConfirmModal';
+import type { ctxParamsType } from '@/entrypoints/Config/ConfigScreen';
+import { CircleExclamationIcon, LanguageIcon, ModelIcon } from '@/icons';
+import { buildDatoCMSClient } from '@/utils/clients';
 import {
   buildLocaleSettingsPath,
   buildPluginSettingsPath,
   buildSchemaPath,
-} from '../../utils/dashboardPaths';
-import { formatLocaleLabel } from '../../utils/localeUtils';
-import { useRetryFocus } from '../../utils/retryFocus';
-import { collectRecordIds } from '../../utils/translation/BulkRecordLoader';
+} from '@/utils/dashboardPaths';
+import { formatLocaleLabel } from '@/utils/localeUtils';
+import { useRetryFocus } from '@/utils/retryFocus';
+import { collectRecordIds } from '@/utils/translation/BulkRecordLoader';
 import {
   getTranslationReadiness,
   pruneFieldSelection,
   resolveTargetLocales,
-} from '../../utils/translation/BulkTranslationHelpers';
+} from '@/utils/translation/BulkTranslationHelpers';
 import {
   type DeepLTargetNote,
   deepLTargetNote,
-} from '../../utils/translation/DeepLMap';
+} from '@/utils/translation/DeepLMap';
 import {
   handleUIError,
   normalizeProviderError,
   vendorName,
-} from '../../utils/translation/ProviderErrors';
-import { isProviderConfigured } from '../../utils/translation/ProviderFactory';
+} from '@/utils/translation/ProviderErrors';
+import { isProviderConfigured } from '@/utils/translation/ProviderFactory';
 import s from './AIBulkTranslationsPage.module.css';
 
 type PropTypes = {

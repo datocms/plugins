@@ -1,4 +1,4 @@
-import { viaCorsProxy } from '../../corsProxy';
+import { viaCorsProxy } from '@/utils/corsProxy';
 import type {
   BatchTranslationOptions,
   ProviderDebugHooks,

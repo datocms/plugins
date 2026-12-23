@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEEPL_TARGETS } from '../../../utils/translation/DeepLMap';
+import { DEEPL_TARGETS } from '@/utils/translation/DeepLMap';
 import { parseTargets, useDeepLTargets } from './useDeepLTargets';
 
 afterEach(() => {

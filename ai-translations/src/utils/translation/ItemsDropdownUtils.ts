@@ -2,12 +2,12 @@
  * Utilities for handling DatoCMS record translations via dropdown actions
  */
 import type { buildClient } from '@datocms/cma-client-browser';
-import type { ctxParamsType } from '../../entrypoints/Config/ConfigScreen';
-import { formatList, formatLocaleLabel } from '../localeUtils';
+import type { ctxParamsType } from '@/entrypoints/Config/ConfigScreen';
+import { formatList, formatLocaleLabel } from '@/utils/localeUtils';
 import {
   buildFieldTypeDictionaryFromRepo,
   type SchemaRepository,
-} from '../schemaRepository';
+} from '@/utils/schemaRepository';
 import { loadRecordBatches } from './BulkRecordLoader';
 import { isFieldIncludedInSelection } from './BulkTranslationHelpers';
 import { cloneContent } from './ContentIntegrity';

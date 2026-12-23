@@ -1,4 +1,4 @@
-import type { DeepLTargetNote } from '../../utils/translation/DeepLMap';
+import type { DeepLTargetNote } from '@/utils/translation/DeepLMap';
 
 /**
  * The `FieldWrapper` props that show a DeepL note under the target locales:

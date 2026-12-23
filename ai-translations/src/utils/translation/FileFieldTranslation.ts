@@ -12,9 +12,9 @@
  * - Stream translation progress back to the UI
  */
 
-import { buildDatoCMSClient } from '../clients';
-import type { ctxParamsType } from '../../entrypoints/Config/ConfigScreen';
-import { createLogger } from '../logging/Logger';
+import { buildDatoCMSClient } from '@/utils/clients';
+import type { ctxParamsType } from '@/entrypoints/Config/ConfigScreen';
+import { createLogger } from '@/utils/logging/Logger';
 import { handleTranslationError } from './ProviderErrors';
 import { findExactLocaleKey } from './SharedFieldUtils';
 import { translateArray } from './translateArray';

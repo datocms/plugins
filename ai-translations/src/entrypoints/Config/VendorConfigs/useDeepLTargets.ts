@@ -6,8 +6,8 @@
  */
 
 import { useEffect, useState } from 'react';
-import { viaCorsProxy } from '../../../utils/corsProxy';
-import { DEEPL_TARGETS } from '../../../utils/translation/DeepLMap';
+import { viaCorsProxy } from '@/utils/corsProxy';
+import { DEEPL_TARGETS } from '@/utils/translation/DeepLMap';
 
 /** The target codes of a `/v3/languages` answer, or null when it isn't one. */
 export function parseTargets(json: unknown): string[] | null {

@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import type { Logger } from '../logging/Logger';
+import type { Logger } from '@/utils/logging/Logger';
 import {
   formatErrorForUser,
   formatErrorMessage,

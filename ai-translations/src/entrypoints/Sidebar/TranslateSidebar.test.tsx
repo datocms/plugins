@@ -1,19 +1,19 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { RenderItemFormSidebarPanelCtx } from 'datocms-plugin-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ctxParamsType } from '@/entrypoints/Config/ConfigScreen';
 import {
   getChipRemoveButton,
   makeCtx,
   renderWithCanvas,
-} from '../../test/renderWithCanvas';
-import type { ctxParamsType } from '../Config/ConfigScreen';
+} from '@/test/renderWithCanvas';
 import TranslateSidebar from './TranslateSidebar';
 
-vi.mock('../../utils/translateRecordFields', () => ({
+vi.mock('@/utils/translateRecordFields', () => ({
   translateRecordFields: vi.fn(),
 }));
 
-import { translateRecordFields } from '../../utils/translateRecordFields';
+import { translateRecordFields } from '@/utils/translateRecordFields';
 
 const SUCCESS_NOTICE =
   'The translations are in the form. Review them, then save the record.';

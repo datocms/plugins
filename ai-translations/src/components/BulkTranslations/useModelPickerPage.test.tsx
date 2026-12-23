@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { renderWithCanvas } from '../../test/renderWithCanvas';
+import { renderWithCanvas } from '@/test/renderWithCanvas';
 import { useModelPickerPage } from './useModelPickerPage';
 
 function Pickers({ models, compact }: { models: string[]; compact?: boolean }) {
