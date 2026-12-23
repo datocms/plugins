@@ -112,10 +112,14 @@ function capabilitiesSummary(capabilities: EndpointCapabilities): string {
 export default function ConnectionTest({
   canEdit,
   config,
+  isModelUnlisted,
   saving,
   setAttempted,
   setConfig,
-}: Omit<EndpointFieldsProps, 'attempted'>) {
+}: Omit<EndpointFieldsProps, 'attempted'> & {
+  /** The loaded model list lacks the model: the select doesn't show it */
+  isModelUnlisted?: boolean;
+}) {
   const [testState, setTestState] = useState<TestState>();
   const controllerRef = useRef<AbortController | undefined>(undefined);
   const key = connectionKey(config);
@@ -136,7 +140,7 @@ export default function ConnectionTest({
   const runTest = async () => {
     setAttempted(true);
     const connection = connectionOf(config);
-    if (!connection || endpointFieldsError(config)) {
+    if (!connection || endpointFieldsError(config) || isModelUnlisted) {
       return;
     }
 
