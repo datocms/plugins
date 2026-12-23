@@ -468,10 +468,19 @@ function isRoundTripMistake(cause: unknown): boolean {
 
 const PING: MessageParam[] = [{ role: 'user', content: 'Reply with: OK' }];
 
-/** Checks access and finds the highest output limit the model accepts. */
-async function findOutputLimit(send: SendMessage): Promise<number> {
+/**
+ * Checks access and finds the highest output limit the model accepts, or uses
+ * the one that its gateway documents, up to the highest that is ever tried.
+ */
+async function findOutputLimit(
+  send: SendMessage,
+  documentedLimit: number | undefined,
+): Promise<number> {
+  const limits = documentedLimit
+    ? [Math.min(documentedLimit, OUTPUT_TOKEN_LIMITS[0])]
+    : OUTPUT_TOKEN_LIMITS;
   let lastError: unknown;
-  for (const limit of OUTPUT_TOKEN_LIMITS) {
+  for (const limit of limits) {
     try {
       // biome-ignore lint/performance/noAwaitInLoops: Each limit is tried only when the one before was rejected.
       await send('connect', {
@@ -623,12 +632,17 @@ async function findWorkingCapabilities(
  * Checks from this browser that an endpoint speaks enough of the Messages API
  * for the agent, and finds the optional features it accepts. It never offers a
  * DatoCMS tool. Rejects only when `signal` aborts.
+ *
+ * @param documentedLimit - The model's output limit in the list of its
+ *   gateway, for a host that hides its errors: a brief outage there looks like
+ *   a refused limit.
  */
 export async function testEndpoint(
   connection: EndpointConnection,
   model: string,
   signal?: AbortSignal,
   onStep?: (step: EndpointTestStep) => void,
+  documentedLimit?: number,
 ): Promise<EndpointTestResult> {
   let step: EndpointTestStep = 'connect';
   const enter = (next: EndpointTestStep) => {
@@ -646,7 +660,11 @@ export async function testEndpoint(
     );
 
     enter('connect');
-    const maxOutputTokens = await findOutputLimit(send);
+    // Elsewhere a refusal is readable, and tells the real limit
+    const maxOutputTokens = await findOutputLimit(
+      send,
+      hidesErrors ? documentedLimit : undefined,
+    );
 
     enter('features');
     const detected: EndpointCapabilities = {
