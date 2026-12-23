@@ -130,6 +130,8 @@ export function providerModelSupportsFastMode(
       return /^(?:claude-opus-5|claude-opus-4-8)(?:-\d{8}|-\d{4}-\d{2}-\d{2})?$/.test(
         normalizedModelId,
       );
+    case 'anthropic-compatible':
+      return false;
   }
 }
 
@@ -426,6 +428,9 @@ export async function listProviderModels(
       return listOpenAiProviderModels(apiKey, signal, fetchModels);
     case 'anthropic':
       return listAnthropicProviderModels(apiKey, signal, fetchModels);
+    case 'anthropic-compatible':
+      // `/v1/models` is optional for gateways: the model ID is typed instead.
+      return [];
   }
 }
 

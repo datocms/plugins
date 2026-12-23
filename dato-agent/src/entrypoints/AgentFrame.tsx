@@ -55,6 +55,7 @@ import {
   activeModel,
   activeModelMaxOutputTokens,
   activeReasoningEffort,
+  customEndpoint,
   diagnosticConfiguration,
   providerLabel,
 } from '../lib/config';
@@ -2013,14 +2014,22 @@ export default function AgentFrame(props: AgentFrameProps) {
     }),
     [props.currentUserId, props.siteId],
   );
+  const autoApprovalEndpoint = customEndpoint(props.config)?.baseUrl;
   const autoApprovalScope: AutoApprovalScope = useMemo(
     () => ({
       pluginId: props.pluginId,
       siteId: props.siteId,
       environment: props.environment,
       currentUserId: props.currentUserId,
+      ...(autoApprovalEndpoint ? { endpoint: autoApprovalEndpoint } : {}),
     }),
-    [props.currentUserId, props.environment, props.pluginId, props.siteId],
+    [
+      autoApprovalEndpoint,
+      props.currentUserId,
+      props.environment,
+      props.pluginId,
+      props.siteId,
+    ],
   );
   const oauthStore = useMemo(
     () => createCredentialStore(credentialScope),
@@ -2131,6 +2140,21 @@ export default function AgentFrame(props: AgentFrameProps) {
       return false;
     }
   });
+  const [autoApprovedStore, setAutoApprovedStore] = useState(autoApprovalStore);
+  if (autoApprovedStore !== autoApprovalStore) {
+    // Another endpoint, environment or user: consent given for the previous
+    // one ends here. This never turns auto-approve on in an open chat.
+    setAutoApprovedStore(autoApprovalStore);
+    setAutoApproveEnabled((enabled) => {
+      try {
+        return enabled && autoApprovalStore.isEnabled();
+      } catch {
+        return false;
+      }
+    });
+  }
+  const autoApprovalStoreRef = useRef(autoApprovalStore);
+  autoApprovalStoreRef.current = autoApprovalStore;
   const [autoApproveChanging, setAutoApproveChanging] = useState(false);
   const [conversationPersistenceError, setConversationPersistenceError] =
     useState<string>();
@@ -3416,6 +3440,7 @@ export default function AgentFrame(props: AgentFrameProps) {
           secrets: [
             props.config.openAiApiKey,
             props.config.anthropicApiKey,
+            props.config.customEndpointApiKey,
             oauthCredentials?.token?.accessToken,
             oauthCredentialsRef.current?.token?.accessToken,
             turn.mcpAccessToken,
@@ -3713,6 +3738,7 @@ export default function AgentFrame(props: AgentFrameProps) {
       modelMaxOutputTokens: activeModelMaxOutputTokens(props.config),
       reasoningEffort: activeReasoningEffort(props.config),
       fastMode: activeFastMode(props.config),
+      endpoint: customEndpoint(props.config),
       readOnly: props.config.readOnly,
       additionalInstructions: props.config.additionalInstructions,
       hostContext,
@@ -4334,7 +4360,7 @@ export default function AgentFrame(props: AgentFrameProps) {
           );
       const injectHostContext = Boolean(
         hostContext &&
-          (turn.provider === 'anthropic' ||
+          (turn.provider !== 'openai' ||
             !previousResponseId ||
             conversationRef.current.hostContextFingerprint !==
               hostContext.fingerprint),
@@ -5563,6 +5589,7 @@ export default function AgentFrame(props: AgentFrameProps) {
       if (
         !mountedRef.current ||
         !confirmed ||
+        autoApprovalStoreRef.current !== autoApprovalStore ||
         activeTurnRef.current ||
         pendingApprovalsRef.current.size > 0 ||
         approvalDispatchRef.current.size > 0

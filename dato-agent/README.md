@@ -20,12 +20,60 @@ For now, use it on a sandbox environment or a test project, never on production 
 ## Installation
 
 1. Install the plugin from the marketplace and grant it the **currentUserAccessToken** permission. The plugin uses it to list the project's roles in its settings and to look up the records, assets and models you mention in a message.
-2. In the plugin settings, pick a **Provider** (OpenAI or Anthropic), paste an **API key** and choose a **Model** from the list the provider returns. **Reasoning effort** trades speed for care, and **Fast mode** appears for the models that offer it.
+2. In the plugin settings, pick a **Provider** (OpenAI, Anthropic or a [custom endpoint](#custom-anthropic-compatible-endpoints)), paste an **API key** and choose a **Model** from the list the provider returns. **Reasoning effort** trades speed for care, and **Fast mode** appears for the models that offer it.
 3. Click **Save**.
 
 ![The Plugin settings section: OpenAI as provider, a masked API key, the gpt-6.1-sol model, High reasoning effort and Fast mode, which isn't available for that model](docs/plugin-settings.png)
 
-The API key is shared by the whole project and sent from each user's browser straight to the provider. Only users who can edit the schema can change these settings.
+The API key is shared by the whole project and sent from each user's browser straight to the provider, unless you turn on the CORS proxy for a custom endpoint. Only users who can edit the schema can change these settings.
+
+### Custom Anthropic-compatible endpoints
+
+Use this to connect your own gateway, or any model host that speaks the [Anthropic Messages API](https://platform.claude.com/docs/en/api/messages). OpenAI-compatible endpoints aren't supported yet.
+
+#### What the endpoint needs
+
+- `POST {base URL}/v1/messages`, with streaming and tool use.
+- An API key sent as `Authorization: Bearer` or `x-api-key`.
+- An HTTPS address that your users' browsers can reach. Requests come from each user's browser, not from a DatoCMS server.
+- These CORS headers on every response, including errors and the reply to `OPTIONS` requests, which must have a 2xx status and need no API key:
+
+```http
+Access-Control-Allow-Origin: *
+Access-Control-Allow-Methods: POST, OPTIONS
+Access-Control-Allow-Headers: Authorization, X-Api-Key, Content-Type, Anthropic-Version
+```
+
+#### Set it up
+
+1. In the plugin settings, pick **Anthropic-compatible endpoint** as the **Provider**.
+2. Enter the **Endpoint URL** without `/v1/messages`, for example `https://llm.example.com/anthropic`.
+3. Choose the **API key header** that the endpoint expects and paste the **API key**. Use a key with limited access and a spending limit if you can: it's used by the browser of everyone who uses the agent.
+4. Enter the **Model ID** exactly as the endpoint expects it, including any prefix. The plugin doesn't load a list of models from custom endpoints.
+5. Click **Test connection**. It sends a few short requests, without project data, to check access, streaming and tool use. It also finds the output limit to use, and whether the endpoint accepts reasoning effort and prompt caching.
+6. When the test passes, click **Save**. If you change any of these settings, test again before you save.
+
+The test doesn't tell you how well the model works with DatoCMS. Try it on a sandbox environment first.
+
+Messages and project content are sent to the endpoint. Your DatoCMS access token isn't. File attachments and Fast mode aren't available, and you can't choose the reasoning effort.
+
+#### If the host can't send CORS headers
+
+Turn on **Use the DatoCMS CORS proxy** (off by default), then test again. Before you do, note that:
+
+- The API key, messages and project content pass through DatoCMS' proxy, which has no uptime guarantee.
+- The host must be reachable from the public internet, not only from a private network or VPN.
+- The key is always sent as `Authorization: Bearer`, and the `anthropic-version` header isn't sent.
+- The proxy follows redirects. Direct requests don't.
+
+#### If the test fails
+
+- **The browser got no answer it can read:** check the CORS headers with the command shown under the error, and check that the host is reachable from your network. A refused key looks the same if the endpoint leaves the CORS headers out of its errors.
+- **This URL redirects to another one:** enter the final URL. Direct requests don't follow redirects, so your API key doesn't reach another host.
+- **The endpoint is busy:** wait a moment, then test again.
+- **The endpoint refused the API key:** check the key and the **API key header**.
+- **Nothing found at this URL, or no such model:** check the base URL and the exact model ID.
+- **The model didn't call a tool correctly** or **didn't use the result of the tool:** pick a model with better tool use. The agent can't work without it.
 
 ### Agent behavior and access
 

@@ -24,11 +24,18 @@ import type {
   Tool,
 } from 'openai/resources/responses/responses';
 import { localActivityLabel, mcpActivityLabel } from './activityLabels';
+import {
+  ANTHROPIC_CAPABILITIES,
+  createEndpointClient,
+  type EndpointConnection,
+  optionalMessageParams,
+} from './anthropicCompatible';
 import { apiErrorDetail } from './apiErrorDetail';
 import { READ_ONLY_REJECTION_MESSAGE, validateMcpToolCall } from './approval';
 import type {
   AgentProvider,
   AnthropicReasoningEffort,
+  EndpointCapabilities,
   ReasoningEffort,
 } from './config';
 import { MAX_CONVERSATION_MESSAGE_CHARACTERS } from './conversations';
@@ -655,6 +662,10 @@ export interface AgentRuntimeConfig {
    * `anthropic`.
    */
   anthropicClient?: AgentAnthropicMessagesClient;
+  /** Required when provider is `anthropic-compatible`, and used only then. */
+  endpoint?: Omit<EndpointConnection, 'apiKey'> & {
+    capabilities: EndpointCapabilities;
+  };
   /**
    * Injectable Anthropic Files API seam. It is optional so existing text-only
    * proxies and tests remain valid; Anthropic attachments fail closed when no
@@ -2487,20 +2498,27 @@ function stringifyModelSchemaResult(result: unknown): string {
   return serialized;
 }
 
-function redactAndTruncateErrorMessage(message: string): string {
-  return redactSensitiveString(message).slice(0, 1_000);
+/** `apiKey` is removed literally: a gateway key can have any shape. */
+function redactAndTruncateErrorMessage(
+  message: string,
+  apiKey?: string,
+): string {
+  const withoutKey = apiKey
+    ? message.replaceAll(apiKey, '[redacted]')
+    : message;
+  return redactSensitiveString(withoutKey).slice(0, 1_000);
 }
 
-function safeErrorMessage(error: unknown): string {
+function safeErrorMessage(error: unknown, apiKey?: string): string {
   const message =
     error instanceof Error && error.message.trim()
       ? error.message
       : 'An unexpected error occurred.';
 
-  return redactAndTruncateErrorMessage(message);
+  return redactAndTruncateErrorMessage(message, apiKey);
 }
 
-type ProviderRuntimeName = 'openai' | 'anthropic';
+type ProviderRuntimeName = AgentProvider;
 
 class ProviderRequestFailure extends Error {
   constructor(
@@ -2565,8 +2583,14 @@ const DETERMINISTIC_REQUEST_ERROR_CODES = new Set([
   'unsupported_image_media_type',
 ]);
 
+const PROVIDER_LABELS: Record<ProviderRuntimeName, string> = {
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+  'anthropic-compatible': 'The custom endpoint',
+};
+
 function providerLabel(provider: ProviderRuntimeName): string {
-  return provider === 'openai' ? 'OpenAI' : 'Anthropic';
+  return PROVIDER_LABELS[provider];
 }
 
 function errorObject(error: unknown): Record<string, unknown> | undefined {
@@ -2773,9 +2797,9 @@ function classifyProviderErrorMessage(
     return {
       code: 'api_error',
       message:
-        provider === 'anthropic'
-          ? 'Anthropic couldn’t be reached from this browser: ask a project admin to check the plugin settings.'
-          : 'OpenAI couldn’t be reached: check your internet connection.',
+        provider === 'openai'
+          ? 'OpenAI couldn’t be reached: check your internet connection.'
+          : `${providerLabel(provider)} couldn’t be reached from this browser: ask a project admin to check the plugin settings.`,
       retryable: true,
     };
   }
@@ -2832,12 +2856,13 @@ function classifyProviderErrorMessage(
 function classifyProviderFailure(
   provider: ProviderRuntimeName,
   error: unknown,
+  apiKey?: string,
 ): AgentRuntimeError {
   const status = providerErrorStatus(error);
   const code = providerErrorCode(error);
   // Matched against, never shown: it can be a whole JSON or HTML body.
-  const message = safeErrorMessage(error);
-  const detail = redactAndTruncateErrorMessage(apiErrorDetail(error));
+  const message = safeErrorMessage(error, apiKey);
+  const detail = redactAndTruncateErrorMessage(apiErrorDetail(error), apiKey);
 
   const classified =
     classifyProviderHttpStatus(provider, status, code, detail) ??
@@ -2881,6 +2906,7 @@ function runtimeFailure(
   provider: ProviderRuntimeName,
   cause: unknown,
   signal?: AbortSignal,
+  apiKey?: string,
 ): AgentRuntimeError {
   const providerCause =
     cause instanceof ProviderRequestFailure ? cause.providerCause : cause;
@@ -2907,18 +2933,18 @@ function runtimeFailure(
     };
   }
   if (cause instanceof ProviderRequestFailure) {
-    return classifyProviderFailure(cause.provider, providerCause);
+    return classifyProviderFailure(cause.provider, providerCause, apiKey);
   }
   const isKnownProviderFailure =
     provider === 'openai'
       ? providerCause instanceof OpenAI.APIError
       : providerCause instanceof Anthropic.APIError;
   if (isKnownProviderFailure) {
-    return classifyProviderFailure(provider, providerCause);
+    return classifyProviderFailure(provider, providerCause, apiKey);
   }
   return {
     code: 'api_error',
-    message: safeErrorMessage(providerCause),
+    message: safeErrorMessage(providerCause, apiKey),
     retryable: true,
   };
 }
@@ -5105,6 +5131,61 @@ function createDefaultAnthropicClients(
   };
 }
 
+function resolveEndpoint(
+  config: AgentRuntimeConfig,
+): AgentRuntimeConfig['endpoint'] {
+  if (config.provider !== 'anthropic-compatible') {
+    return undefined;
+  }
+  if (!config.endpoint) {
+    throw new Error('The custom endpoint has not passed its test.');
+  }
+  return config.endpoint;
+}
+
+function resolveAnthropicClients(
+  config: AgentRuntimeConfig,
+  endpoint: AgentRuntimeConfig['endpoint'],
+): {
+  messages: AgentAnthropicMessagesClient;
+  files?: AgentAnthropicFileClient;
+} {
+  const apiKey = config.apiKey?.trim() ?? '';
+  if (endpoint) {
+    return {
+      messages:
+        config.anthropicClient ??
+        createEndpointMessagesClient({ ...endpoint, apiKey }),
+    };
+  }
+
+  const defaultClients =
+    !config.anthropicClient || (!config.anthropicFileClient && apiKey)
+      ? createDefaultAnthropicClients(apiKey)
+      : undefined;
+  const messages = config.anthropicClient ?? defaultClients?.messages;
+  if (!messages) {
+    throw new Error(
+      'An Anthropic API key or an injected Messages client is required.',
+    );
+  }
+  return {
+    messages,
+    files: config.anthropicFileClient ?? defaultClients?.files,
+  };
+}
+
+function createEndpointMessagesClient(
+  connection: EndpointConnection,
+): AgentAnthropicMessagesClient {
+  const client = createEndpointClient(connection);
+  return {
+    // Beta features are never requested for a custom endpoint.
+    stream: ({ betas: _betas, speed: _speed, ...params }, options) =>
+      client.messages.stream(params, options),
+  };
+}
+
 function resolveAnthropicEffort(
   config: AgentRuntimeConfig,
 ): AnthropicReasoningEffort {
@@ -5435,6 +5516,9 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
 
   private readonly client: AgentAnthropicMessagesClient;
   private readonly fileClient?: AgentAnthropicFileClient;
+  private readonly provider: 'anthropic' | 'anthropic-compatible';
+  private readonly endpoint?: AgentRuntimeConfig['endpoint'];
+  private readonly apiKey?: string;
   private readonly mcpClient: DatoMcpClient;
   private readonly context: AgentSystemContext;
   private readonly navigation: AgentNavigationCallbacks;
@@ -5478,20 +5562,15 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
     this.hostContext = normalizeHostContext(config.hostContext);
     this.getModelSchema = config.getModelSchema;
     this.createDatoAsset = config.createDatoAsset;
-    const normalizedApiKey = config.apiKey?.trim();
-    const defaultClients =
-      !config.anthropicClient ||
-      (!config.anthropicFileClient && Boolean(normalizedApiKey))
-        ? createDefaultAnthropicClients(normalizedApiKey ?? '')
-        : undefined;
-    const messagesClient = config.anthropicClient ?? defaultClients?.messages;
-    if (!messagesClient) {
-      throw new Error(
-        'An Anthropic API key or an injected Messages client is required.',
-      );
-    }
-    this.client = messagesClient;
-    this.fileClient = config.anthropicFileClient ?? defaultClients?.files;
+    this.provider =
+      config.provider === 'anthropic-compatible'
+        ? 'anthropic-compatible'
+        : 'anthropic';
+    this.endpoint = resolveEndpoint(config);
+    this.apiKey = config.apiKey?.trim();
+    const clients = resolveAnthropicClients(config, this.endpoint);
+    this.client = clients.messages;
+    this.fileClient = clients.files;
 
     const mcpAccessToken = config.mcpAccessToken.trim();
     if (!mcpAccessToken) {
@@ -5564,7 +5643,12 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
       ) {
         return yield* this.invalidRequestStream(cause.message);
       }
-      const error = runtimeFailure('anthropic', cause, args.signal);
+      const error = runtimeFailure(
+        this.provider,
+        cause,
+        args.signal,
+        this.apiKey,
+      );
       const result: AgentTurnResult = {
         status: error.code === 'aborted' ? 'aborted' : 'failed',
         text: '',
@@ -5583,6 +5667,12 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
     attachment: NormalizedAgentRuntimeAttachment,
     signal?: AbortSignal,
   ): Promise<AnthropicAttachmentTransportResult> {
+    if (this.provider === 'anthropic-compatible') {
+      return {
+        type: 'metadata_only',
+        reason: 'Custom endpoints cannot read attached files yet.',
+      };
+    }
     if (!attachment.providerReadable) {
       return {
         type: 'metadata_only',
@@ -5972,7 +6062,12 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
       }
 
       pending.phase = 'ready';
-      const error = runtimeFailure('anthropic', cause, args.signal);
+      const error = runtimeFailure(
+        this.provider,
+        cause,
+        args.signal,
+        this.apiKey,
+      );
       const aborted = error.code === 'aborted';
       const result: AgentTurnResult = {
         status: aborted
@@ -6063,24 +6158,18 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
       // retain the params object until serialization).
       messages: [...state.messages],
       // Prompt caching. Every tool-loop step resends tools, system and history.
-      // The explicit breakpoint caches tools + system for the whole turn; the
-      // top-level one moves with the growing conversation, so each step reads
-      // the previous step's prefix instead of paying full input price again.
-      system: [
-        {
-          type: 'text',
-          text: state.system,
-          cache_control: { type: 'ephemeral' },
-        },
-      ],
-      cache_control: { type: 'ephemeral' },
+      // Each step reads the previous step's prefix instead of paying full
+      // input price again.
+      ...optionalMessageParams(
+        state.system,
+        this.reasoningEffort,
+        this.endpoint?.capabilities ?? ANTHROPIC_CAPABILITIES,
+      ),
       tools,
       tool_choice: {
         type: 'auto',
         disable_parallel_tool_use: true,
       },
-      thinking: { type: 'adaptive', display: 'omitted' },
-      output_config: { effort: this.reasoningEffort },
       ...(betas.length > 0 ? { betas } : {}),
       ...(this.fastMode ? { speed: 'fast' } : {}),
       stream: true,
@@ -6171,7 +6260,7 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
             signal,
           );
         } catch (cause) {
-          throw new ProviderRequestFailure('anthropic', cause);
+          throw new ProviderRequestFailure(this.provider, cause);
         }
         // A consumer can abort while handling the final post-stream event.
         // Never expose tool calls or approvals from a response after that turn
@@ -6249,7 +6338,7 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
             code: 'api_error',
             message: explanation?.trim()
               ? redactAndTruncateErrorMessage(explanation)
-              : 'Anthropic declined this request.',
+              : `${providerLabel(this.provider)} declined this request.`,
             retryable: false,
           };
           const result: AgentTurnResult = {
@@ -6274,14 +6363,16 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
         if (summary.toolUses.length === 0) {
           if (summary.message.stop_reason === 'tool_use') {
             throw new Error(
-              'Anthropic stopped for tool use without returning a tool call.',
+              `${providerLabel(this.provider)} stopped for tool use without returning a tool call.`,
             );
           }
           if (
             summary.message.stop_reason !== 'end_turn' &&
             summary.message.stop_reason !== 'stop_sequence'
           ) {
-            throw new Error('Anthropic ended without a terminal stop reason.');
+            throw new Error(
+              `${providerLabel(this.provider)} ended without a terminal stop reason.`,
+            );
           }
 
           const result: AgentTurnResult = {
@@ -6535,7 +6626,7 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
       yield { type: 'turn_completed', result };
       return result;
     } catch (cause) {
-      const error = runtimeFailure('anthropic', cause, signal);
+      const error = runtimeFailure(this.provider, cause, signal, this.apiKey);
       const aborted = error.code === 'aborted';
       const result: AgentTurnResult = {
         status: aborted
@@ -6826,7 +6917,9 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
 }
 
 export function createAgentRuntime(
-  config: AgentRuntimeConfig & { provider: 'anthropic' },
+  config: AgentRuntimeConfig & {
+    provider: 'anthropic' | 'anthropic-compatible';
+  },
 ): AgentRuntimeHandle;
 export function createAgentRuntime(
   config: AgentRuntimeConfig & { provider?: 'openai' },
@@ -6837,7 +6930,7 @@ export function createAgentRuntime(
 export function createAgentRuntime(
   config: AgentRuntimeConfig,
 ): AgentRuntimeHandle {
-  return config.provider === 'anthropic'
-    ? new AnthropicAgentRuntime(config)
-    : new AgentRuntime(config);
+  return config.provider === undefined || config.provider === 'openai'
+    ? new AgentRuntime(config)
+    : new AnthropicAgentRuntime(config);
 }
