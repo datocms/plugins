@@ -48,6 +48,7 @@ import {
   loadRecordBatches,
   type RecordBatch,
 } from '@/utils/translation/BulkRecordLoader';
+import { checkDeepLStyles } from '@/utils/translation/checkDeepLStyles';
 import {
   buildFieldTypeDictionaryWithRepo,
   type DatoCMSRecordFromAPI,
@@ -282,6 +283,11 @@ async function translateRecordBatches(
   job: BatchTranslationJob,
   onLoaded: (loaded: number) => void,
 ) {
+  await checkDeepLStyles(
+    job.parameters.pluginParams,
+    job.parameters.toLocales,
+    job.abortSignal,
+  );
   for await (const batch of loadRecordBatches(
     job.client,
     job.parameters.itemIds,

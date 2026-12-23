@@ -63,6 +63,13 @@ async function renderScreen(
 const saveButton = () => screen.getByRole('button', { name: 'Save' });
 const isSaveOff = () => saveButton().getAttribute('aria-disabled') === 'true';
 
+/** The text of the tooltip of a button disabled with a reason. */
+async function disabledReason(button: HTMLElement) {
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  act(() => button.focus());
+  return (await screen.findByRole('tooltip')).textContent;
+}
+
 describe('ConfigScreen, locale regional mappings', () => {
   beforeEach(() => stubDeepL(DEEPL_TARGETS));
   afterEach(() => vi.unstubAllGlobals());
@@ -106,6 +113,27 @@ describe('ConfigScreen, locale regional mappings', () => {
     fireEvent.click(saveButton());
     await waitFor(() => expect(update).toHaveBeenCalled());
     expect(update.mock.calls[0][0].deeplStyles).toEqual({});
+  });
+
+  it('blocks Save, and says why, while picked style rules can’t be used', async () => {
+    await renderScreen(['it', 'en-AU'], undefined, { it: 'deleted' });
+    // The suggestion for en-AU is there to save, but the list is gone
+    expect(isSaveOff()).toBe(true);
+    expect(await disabledReason(saveButton())).toBe(
+      "DeepL can't use the style rules for Italian. Pick others or clear them first.",
+    );
+    const field = screen.getByLabelText('Style rules for Italian');
+    fireEvent.keyDown(field, { key: 'Backspace', keyCode: 8 });
+    expect(isSaveOff()).toBe(false);
+  });
+
+  it('doesn’t block Save when the style rules can’t load', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{}', { status: 503 })),
+    );
+    await renderScreen(['it', 'en-AU'], undefined, { it: 's-it' });
+    expect(isSaveOff()).toBe(false);
   });
 
   it('keeps a confirmed pick when DeepL adds the exact variant', async () => {

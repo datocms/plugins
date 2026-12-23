@@ -41,6 +41,7 @@ import GlossaryPairEditor, {
   rawOption,
 } from './GlossaryPairEditor';
 import { useDeepLGlossaries } from './useDeepLGlossaries';
+import type { LoadedDeepLStyles } from './useDeepLStyles';
 
 const FORMALITY_OPTIONS: RadioGroupOption<DeepLFormalitySetting>[] = [
   { label: 'Default', value: 'default' },
@@ -218,6 +219,7 @@ export interface DeepLConfigProps {
   deeplTargets: readonly string[];
   deeplStyles: DeepLStyleChoices;
   setDeeplStyles: (value: DeepLStyleChoices) => void;
+  loadedDeeplStyles: LoadedDeepLStyles;
   siteLocales: ApiTypes.Site['locales'];
   /** Shows a toast (`ctx.notice`): the result of a passed test. */
   notice: (message: string) => unknown;
@@ -254,6 +256,7 @@ export default function DeepLConfig({
   deeplTargets,
   deeplStyles,
   setDeeplStyles,
+  loadedDeeplStyles,
   siteLocales,
   notice,
 }: DeepLConfigProps) {
@@ -544,8 +547,7 @@ export default function DeepLConfig({
       </Page.Section>
 
       <DeepLStyles
-        apiKey={deeplApiKey}
-        useFree={deeplUseFree}
+        loaded={loadedDeeplStyles}
         siteLocales={siteLocales}
         choices={deeplStyles}
         onChange={setDeeplStyles}

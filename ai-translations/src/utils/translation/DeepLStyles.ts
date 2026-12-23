@@ -31,6 +31,30 @@ export const isStyleForTarget = (language: string, target: string): boolean => {
 };
 
 /**
+ * The locales whose picked list DeepL can't use: it is deleted, or for
+ * another variant.
+ *
+ * @param locales - The project locales to check.
+ * @param choices - The style picked for each locale.
+ * @param styles - The lists of the DeepL account.
+ * @param targetOf - The DeepL language that a locale is translated into.
+ */
+export const unusableStyleLocales = (
+  locales: readonly string[],
+  choices: DeepLStyleChoices,
+  styles: readonly DeepLStyleList[],
+  targetOf: (locale: string) => string,
+): string[] =>
+  locales.filter((locale) => {
+    const choice = choices[locale];
+    const style = styles.find(({ style_id }) => style_id === choice);
+    return (
+      Boolean(choice) &&
+      !(style && isStyleForTarget(style.language, targetOf(locale)))
+    );
+  });
+
+/**
  * The start of the plugin's error for a rejected style list. The layers above
  * the provider match errors by their message.
  */
