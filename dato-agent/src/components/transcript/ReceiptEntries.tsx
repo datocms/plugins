@@ -1,3 +1,4 @@
+import Button from 'datocms-react-ui/Button';
 import Callout from 'datocms-react-ui/Callout';
 import EntityRow from 'datocms-react-ui/EntityRow';
 import IconAvatar, { type IconAvatarProps } from 'datocms-react-ui/IconAvatar';
@@ -8,7 +9,7 @@ import Spinner from 'datocms-react-ui/Spinner';
 import UploadPreview from 'datocms-react-ui/UploadPreview';
 import UserRow from 'datocms-react-ui/UserRow';
 import { type ReactNode, useId, useState } from 'react';
-import { FieldIcon, FileIcon, ModelIcon } from '../../icons';
+import { FieldIcon, FileIcon, ModelIcon, NewTabIcon } from '../../icons';
 import type { AgentMentionHost } from '../../lib/mentionHost';
 import type { Mention } from '../../lib/mentions';
 import { extractLeadingEmoji } from '../../recordComments/entrypoints/utils/emojiUtils';
@@ -122,9 +123,7 @@ function Receipt({
       {hasRows && (
         <div className={styles.receiptRows}>
           {records ? (
-            <RecordRow.List>
-              <RowList>{children}</RowList>
-            </RecordRow.List>
+            <RecordRow.List>{children}</RecordRow.List>
           ) : (
             <RowList>{children}</RowList>
           )}
@@ -155,19 +154,22 @@ function recordRow(itemId: string, isCurrent: boolean) {
 /**
  * The records of a turn. Each one opens its record; the record already open
  * next to the agent is the selected row and does not open. While a record
- * opens (or another host action runs), a click does nothing.
+ * opens (or another host action runs), a click does nothing. The link next to
+ * a record opens its full editor, with the record sidebar, in a new tab.
  */
 export function RecordsEntry({
   currentRecordId,
   entry,
   locked,
   onOpenRecord,
+  recordUrl,
 }: {
   currentRecordId?: string;
   entry: AgentRecordsEntry;
   /** A host action runs, or a record of this receipt opens */
   locked: boolean;
   onOpenRecord?: AgentSurfaceProps['onOpenRecord'];
+  recordUrl?: AgentMentionHost['recordUrl'];
 }) {
   const [openedKey, setOpenedKey] = useState<string>();
 
@@ -183,36 +185,39 @@ export function RecordsEntry({
       {entry.records.map((record) => {
         const key = `${record.itemTypeId ?? 'record'}:${record.itemId}`;
         const isCurrent = record.itemId === currentRecordId;
-        const row = (
-          <>
-            {recordRow(record.itemId, isCurrent)}
-            {entry.opening && openedKey === key && openingSpinner}
-          </>
-        );
-
-        if (isCurrent) {
-          return (
-            <RowList.Item key={key} selected>
-              {row}
-            </RowList.Item>
-          );
-        }
-
-        if (!onOpenRecord) {
-          return <RowList.Item key={key}>{row}</RowList.Item>;
-        }
+        const url =
+          record.itemTypeId && recordUrl?.(record.itemTypeId, record.itemId);
+        const action = isCurrent
+          ? { selected: true }
+          : onOpenRecord && {
+              onClick: () => {
+                if (locked) return;
+                setOpenedKey(key);
+                ignoreHostActionFailure(onOpenRecord(record, entry.id));
+              },
+            };
 
         return (
-          <RowList.Item
-            key={key}
-            onClick={() => {
-              if (locked) return;
-              setOpenedKey(key);
-              ignoreHostActionFailure(onOpenRecord(record, entry.id));
-            }}
-          >
-            {row}
-          </RowList.Item>
+          // A clickable row can't hold a link: the link is next to it
+          <div className={styles.recordRow} key={key}>
+            <RowList>
+              <RowList.Item {...action}>
+                {recordRow(record.itemId, isCurrent)}
+                {entry.opening && openedKey === key && openingSpinner}
+              </RowList.Item>
+            </RowList>
+            {url && (
+              <Button
+                href={url}
+                icon={NewTabIcon}
+                iconOnly
+                label={`Open “${record.title}” in a new tab`}
+                newTab
+                size="micro"
+                tone="ghost"
+              />
+            )}
+          </div>
         );
       })}
     </Receipt>

@@ -69,6 +69,8 @@ export type AgentMentionHost = {
   ) => Promise<AssetMention>;
   openUser: (userId: string) => void | Promise<void>;
   openModel: (modelId: string, isBlockModel: boolean) => void;
+  /** The full editor of a record, or null when the project has no domain. */
+  recordUrl?: (modelId: string, itemId: string) => string | null;
   openLocalFile: (file: LocalFileMention) => Promise<void>;
 };
 
@@ -1058,6 +1060,11 @@ export function createAgentMentionHost(
         })
         .catch(() => popup?.close());
     },
+    recordUrl: (modelId, itemId) =>
+      projectUrl(
+        ctx,
+        `/editor/item_types/${encodeURIComponent(modelId)}/items/${encodeURIComponent(itemId)}/edit`,
+      ),
     openModel: (modelId, isBlockModel) => {
       const path = isBlockModel
         ? `/schema/blocks_library/${encodeURIComponent(modelId)}`

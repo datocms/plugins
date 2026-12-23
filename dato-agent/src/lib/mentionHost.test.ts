@@ -908,4 +908,27 @@ describe('createAgentMentionHost', () => {
       isSingleton: true,
     });
   });
+
+  it.each([
+    [{}, 'https://project.admin.datocms.com'],
+    [
+      { environment: 'sandbox', isEnvironmentPrimary: false },
+      'https://project.admin.datocms.com/environments/sandbox',
+    ],
+  ])(
+    'links to the full editor of a record in its environment',
+    (overrides, base) => {
+      const host = createAgentMentionHost(
+        createContext({
+          site: {
+            attributes: { internal_domain: 'project.admin.datocms.com' },
+          },
+          ...overrides,
+        }),
+      );
+      expect(host.recordUrl?.('page', 'home')).toBe(
+        `${base}/editor/item_types/page/items/home/edit`,
+      );
+    },
+  );
 });

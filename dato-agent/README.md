@@ -111,7 +111,7 @@ Type your request and press **Send**. The toolbar above the message box inserts 
 
 ![A question about Blog Post records answered in the chat, with the six matching posts listed in the chat and in the native record list on the right](docs/find-records.png)
 
-When the agent finds records, it lists them in the chat and fills the right-hand pane with DatoCMS's own record list. Click any of them to edit it there, without leaving the chat. **6 steps** above an answer expands into what the agent did to get it. **Open chats** (the clock icon) lists your earlier chats; **New chat** starts over.
+When the agent finds records, it lists them in the chat and fills the right-hand pane with DatoCMS's own record list. Click any of them to edit it there, without leaving the chat. The icon next to a record opens its full editor, with the record sidebar, in a new tab. **6 steps** above an answer expands into what the agent did to get it. **Open chats** (the clock icon) lists your earlier chats; **New chat** starts over.
 
 ## Review and approve changes
 
