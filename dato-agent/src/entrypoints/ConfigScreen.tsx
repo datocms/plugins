@@ -33,14 +33,17 @@ import {
   activeModel,
   activeModelMaxOutputTokens,
   activeReasoningEffort,
+  endpointCapabilities,
   normalizeConfig,
   type ReasoningEffort,
   serializeConfig,
+  usesEndpoint,
   withActiveApiKey,
   withActiveFastMode,
   withActiveModel,
   withActiveReasoningEffort,
 } from '../lib/config';
+import { GATEWAYS, isGatewayProvider } from '../lib/gateways';
 import { ACCOUNT_ROLE_ID } from '../lib/permissions';
 import {
   listProviderModels,
@@ -50,9 +53,8 @@ import {
   providerModelSupportsFastMode,
 } from '../lib/providerModels';
 import { TEXTS } from '../texts';
-import CustomEndpointFields, {
-  customEndpointFieldsError,
-} from './CustomEndpointFields';
+import ConnectionTest, { endpointFieldsError } from './ConnectionTest';
+import CustomEndpointFields from './CustomEndpointFields';
 
 type Props = {
   ctx: RenderConfigScreenCtx;
@@ -76,6 +78,12 @@ type ReasoningOption = {
 type ModelOption = {
   label: string;
   value: string;
+  recommended?: boolean;
+};
+
+type ModelOptionGroup = {
+  label: string;
+  options: ModelOption[];
 };
 
 type RoleOption = {
@@ -132,6 +140,7 @@ const PROVIDER_DETAILS: Record<
       to: 'https://console.anthropic.com/settings/keys',
     },
   },
+  ...GATEWAYS,
   'anthropic-compatible': {
     name: 'Anthropic-compatible endpoint',
     apiKeyPlaceholder: '',
@@ -197,7 +206,24 @@ function modelOptions(
   return models.map((model) => ({
     label: providerModelOptionLabel(model),
     value: model.id,
+    recommended: model.recommended,
   }));
+}
+
+/** The recommended models apart from the others, when a provider has some */
+function groupedModelOptions(
+  options: ModelOption[],
+): ModelOption[] | ModelOptionGroup[] {
+  const recommended = options.filter((option) => option.recommended);
+  return recommended.length === 0
+    ? options
+    : [
+        { label: 'Recommended', options: recommended },
+        {
+          label: 'Other models',
+          options: options.filter((option) => !option.recommended),
+        },
+      ];
 }
 
 function configFingerprint(config: AgentConfig): string {
@@ -205,7 +231,7 @@ function configFingerprint(config: AgentConfig): string {
 }
 
 function providerConfigurationFingerprint(config: AgentConfig): string {
-  if (config.provider === 'anthropic-compatible') {
+  if (usesEndpoint(config.provider)) {
     return groupFingerprint(config, 'provider');
   }
   return JSON.stringify(
@@ -445,6 +471,7 @@ const SETTINGS_GROUP_KEYS: Record<
     'anthropicModelMaxOutputTokens',
     'anthropicReasoningEffort',
     'anthropicFastMode',
+    'gateways',
     'customEndpointUrl',
     'customEndpointApiKey',
     'customEndpointAuthHeader',
@@ -629,12 +656,10 @@ function configurationValidationError(
   config: AgentConfig,
   discovery: ModelDiscoveryState,
 ): string | undefined {
-  if (config.provider === 'anthropic-compatible') {
+  if (usesEndpoint(config.provider)) {
     return (
-      customEndpointFieldsError(config) ??
-      (config.customEndpointCapabilities
-        ? undefined
-        : ENDPOINT_NOT_TESTED_REASON)
+      endpointFieldsError(config) ??
+      (endpointCapabilities(config) ? undefined : ENDPOINT_NOT_TESTED_REASON)
     );
   }
 
@@ -825,7 +850,7 @@ function ModelField({
     >
       <SelectInput
         value={shownModel}
-        options={availableModelOptions}
+        options={groupedModelOptions(availableModelOptions)}
         clearable={false}
         loading={discovery.loading}
         disabled={modelSelectDisabled}
@@ -993,21 +1018,23 @@ function ProviderConfigurationFields({
     </FieldWrapper>
   );
 
+  const endpointProps = {
+    attempted: attemptedSave,
+    canEdit: canEditSchema,
+    config,
+    saving,
+    setAttempted: setAttemptedSave,
+    setConfig,
+  };
   if (config.provider === 'anthropic-compatible') {
     return (
       <>
         {providerField}
-        <CustomEndpointFields
-          attempted={attemptedSave}
-          canEdit={canEditSchema}
-          config={config}
-          saving={saving}
-          setAttempted={setAttemptedSave}
-          setConfig={setConfig}
-        />
+        <CustomEndpointFields {...endpointProps} />
       </>
     );
   }
+  const isGateway = isGatewayProvider(config.provider);
 
   return (
     <>
@@ -1015,7 +1042,11 @@ function ProviderConfigurationFields({
       <FieldWrapper
         label="API key"
         required
-        hint={`Saved in the plugin settings. This browser sends it straight to ${details.name}.`}
+        hint={`Saved in the plugin settings. This browser sends it straight to ${details.name}.${
+          isGateway
+            ? ' Messages and project content go there too, and to the provider of the model.'
+            : ''
+        }`}
         docs={details.apiKeyDocs}
         error={
           attemptedSave && !apiKey.trim()
@@ -1045,26 +1076,37 @@ function ProviderConfigurationFields({
         retryModelDiscovery={retryModelDiscovery}
         setConfig={setConfig}
       />
-      {/* The levels of a Claude model come from the model: they show once
+      {isGateway ? (
+        // The key resets the test for another gateway
+        <ConnectionTest key={config.provider} {...endpointProps} />
+      ) : (
+        <>
+          {/* The levels of a Claude model come from the model: they show once
           one is selected */}
-      {(config.provider !== 'anthropic' || selectedModel) && (
-        <ReasoningEffortField
-          availableReasoningOptions={availableReasoningOptions}
-          disabled={fieldsDisabled}
-          reasoningEffort={reasoningEffort}
-          setConfig={setConfig}
-        />
+          {(config.provider !== 'anthropic' || selectedModel) && (
+            <ReasoningEffortField
+              availableReasoningOptions={availableReasoningOptions}
+              disabled={fieldsDisabled}
+              reasoningEffort={reasoningEffort}
+              setConfig={setConfig}
+            />
+          )}
+          <FieldWrapper
+            hint={fastModeHint(config.provider, apiKey, selectedModel)}
+          >
+            <SwitchInput
+              label="Fast mode"
+              value={activeFastMode(config)}
+              disabled={fieldsDisabled || !fastModeSupported}
+              onChange={(value) =>
+                setConfig((current) =>
+                  withActiveFastMode(current, value ?? false),
+                )
+              }
+            />
+          </FieldWrapper>
+        </>
       )}
-      <FieldWrapper hint={fastModeHint(config.provider, apiKey, selectedModel)}>
-        <SwitchInput
-          label="Fast mode"
-          value={activeFastMode(config)}
-          disabled={fieldsDisabled || !fastModeSupported}
-          onChange={(value) =>
-            setConfig((current) => withActiveFastMode(current, value ?? false))
-          }
-        />
-      </FieldWrapper>
     </>
   );
 }
@@ -1274,11 +1316,11 @@ export default function ConfigScreen({ ctx }: Props) {
     ctx.currentRole.meta.final_permissions.can_manage_users;
   const apiKey = activeApiKey(config);
   const model = activeModel(config);
-  const isCustomEndpoint = config.provider === 'anthropic-compatible';
+  const isEndpoint = usesEndpoint(config.provider);
   const modelDiscovery = useProviderModels(
     config.provider,
     // The model of a custom endpoint is typed: there is no list to load
-    isCustomEndpoint ? '' : apiKey,
+    config.provider === 'anthropic-compatible' ? '' : apiKey,
     modelRetryAttempt,
   );
   const roleDiscovery = useProjectRoles(
@@ -1405,7 +1447,7 @@ export default function ConfigScreen({ ctx }: Props) {
     // A failed load keeps the select open to its Retry
     (!modelDiscovery.loaded && !modelDiscovery.error);
   const waitingForModelDiscovery =
-    !isCustomEndpoint &&
+    !isEndpoint &&
     providerConfigurationFingerprint(config) !==
       providerConfigurationFingerprint(savedConfig) &&
     (modelDiscovery.loading ||
@@ -1419,9 +1461,9 @@ export default function ConfigScreen({ ctx }: Props) {
     }
     if (
       group === 'provider' &&
-      isCustomEndpoint &&
+      isEndpoint &&
       isDirty(group) &&
-      !config.customEndpointCapabilities
+      !endpointCapabilities(config)
     ) {
       return ENDPOINT_NOT_TESTED_REASON;
     }

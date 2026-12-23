@@ -4711,6 +4711,36 @@ describe('custom Anthropic-compatible endpoint', () => {
     }
   });
 
+  it('calls a gateway as a tested endpoint, and names it in errors', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({ error: { message: 'Unknown model' } }, { status: 400 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const runtime = runtimeWith(undefined, mcpClientWith().client, {
+        provider: 'openrouter',
+        apiKey: 'gateway-key',
+        endpoint: {
+          ...endpoint,
+          baseUrl: 'https://openrouter.ai/api',
+          authHeader: 'bearer',
+          useCorsProxy: false,
+        },
+        model: 'vendor/model',
+        modelMaxOutputTokens: 16_000,
+      });
+      const result = await runtime.runTurn({ message: 'Hello' });
+      expect(result.error?.message).toBe(
+        'OpenRouter rejected this request with an error: Unknown model',
+      );
+      expect(fetchMock.mock.calls[0]?.[0]).toBe(
+        'https://openrouter.ai/api/v1/messages',
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('hides the key when the endpoint repeats it, whatever its shape', async () => {
     const apiKey = 'sk-abcdefghijklmnop.gateway/part';
     vi.stubGlobal(

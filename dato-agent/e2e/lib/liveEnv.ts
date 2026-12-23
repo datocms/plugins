@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
+import type { GatewayProvider } from '../../src/lib/gateways';
 
 /** Secrets and IDs the live tests need. Every field is optional so suites can skip cleanly. */
 export type LiveEnv = {
@@ -8,6 +9,7 @@ export type LiveEnv = {
   mcpAccessToken?: string;
   anthropicApiKey?: string;
   openAiApiKey?: string;
+  gatewayApiKeys: Partial<Record<GatewayProvider, string>>;
 };
 
 const readEnvFile = (url: URL): Record<string, string | undefined> =>
@@ -29,5 +31,9 @@ export function loadLiveEnv(): LiveEnv {
     mcpAccessToken: values.E2E_MCP_ACCESS_TOKEN,
     anthropicApiKey: values.ANTHROPIC_PLUGIN_TESTING_KEY,
     openAiApiKey: values.OPENAI_PLUGIN_TESTING_KEY,
+    gatewayApiKeys: {
+      vercel: values.VERCEL_PLUGIN_TESTING_KEY,
+      openrouter: values.OPENROUTER_PLUGIN_TESTING_KEY,
+    },
   };
 }

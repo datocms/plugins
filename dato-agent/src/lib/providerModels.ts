@@ -4,6 +4,7 @@ import {
   REASONING_EFFORTS,
   type ReasoningEffort,
 } from './config';
+import { listGatewayModels } from './gateways';
 
 const OPENAI_MODELS_ENDPOINT = 'https://api.openai.com/v1/models';
 const ANTHROPIC_MODELS_ENDPOINT = 'https://api.anthropic.com/v1/models';
@@ -23,6 +24,8 @@ export type ProviderModel = {
   contextWindowTokens?: number;
   maxOutputTokens?: number;
   reasoningEfforts: ReasoningEffort[];
+  /** Listed first, apart from the others. */
+  recommended?: boolean;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -130,7 +133,7 @@ export function providerModelSupportsFastMode(
       return /^(?:claude-opus-5|claude-opus-4-8)(?:-\d{8}|-\d{4}-\d{2}-\d{2})?$/.test(
         normalizedModelId,
       );
-    case 'anthropic-compatible':
+    default:
       return false;
   }
 }
@@ -431,6 +434,8 @@ export async function listProviderModels(
     case 'anthropic-compatible':
       // `/v1/models` is optional for gateways: the model ID is typed instead.
       return [];
+    default:
+      return listGatewayModels(provider, apiKey, signal, fetchModels);
   }
 }
 
@@ -445,6 +450,7 @@ export function preferredProviderModel(
     );
   }
 
+  // The first model of a gateway is its recommended default
   return models.find((model) => model.id === DEFAULT_MODEL) ?? models[0];
 }
 

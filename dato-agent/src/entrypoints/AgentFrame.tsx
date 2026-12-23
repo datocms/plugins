@@ -51,11 +51,11 @@ import {
   type AgentConfig,
   type AgentProvider,
   activeApiKey,
+  activeEndpoint,
   activeFastMode,
   activeModel,
   activeModelMaxOutputTokens,
   activeReasoningEffort,
-  customEndpoint,
   diagnosticConfiguration,
   providerLabel,
 } from '../lib/config';
@@ -2014,7 +2014,7 @@ export default function AgentFrame(props: AgentFrameProps) {
     }),
     [props.currentUserId, props.siteId],
   );
-  const autoApprovalEndpoint = customEndpoint(props.config)?.baseUrl;
+  const autoApprovalEndpoint = activeEndpoint(props.config)?.baseUrl;
   const autoApprovalScope: AutoApprovalScope = useMemo(
     () => ({
       pluginId: props.pluginId,
@@ -3441,6 +3441,9 @@ export default function AgentFrame(props: AgentFrameProps) {
             props.config.openAiApiKey,
             props.config.anthropicApiKey,
             props.config.customEndpointApiKey,
+            ...Object.values(props.config.gateways).map(
+              (gateway) => gateway.apiKey,
+            ),
             oauthCredentials?.token?.accessToken,
             oauthCredentialsRef.current?.token?.accessToken,
             turn.mcpAccessToken,
@@ -3738,7 +3741,7 @@ export default function AgentFrame(props: AgentFrameProps) {
       modelMaxOutputTokens: activeModelMaxOutputTokens(props.config),
       reasoningEffort: activeReasoningEffort(props.config),
       fastMode: activeFastMode(props.config),
-      endpoint: customEndpoint(props.config),
+      endpoint: activeEndpoint(props.config),
       readOnly: props.config.readOnly,
       additionalInstructions: props.config.additionalInstructions,
       hostContext,

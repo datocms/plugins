@@ -373,6 +373,8 @@ describe('ConfigScreen', () => {
     expect(await menuOptions(combobox('Provider'))).toEqual([
       'OpenAI',
       'Anthropic',
+      'Vercel AI Gateway',
+      'OpenRouter',
       'Anthropic-compatible endpoint',
     ]);
   });
@@ -441,6 +443,100 @@ describe('ConfigScreen', () => {
       ),
     );
     vi.unstubAllGlobals();
+  });
+
+  it('sets up a gateway: loads its models, tests, and saves its own key', async () => {
+    const requests: Array<{ url: string; key: string | null }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const headers = new Headers(init?.headers);
+        requests.push({ url, key: headers.get('authorization') });
+        return mockGatewayResponse(headers, JSON.parse(String(init?.body)));
+      }),
+    );
+    const { ctx, updatePluginParameters } = createCtx();
+    render(<ConfigScreen ctx={ctx} />);
+    await finishModelDiscovery();
+    await pickOption(combobox('Provider'), 'OpenRouter');
+    vi.useRealTimers();
+
+    modelMocks.listProviderModels.mockResolvedValue([
+      {
+        id: 'anthropic/claude-sonnet-5.6',
+        label: 'Claude Sonnet 5.6',
+        reasoningEfforts: [],
+        recommended: true,
+      },
+      { id: 'vendor/other', label: 'Other', reasoningEfforts: [] },
+    ]);
+    // The key of the other provider isn't carried over
+    expect(screen.getByLabelText('API key*')).toHaveValue('');
+    expect(
+      screen.getByText('Add an API key to load the models.'),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('API key*'), {
+      target: { value: 'gateway-key' },
+    });
+    // The recommended model is the default
+    await screen.findByText('Claude Sonnet 5.6', {}, { timeout: 3000 });
+    expect(saveButton('Model provider')).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+    await screen.findByText('Connection test passed');
+    fireEvent.click(saveButton('Model provider'));
+    await vi.waitFor(() =>
+      expect(updatePluginParameters).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: 'openrouter',
+          openAiApiKey: 'sk-project',
+          gateways: {
+            vercel: { apiKey: '', model: '', capabilities: null },
+            openrouter: {
+              apiKey: 'gateway-key',
+              model: 'anthropic/claude-sonnet-5.6',
+              capabilities: {
+                maxOutputTokens: 64_000,
+                reasoning: true,
+                promptCaching: true,
+              },
+            },
+          },
+        }),
+      ),
+    );
+    expect(
+      requests.every(
+        ({ url, key }) =>
+          url.startsWith('https://openrouter.ai/api/v1/') &&
+          key === 'Bearer gateway-key',
+      ),
+    ).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    'https://llm.example.com/anthropic/v1/messages',
+    'https://llm.example.com/anthropic/',
+  ])('shows where the requests go for %s', async (url) => {
+    const { ctx } = createCtx({
+      parameters: { ...PARAMETERS, provider: 'anthropic-compatible' },
+    });
+    render(<ConfigScreen ctx={ctx} />);
+    expect(
+      screen.getByText(/^Paste the full URL of the Messages endpoint/),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Endpoint URL*'), {
+      target: { value: url },
+    });
+    expect(
+      screen.getByText(
+        /^Requests go to https:\/\/llm\.example\.com\/anthropic\/v1\/messages\./,
+      ),
+    ).toBeInTheDocument();
   });
 
   it('can test again after an edit and its undo during a test', async () => {

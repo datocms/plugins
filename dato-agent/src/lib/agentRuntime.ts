@@ -32,11 +32,12 @@ import {
 } from './anthropicCompatible';
 import { apiErrorDetail } from './apiErrorDetail';
 import { READ_ONLY_REJECTION_MESSAGE, validateMcpToolCall } from './approval';
-import type {
-  AgentProvider,
-  AnthropicReasoningEffort,
-  EndpointCapabilities,
-  ReasoningEffort,
+import {
+  type AgentProvider,
+  type AnthropicReasoningEffort,
+  type EndpointCapabilities,
+  type ReasoningEffort,
+  usesEndpoint,
 } from './config';
 import { MAX_CONVERSATION_MESSAGE_CHARACTERS } from './conversations';
 import {
@@ -59,6 +60,7 @@ import {
   detectExtractableDocumentFormat,
   extractDocumentText,
 } from './documentTextExtraction';
+import { GATEWAYS } from './gateways';
 import {
   CREATE_DATO_ASSET_TOOL,
   CREATE_DATO_ASSET_TOOL_NAME,
@@ -662,7 +664,7 @@ export interface AgentRuntimeConfig {
    * `anthropic`.
    */
   anthropicClient?: AgentAnthropicMessagesClient;
-  /** Required when provider is `anthropic-compatible`, and used only then. */
+  /** Required for a gateway or a custom endpoint, and used only then. */
   endpoint?: Omit<EndpointConnection, 'apiKey'> & {
     capabilities: EndpointCapabilities;
   };
@@ -2587,6 +2589,8 @@ const PROVIDER_LABELS: Record<ProviderRuntimeName, string> = {
   openai: 'OpenAI',
   anthropic: 'Anthropic',
   'anthropic-compatible': 'The custom endpoint',
+  vercel: GATEWAYS.vercel.name,
+  openrouter: GATEWAYS.openrouter.name,
 };
 
 function providerLabel(provider: ProviderRuntimeName): string {
@@ -2799,7 +2803,10 @@ function classifyProviderErrorMessage(
       message:
         provider === 'openai'
           ? 'OpenAI couldn’t be reached: check your internet connection.'
-          : `${providerLabel(provider)} couldn’t be reached from this browser: ask a project admin to check the plugin settings.`,
+          : provider === 'vercel'
+            ? // It hides its errors from browsers, so this can be any of them
+              `${providerLabel(provider)} gave no answer that this browser can read. It may be busy, out of credit or unreachable: try again, or ask a project admin to check the account.`
+            : `${providerLabel(provider)} couldn’t be reached from this browser: ask a project admin to check the plugin settings.`,
       retryable: true,
     };
   }
@@ -5134,11 +5141,13 @@ function createDefaultAnthropicClients(
 function resolveEndpoint(
   config: AgentRuntimeConfig,
 ): AgentRuntimeConfig['endpoint'] {
-  if (config.provider !== 'anthropic-compatible') {
+  if (!config.provider || !usesEndpoint(config.provider)) {
     return undefined;
   }
   if (!config.endpoint) {
-    throw new Error('The custom endpoint has not passed its test.');
+    throw new Error(
+      `${providerLabel(config.provider)} has not passed its test.`,
+    );
   }
   return config.endpoint;
 }
@@ -5516,7 +5525,7 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
 
   private readonly client: AgentAnthropicMessagesClient;
   private readonly fileClient?: AgentAnthropicFileClient;
-  private readonly provider: 'anthropic' | 'anthropic-compatible';
+  private readonly provider: Exclude<AgentProvider, 'openai'>;
   private readonly endpoint?: AgentRuntimeConfig['endpoint'];
   private readonly apiKey?: string;
   private readonly mcpClient: DatoMcpClient;
@@ -5563,8 +5572,8 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
     this.getModelSchema = config.getModelSchema;
     this.createDatoAsset = config.createDatoAsset;
     this.provider =
-      config.provider === 'anthropic-compatible'
-        ? 'anthropic-compatible'
+      config.provider && config.provider !== 'openai'
+        ? config.provider
         : 'anthropic';
     this.endpoint = resolveEndpoint(config);
     this.apiKey = config.apiKey?.trim();
@@ -5667,10 +5676,10 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
     attachment: NormalizedAgentRuntimeAttachment,
     signal?: AbortSignal,
   ): Promise<AnthropicAttachmentTransportResult> {
-    if (this.provider === 'anthropic-compatible') {
+    if (this.endpoint) {
       return {
         type: 'metadata_only',
-        reason: 'Custom endpoints cannot read attached files yet.',
+        reason: `${providerLabel(this.provider)} cannot read attached files yet.`,
       };
     }
     if (!attachment.providerReadable) {
@@ -6918,7 +6927,7 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
 
 export function createAgentRuntime(
   config: AgentRuntimeConfig & {
-    provider: 'anthropic' | 'anthropic-compatible';
+    provider: Exclude<AgentProvider, 'openai'>;
   },
 ): AgentRuntimeHandle;
 export function createAgentRuntime(

@@ -113,6 +113,72 @@ describe('testEndpoint', () => {
     }
   });
 
+  it('leaves the version header out for OpenRouter, whose CORS rules refuse it', async () => {
+    const fetchMock = stubGateway();
+    const result = await testEndpoint(
+      { ...CONNECTION, baseUrl: 'https://openrouter.ai/api' },
+      'vendor/model',
+    );
+    expect(result.ok).toBe(true);
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe('https://openrouter.ai/api/v1/messages');
+    expect([...new Headers(init?.headers).keys()].sort()).toEqual([
+      'authorization',
+      'content-type',
+    ]);
+  });
+
+  describe('on Vercel, which hides its errors from browsers', () => {
+    const vercel = { ...CONNECTION, baseUrl: 'https://ai-gateway.vercel.sh' };
+
+    it('takes a hidden refusal as a limit or a feature it lacks', async () => {
+      stubFlakyGateway((body) => {
+        if (Number(body.max_tokens) > 32_000 || body.thinking) {
+          throw new TypeError('Failed to fetch');
+        }
+        return undefined;
+      });
+      await expect(testEndpoint(vercel, 'vendor/model')).resolves.toEqual({
+        ok: true,
+        capabilities: {
+          maxOutputTokens: 32_000,
+          reasoning: false,
+          promptCaching: true,
+        },
+      });
+    }, 20_000);
+
+    it('fails as unreachable when every request is refused', async () => {
+      stubFlakyGateway(() => {
+        throw new TypeError('Failed to fetch');
+      });
+      await expect(testEndpoint(vercel, 'vendor/model')).resolves.toMatchObject(
+        {
+          ok: false,
+          step: 'connect',
+          unreachable: true,
+        },
+      );
+    }, 20_000);
+  });
+
+  it('says when the account has no credit', async () => {
+    stubFlakyGateway(() =>
+      Response.json(
+        { error: { code: 402, message: 'Insufficient credits' } },
+        { status: 402 },
+      ),
+    );
+    await expect(testEndpoint(CONNECTION, 'vendor/model')).resolves.toEqual(
+      expect.objectContaining({
+        ok: false,
+        message: expect.stringMatching(
+          /^The account has no credit left.*\(402\): .*Insufficient credits/,
+        ),
+      }),
+    );
+  });
+
   it('sends the key as x-api-key when asked', async () => {
     const fetchMock = stubGateway();
     const result = await testEndpoint(
