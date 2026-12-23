@@ -1082,6 +1082,7 @@ function ProviderConfigurationFields({
           key={config.provider}
           {...endpointProps}
           isModelUnlisted={discovery.models.length > 0 && !selectedModel}
+          documentedLimit={selectedModel?.maxOutputTokens}
         />
       ) : (
         <>

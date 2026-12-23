@@ -4,7 +4,7 @@ import {
   REASONING_EFFORTS,
   type ReasoningEffort,
 } from './config';
-import { listGatewayModels } from './gateways';
+import { isGatewayProvider, listGatewayModels } from './gateways';
 
 const OPENAI_MODELS_ENDPOINT = 'https://api.openai.com/v1/models';
 const ANTHROPIC_MODELS_ENDPOINT = 'https://api.anthropic.com/v1/models';
@@ -450,7 +450,11 @@ export function preferredProviderModel(
     );
   }
 
-  // The first model of a gateway is its recommended default
+  if (isGatewayProvider(provider)) {
+    // The others are too many and too different to pick one for the admin
+    return models.find((model) => model.recommended);
+  }
+
   return models.find((model) => model.id === DEFAULT_MODEL) ?? models[0];
 }
 
