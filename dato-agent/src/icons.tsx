@@ -3,6 +3,7 @@ import {
   Box,
   ChevronLeft,
   Copy,
+  ExternalLink,
   File,
   FileText,
   Hash,
@@ -46,6 +47,9 @@ export const StopIcon = Square;
 
 /** Tries a failed request again */
 export const RetryIcon = RotateCw;
+
+/** Opens a page in a new browser tab */
+export const NewTabIcon = ExternalLink;
 
 /** Copies a value */
 export const CopyIcon = Copy;

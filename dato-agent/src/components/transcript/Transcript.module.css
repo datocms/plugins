@@ -215,6 +215,18 @@
     calc(-1 * (var(--row-inset) + var(--spacing-m)));
 }
 
+/* A record and the link to its full editor */
+.recordRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+/* Each record is a list of its own: their insets overlap, as in one list */
+.recordRow + .recordRow {
+  margin-top: calc(-1 * var(--row-inset));
+}
+
 /* An emoji goes in the slot as it is, centered: the row draws no tile
    behind it */
 .rowEmoji {

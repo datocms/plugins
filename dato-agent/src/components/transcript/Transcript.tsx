@@ -224,6 +224,7 @@ function AgentTurnEntry({
                 key={entry.id}
                 locked={hostActionPending || Boolean(entry.opening)}
                 onOpenRecord={onOpenRecord}
+                recordUrl={mentionHost.recordUrl}
               />
             );
           case 'fields':

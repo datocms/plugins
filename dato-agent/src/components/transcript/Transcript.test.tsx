@@ -811,4 +811,31 @@ describe('Transcript', () => {
     ]);
     expect(scrollIntoView).toHaveBeenCalledTimes(2);
   });
+
+  it('links each record to its full editor, once its model is known', () => {
+    renderTranscript(
+      [
+        {
+          id: 'records',
+          kind: 'records',
+          records: [
+            { itemId: 'home', itemTypeId: 'page', title: 'Home' },
+            { itemId: 'unknown', title: 'Unknown' },
+          ],
+        },
+      ],
+      {
+        currentRecordId: 'home',
+        mentionHost: mentionHost({
+          recordUrl: (modelId, itemId) =>
+            `https://cms.test/${modelId}/${itemId}`,
+        }),
+      },
+    );
+    // Also for the record that is open next to the agent, without its sidebar
+    const link = screen.getByRole('link');
+    expect(link).toHaveAccessibleName(/Open “Home” in a new tab/);
+    expect(link).toHaveAttribute('href', 'https://cms.test/page/home');
+    expect(link).toHaveAttribute('target', '_blank');
+  });
 });
