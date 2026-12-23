@@ -1,5 +1,14 @@
 # Changelog
 
+- 5.2.0:
+  - **DeepL locale mappings:** the settings show which DeepL language each project locale is translated into, and let you pick a regional variant. A region that DeepL doesn't have, such as `en-AU`, starts on the closest variant, with a warning until you save it.
+  - **DeepL style rules:** pick a style rule list from your DeepL account for each project locale. A list that was deleted or doesn't fit its locale blocks **Save**, and stops whole-record and bulk translations before they start.
+- 5.1.1: Plugin screens load only when they are shown, so DatoCMS pages open faster.
+- 5.1.0: Updated to datocms-react-ui 3.4.0, with better keyboard support in menus and fixes for Firefox.
+- 5.0.0:
+  - Redesigned the settings, sidebar panel, dialogs and **Bulk translations** page with the new DatoCMS design. Saved settings stay the same.
+  - DeepL glossaries with several language pairs now show in the settings and apply to the translations of their pairs.
+  - Translating a field into all locales now reports how many locales were translated, and no longer shows a success notice when every locale failed.
 - 3.8.0: Large bulk translations load records in batches and keep memory bounded, cancelling waits for saves already sent and reports partial results, and publishing skips records edited after translation. Requests to DatoCMS use the client's built-in retry again.
 - 3.7.5: Redesigned the **Bulk translations** page and the **Translate records** dialog (opened from **AI Translate these records**) to match the DatoCMS dashboard: source and target locales side by side, per-model field selection, hovering a disabled **Translate records** button explains what's missing, and in-place progress with **Cancel** while records are found. The page now handles a project with a single locale, no models, missing provider credentials and fields that fail to load. Rewrote the README with new screenshots and a preview video, and moved provider details to `docs/Providers.md`.
 - 3.7.4: Fixed DeepL settings that were saved but ignored: **Formality** and the **Ignore**, **Non-splitting** and **Splitting tags** lists now apply to DeepL requests, and formality falls back to the default tone for languages that don't support it. The **Default glossary** now applies whenever no language pair matches, instead of only when no pairs are set. Sidebar progress bubbles show the configured vendor's icon instead of always showing OpenAI's. Removed the outdated AI proxies guide, which described a setting that doesn't exist.
