@@ -1,12 +1,17 @@
-import styles from '@styles/configscreen.module.css';
 import {
   buildLegacyUserIdsByEmail,
+  CommentStorageError,
   emptyMigrationResults,
+  type MigrationError,
   type MigrationProgress,
   type MigrationResults,
   type LegacyModel as ModelWithCommentLog,
   runLegacyMigration,
 } from '@utils/legacyMigration';
+import {
+  buildModelSchemaPath,
+  buildRecordEditPath,
+} from '@utils/navigationHelpers';
 import { hasUnrestrictedModelReadPermission } from '@utils/permissions';
 import { buildPluginParams, parsePluginParams } from '@utils/pluginParams';
 import {
@@ -15,25 +20,43 @@ import {
   transformUsersToUserInfo,
 } from '@utils/userTransformers';
 import type { RenderConfigScreenCtx } from 'datocms-plugin-sdk';
+import ApiKey from 'datocms-react-ui/ApiKey';
+import Button from 'datocms-react-ui/Button';
+import Callout from 'datocms-react-ui/Callout';
+import FieldWrapper from 'datocms-react-ui/FieldWrapper';
+import InfoList from 'datocms-react-ui/InfoList';
+import Link from 'datocms-react-ui/Link';
+import { Page } from 'datocms-react-ui/Page';
+import ProgressBar from 'datocms-react-ui/ProgressBar';
+import StringInput from 'datocms-react-ui/StringInput';
+import SwitchInput from 'datocms-react-ui/SwitchInput';
 import {
-  Button,
-  Canvas,
-  Section,
-  Spinner,
-  SwitchField,
-  TextField,
-} from 'datocms-react-ui';
-import { useCallback, useEffect, useRef, useState } from 'react';
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { COMMENTS_MODEL_API_KEY } from '@/constants';
 import { createApiClient } from '@/utils/cmaClient';
 import { logDebug, logWarn, setDebugLoggingEnabled } from '@/utils/errorLogger';
+import { formatCount, formatNumber } from '@/utils/format';
+import styles from './ConfigScreen.module.css';
 
 type PropTypes = {
   ctx: RenderConfigScreenCtx;
 };
 
+const NO_API_ACCESS_MESSAGE =
+  'The plugin has no access to the Content Management API. Check its permissions, then reload the page.';
+
+function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : 'Unknown error';
+}
+
 function cleanupErrorMessage(error: unknown) {
-  return `Error deleting fields: ${error instanceof Error ? error.message : 'Unknown error'}`;
+  return `The fields weren't deleted: ${errorMessage(error)}`;
 }
 
 function assertMigrationReadPermissions(
@@ -46,22 +69,15 @@ function assertMigrationReadPermissions(
   for (const modelId of modelIds) {
     if (!hasUnrestrictedModelReadPermission(ctx, modelId))
       throw new Error(
-        'Migration and cleanup require unrestricted read access to every source and comments model. Restricted permissions can hide legacy comments.',
+        'Moving the comments needs read access to every record of the models with legacy comments and of the comments model. Restricted access can hide legacy comments.',
       );
   }
 }
 
-function buildScanNoticeMessage(
-  foundCount: number,
-  failedCount: number,
-): string {
-  if (failedCount > 0) {
-    return `Scan completed with ${failedCount} inspection error(s). Review the details below before migrating.`;
-  }
-  if (foundCount === 0) {
-    return 'No legacy comment_log fields found. Nothing to migrate!';
-  }
-  return `Found ${foundCount} model(s) with comment_log fields.`;
+/** Names in a sentence: "Author", "Author and Page", "Author, Page and Blog" */
+function joinNames(names: string[]): string {
+  if (names.length <= 1) return names.join('');
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
 type MigrationStatus =
@@ -71,12 +87,18 @@ type MigrationStatus =
   | 'completed'
   | 'error';
 
+/** A model that the scan could not inspect */
+type ScanFailure = {
+  modelId: string;
+  modelName: string;
+  modelApiKey: string;
+};
+
 type ScanProgress = {
   phase: 'scanning-fields';
   currentModel?: string;
   scannedModels: number;
   totalModels: number;
-  foundCount: number;
 };
 
 async function deleteVerifiedLegacyField(
@@ -92,14 +114,570 @@ async function deleteVerifiedLegacyField(
     field.localized !== (model.localized ?? false)
   ) {
     throw new Error(
-      `Legacy field changed in ${model.modelName}; cleanup stopped.`,
+      `The legacy field of ${model.modelName} changed, so the cleanup stopped.`,
     );
   }
-  if (signal.aborted) throw new Error('Cleanup stopped.');
+  if (signal.aborted) throw new Error('The cleanup stopped.');
   await client.fields.destroy(model.fieldId);
 }
 
+function fraction(done: number, total: number) {
+  return total > 0 ? done / total : 0;
+}
+
+function ScanProgressView({
+  progress,
+  locale,
+}: {
+  progress: ScanProgress;
+  locale: string;
+}) {
+  const models = formatCount(progress.totalModels, 'model', 'models', locale);
+  // One line that tells the task: the bar has the same name
+  const caption = progress.currentModel
+    ? `Checking ${progress.currentModel} (${formatNumber(progress.scannedModels, locale)} of ${models})`
+    : `Checking ${models}`;
+
+  return (
+    <div className={styles.progress}>
+      <ProgressBar
+        value={fraction(progress.scannedModels, progress.totalModels)}
+        ariaLabel={caption}
+      />
+      <p className={styles.caption}>{caption}</p>
+    </div>
+  );
+}
+
+function MigrationProgressView({
+  progress,
+  verifying,
+  locale,
+}: {
+  progress: MigrationProgress;
+  verifying: boolean;
+  locale: string;
+}) {
+  // The check before the fields are deleted reads the records too: the line
+  // says that it only checks them
+  const task = verifying
+    ? `Checking the moved comments of ${progress.currentModel}`
+    : `Moving the comments of ${progress.currentModel}`;
+  const caption = `${task}: ${formatNumber(progress.currentRecord, locale)} of ${formatCount(progress.totalRecords, 'record', 'records', locale)}`;
+
+  return (
+    <div className={styles.progress}>
+      <ProgressBar
+        value={fraction(progress.currentRecord, progress.totalRecords)}
+        ariaLabel={caption}
+      />
+      <p className={styles.caption}>{caption}</p>
+    </div>
+  );
+}
+
+/** The models that the scan could not inspect, named in the callout */
+function ScanErrors({ scanErrors }: { scanErrors: ScanFailure[] }) {
+  return (
+    <Callout tone="danger">
+      {joinNames(scanErrors.map((failure) => failure.modelName))} couldn't be
+      checked: click Find again before moving the comments.
+    </Callout>
+  );
+}
+
+/** The models that have legacy comments, in a sentence */
+function nameModels(models: ModelWithCommentLog[]): string {
+  return joinNames(models.map((model) => model.modelName));
+}
+
+/** The migration lists only its first errors */
+const MAX_LISTED_ERRORS = 10;
+
+/** Something ran: a migration that stopped before any record has no results */
+function hasMigrationRun(results: MigrationResults): boolean {
+  return results.success + results.skipped + results.failed > 0;
+}
+
+/**
+ * A record that failed, as a link to it, and why: some reasons never clear
+ * on a retry, thus the admin reads what to fix in the record
+ */
+function MigrationErrorItem({
+  error,
+  ctx,
+}: {
+  error: MigrationError;
+  ctx: RenderConfigScreenCtx;
+}) {
+  return (
+    <li>
+      <Link to={buildRecordEditPath(ctx, error.modelId, error.recordId)}>
+        {error.modelName} record {error.recordId}
+      </Link>
+      <p className={styles.caption}>{error.message}</p>
+    </li>
+  );
+}
+
+function MigrationResultsView({
+  results,
+  locale,
+  ctx,
+}: {
+  results: MigrationResults;
+  locale: string;
+  ctx: RenderConfigScreenCtx;
+}) {
+  return (
+    <div className={styles.results}>
+      {/* A count of 0 is no news: only the records moved always show */}
+      <InfoList>
+        <InfoList.Row title="Records moved">
+          {formatNumber(results.success, locale)}
+        </InfoList.Row>
+        {results.skipped > 0 && (
+          <InfoList.Row title="Records already moved">
+            {formatNumber(results.skipped, locale)}
+          </InfoList.Row>
+        )}
+        {results.failed > 0 && (
+          <InfoList.Row title="Records not moved">
+            {formatNumber(results.failed, locale)}
+          </InfoList.Row>
+        )}
+      </InfoList>
+      {/* The toast and the row of the records not moved tell what happened:
+          the line says only the next step, and the list names the records
+          and why each one failed */}
+      {results.errors.length > 0 && (
+        <div className={styles.failed}>
+          <p>
+            Open these records to check their old comments, then click Move
+            comments again:
+          </p>
+          <ul className={styles.list} aria-label="Records not moved">
+            {results.errors.slice(0, MAX_LISTED_ERRORS).map((error) => (
+              <MigrationErrorItem
+                key={error.recordId}
+                error={error}
+                ctx={ctx}
+              />
+            ))}
+            {results.failed > MAX_LISTED_ERRORS && (
+              <li>
+                …and {formatNumber(results.failed - MAX_LISTED_ERRORS, locale)}{' '}
+                more
+              </li>
+            )}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Why the scan or the migration stopped. A field of the comments model that
+ * changed is named, with a link to the model.
+ */
+function StopReason({
+  error,
+  ctx,
+}: {
+  error: StopError;
+  ctx: RenderConfigScreenCtx;
+}) {
+  const commentsModel = Object.values(ctx.itemTypes).find(
+    (model) => model?.attributes.api_key === COMMENTS_MODEL_API_KEY,
+  );
+  if (!error.storage || !commentsModel) return error.message;
+
+  return (
+    <>
+      The <ApiKey>{error.storage.fieldApiKey}</ApiKey> field of the{' '}
+      <Link to={buildModelSchemaPath(ctx, commentsModel.id, false)}>
+        {commentsModel.attributes.name}
+      </Link>{' '}
+      model {error.storage.requirement}. Change it back, then move the comments
+      again.
+    </>
+  );
+}
+
+function getSaveDisabledReason(
+  hasChanges: boolean,
+  realTimeEnabled: boolean,
+  trimmedCdaToken: string,
+): string | null {
+  if (!hasChanges) return 'There are no changes to save.';
+  if (realTimeEnabled && !trimmedCdaToken)
+    return 'Enter a Content Delivery API token, or turn off real-time updates.';
+  return null;
+}
+
+/**
+ * The error of the token field: real-time updates need a token, also right
+ * after the install, when nothing is changed yet
+ */
+function getCdaTokenError(
+  realTimeEnabled: boolean,
+  trimmedCdaToken: string,
+): string | undefined {
+  return realTimeEnabled && !trimmedCdaToken
+    ? 'Enter a Content Delivery API token'
+    : undefined;
+}
+
+type SyncFormProps = {
+  realTimeEnabled: boolean;
+  onRealTimeEnabledChange: (value: boolean) => void;
+  cdaToken: string;
+  onCdaTokenChange: (value: string) => void;
+  debugLoggingEnabled: boolean;
+  onDebugLoggingEnabledChange: (value: boolean) => void;
+  isSaving: boolean;
+  saveDisabledReason: string | null;
+  /** The error of the token, while it keeps the changes from being saved */
+  cdaTokenError: string | undefined;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+};
+
+/**
+ * The first part of the screen, with no title: the host draws "Plugin
+ * settings" above it. Save follows the last field.
+ */
+function SyncForm({
+  realTimeEnabled,
+  onRealTimeEnabledChange,
+  cdaToken,
+  onCdaTokenChange,
+  debugLoggingEnabled,
+  onDebugLoggingEnabledChange,
+  isSaving,
+  saveDisabledReason,
+  cdaTokenError,
+  onSubmit,
+}: SyncFormProps) {
+  return (
+    <form onSubmit={onSubmit}>
+      <FieldWrapper hint="Comments from other people show up without reloading the record.">
+        <SwitchInput
+          label="Real-time updates"
+          value={realTimeEnabled}
+          onChange={(newValue) => onRealTimeEnabledChange(newValue === true)}
+        />
+      </FieldWrapper>
+      {realTimeEnabled && (
+        <FieldWrapper
+          label="Content Delivery API token"
+          required
+          hint={
+            <>
+              Create a token with read access in{' '}
+              <Link to="/project_settings/access_tokens">API tokens</Link>.
+            </>
+          }
+          error={cdaTokenError}
+        >
+          <StringInput
+            code
+            value={cdaToken}
+            onChange={(newValue) => onCdaTokenChange(newValue ?? '')}
+          />
+        </FieldWrapper>
+      )}
+      <FieldWrapper hint="Writes detailed sync diagnostics to the browser console, for troubleshooting.">
+        <SwitchInput
+          label="Debug logging"
+          value={debugLoggingEnabled}
+          onChange={(newValue) =>
+            onDebugLoggingEnabledChange(newValue === true)
+          }
+        />
+      </FieldWrapper>
+      <Button
+        submit
+        tone="primary"
+        label="Save"
+        busy={isSaving}
+        disabled={saveDisabledReason ? { reason: saveDisabledReason } : false}
+      />
+    </form>
+  );
+}
+
+/** Why the scan or the migration stopped */
+type StopError = {
+  message: string;
+  /** A field of the comments model that the storage needs changed */
+  storage?: CommentStorageError;
+};
+
+type LegacyState = {
+  migrationStatus: MigrationStatus;
+  modelsWithComments: ModelWithCommentLog[];
+  scanProgress: ScanProgress | null;
+  scanErrors: ScanFailure[];
+  /** A scan ended (it can find nothing) */
+  hasScanned: boolean;
+  migrationProgress: MigrationProgress | null;
+  migrationError: StopError | null;
+  migrationResults: MigrationResults | null;
+  isCleaningUp: boolean;
+};
+
+function toMigrationStopError(error: unknown): StopError {
+  return {
+    message:
+      error instanceof Error ? error.message : 'Unknown error during migration',
+    storage: error instanceof CommentStorageError ? error : undefined,
+  };
+}
+
+const WAIT_FOR_TASK = { reason: 'Wait until the current task ends.' };
+
+function getMigrateDisabled(state: LegacyState) {
+  if (state.scanErrors.length > 0)
+    return {
+      reason: "Some models couldn't be checked. Click Find again first.",
+    };
+  if (state.isCleaningUp) return WAIT_FOR_TASK;
+  return false;
+}
+
+/**
+ * The two steps of the migration: what the scan found, then the buttons of
+ * the steps, side by side
+ */
+function LegacyTasks({
+  state,
+  showScan,
+  showMigrate,
+  onScan,
+  onMigrate,
+}: {
+  state: LegacyState;
+  showScan: boolean;
+  showMigrate: boolean;
+  onScan: () => Promise<void>;
+  onMigrate: () => Promise<void>;
+}) {
+  if (!showScan && !showMigrate) return null;
+
+  const hasScanned =
+    state.hasScanned ||
+    state.modelsWithComments.length > 0 ||
+    state.scanErrors.length > 0 ||
+    state.migrationResults !== null;
+  // After a scan that found nothing, the row keeps its answer
+  const foundNothing =
+    state.hasScanned &&
+    state.migrationStatus === 'idle' &&
+    state.modelsWithComments.length === 0 &&
+    state.scanErrors.length === 0 &&
+    state.migrationResults === null;
+  let scanValue: string | undefined;
+  if (foundNothing) scanValue = 'None found';
+  else if (state.modelsWithComments.length > 0)
+    scanValue = `Found in ${nameModels(state.modelsWithComments)}`;
+  const otherTaskRunning =
+    state.migrationStatus === 'migrating' || state.isCleaningUp;
+
+  return (
+    <>
+      {showScan && scanValue && (
+        <p className="Page__content__section__text">{scanValue}</p>
+      )}
+      <div className={styles.actions}>
+        {showScan && (
+          <Button
+            label={hasScanned ? 'Find again' : 'Find'}
+            busy={state.migrationStatus === 'scanning'}
+            disabled={otherTaskRunning ? WAIT_FOR_TASK : false}
+            onClick={onScan}
+          />
+        )}
+        {showMigrate && (
+          <Button
+            label="Move comments"
+            busy={state.migrationStatus === 'migrating'}
+            disabled={getMigrateDisabled(state)}
+            onClick={onMigrate}
+          />
+        )}
+      </div>
+    </>
+  );
+}
+
+function LegacyBody({
+  state,
+  locale,
+  ctx,
+  tasks,
+}: {
+  state: LegacyState;
+  locale: string;
+  ctx: RenderConfigScreenCtx;
+  /** What the scan found, and the buttons of the scan and the migration */
+  tasks: ReactNode;
+}) {
+  const {
+    migrationStatus,
+    modelsWithComments,
+    scanProgress,
+    scanErrors,
+    migrationProgress,
+    migrationError,
+    migrationResults,
+    isCleaningUp,
+  } = state;
+  const hasModels = modelsWithComments.length > 0;
+  const showMigrationProgress = migrationStatus === 'migrating' || isCleaningUp;
+  // A failed scan leaves no results: only a migration has them
+  const errorTitle = migrationResults
+    ? 'Moving the comments stopped'
+    : 'Finding the comments stopped';
+
+  return (
+    <>
+      {migrationStatus === 'scanning' && scanProgress && (
+        <ScanProgressView progress={scanProgress} locale={locale} />
+      )}
+      {scanErrors.length > 0 && <ScanErrors scanErrors={scanErrors} />}
+      {/* While the migration can start, and while it runs */}
+      {hasModels &&
+        (migrationStatus === 'idle' || migrationStatus === 'migrating') &&
+        !getMigrateDisabled(state) && (
+          <Callout tone="warning">
+            Ask your team not to edit comments while they're being moved, or
+            some changes could be lost.
+          </Callout>
+        )}
+      {showMigrationProgress && migrationProgress && (
+        <MigrationProgressView
+          progress={migrationProgress}
+          verifying={isCleaningUp}
+          locale={locale}
+        />
+      )}
+      {migrationStatus === 'error' && migrationError && (
+        <Callout tone="danger" title={errorTitle}>
+          <StopReason error={migrationError} ctx={ctx} />
+        </Callout>
+      )}
+      {migrationResults && hasMigrationRun(migrationResults) && (
+        <MigrationResultsView
+          results={migrationResults}
+          locale={locale}
+          ctx={ctx}
+        />
+      )}
+      {/* What the migration did, then the actions */}
+      {tasks}
+    </>
+  );
+}
+
+function LegacySection({
+  state,
+  locale,
+  ctx,
+  open,
+  onOpenChange,
+  onScan,
+  onMigrate,
+}: {
+  state: LegacyState;
+  locale: string;
+  ctx: RenderConfigScreenCtx;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onScan: () => Promise<void>;
+  onMigrate: () => Promise<void>;
+}) {
+  const { migrationStatus, modelsWithComments, isCleaningUp } = state;
+  const isTaskRunning =
+    migrationStatus === 'scanning' ||
+    migrationStatus === 'migrating' ||
+    isCleaningUp;
+  const showScan =
+    migrationStatus !== 'completed' || modelsWithComments.length === 0;
+  const showMigrate =
+    modelsWithComments.length > 0 && migrationStatus !== 'completed';
+
+  return (
+    <Page.Section>
+      <Page.SectionTitle
+        // A task in progress keeps the section open
+        collapse={{
+          open,
+          onToggle: isTaskRunning ? undefined : () => onOpenChange(!open),
+        }}
+      >
+        Legacy comments
+      </Page.SectionTitle>
+      {open && (
+        <>
+          <Page.SectionDescription>
+            Looks for comments saved by older versions of the plugin. Moves the
+            old comments into the comments sidebar of their records.
+          </Page.SectionDescription>
+          <LegacyBody
+            state={state}
+            locale={locale}
+            ctx={ctx}
+            tasks={
+              <LegacyTasks
+                state={state}
+                showScan={showScan}
+                showMigrate={showMigrate}
+                onScan={onScan}
+                onMigrate={onMigrate}
+              />
+            }
+          />
+        </>
+      )}
+    </Page.Section>
+  );
+}
+
+function DangerZoneSection({
+  modelCount,
+  isCleaningUp,
+  locale,
+  onDelete,
+}: {
+  modelCount: number;
+  isCleaningUp: boolean;
+  locale: string;
+  onDelete: () => Promise<void>;
+}) {
+  return (
+    <Page.Section>
+      <Page.SectionTitle>Danger zone</Page.SectionTitle>
+      <Page.SectionDescription>
+        Checks every comment again, then deletes the comment_log field from{' '}
+        {formatCount(modelCount, 'model', 'models', locale)} for good.
+      </Page.SectionDescription>
+      <Button
+        tone="ghost-alert"
+        label="Delete fields"
+        busy={isCleaningUp}
+        // The question comes first: the button is busy only once the
+        // fields are being deleted, not while the user decides
+        onClick={() => {
+          void onDelete();
+        }}
+      />
+    </Page.Section>
+  );
+}
+
 const ConfigScreen = ({ ctx }: PropTypes) => {
+  const locale = ctx.ui.locale;
   const pluginParams = parsePluginParams(ctx.plugin.attributes.parameters);
   const initialSettings = {
     cdaToken: pluginParams.cdaToken,
@@ -128,12 +706,12 @@ const ConfigScreen = ({ ctx }: PropTypes) => {
     useState<MigrationProgress | null>(null);
   const [migrationResults, setMigrationResults] =
     useState<MigrationResults | null>(null);
-  const [migrationError, setMigrationError] = useState<string | null>(null);
+  const [migrationError, setMigrationError] = useState<StopError | null>(null);
+  const [hasScanned, setHasScanned] = useState(false);
   const [isCleaningUp, setIsCleaningUp] = useState(false);
-  const [showCleanupConfirm, setShowCleanupConfirm] = useState(false);
-  const [isAdvancedSettingsOpen, setIsAdvancedSettingsOpen] = useState(false);
+  const [isLegacyOpen, setIsLegacyOpen] = useState(false);
   const [scanProgress, setScanProgress] = useState<ScanProgress | null>(null);
-  const [scanErrors, setScanErrors] = useState<string[]>([]);
+  const [scanErrors, setScanErrors] = useState<ScanFailure[]>([]);
   const isMountedRef = useRef(false);
   const operationController = useRef<AbortController | null>(null);
   const operationScope = `${ctx.site?.id ?? ''}:${ctx.environment}`;
@@ -149,8 +727,7 @@ const ConfigScreen = ({ ctx }: PropTypes) => {
     migrationStatus === 'error' ||
     migrationResults !== null ||
     modelsWithComments.length > 0 ||
-    scanErrors.length > 0 ||
-    showCleanupConfirm;
+    scanErrors.length > 0;
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -173,13 +750,13 @@ const ConfigScreen = ({ ctx }: PropTypes) => {
     setMigrationError(null);
     setScanProgress(null);
     setScanErrors([]);
+    setHasScanned(false);
     setIsCleaningUp(false);
-    setShowCleanupConfirm(false);
   }, [operationScope]);
 
   useEffect(() => {
     if (hasMigrationUiState) {
-      setIsAdvancedSettingsOpen(true);
+      setIsLegacyOpen(true);
     }
   }, [hasMigrationUiState]);
 
@@ -226,17 +803,28 @@ const ConfigScreen = ({ ctx }: PropTypes) => {
         migrationCompleted,
         realTimeEnabled,
       });
-      ctx.notice('Settings saved successfully!');
+      ctx.notice('Settings saved');
     } catch (error) {
       if (!isCurrentScope()) return;
-      ctx.alert(
-        `Failed to save settings: ${error instanceof Error ? error.message : 'Unknown error'}`,
-      );
+      ctx.alert(`The settings weren't saved. ${errorMessage(error)}`);
     } finally {
       if (isCurrentScope()) {
         setIsSaving(false);
       }
     }
+  };
+
+  const saveDisabledReason = getSaveDisabledReason(
+    hasChanges,
+    realTimeEnabled,
+    trimmedCdaToken,
+  );
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    // Enter in the token field submits the form too
+    if (isSaving || saveDisabledReason) return;
+    void handleSave();
   };
 
   const getClient = useCallback(() => {
@@ -250,20 +838,18 @@ const ConfigScreen = ({ ctx }: PropTypes) => {
   const scanSingleModel = useCallback(
     async (
       model: NonNullable<(typeof ctx.itemTypes)[string]>,
-      foundModels: ModelWithCommentLog[],
-      _failedModels: string[],
+      _failedModels: ScanFailure[],
       scannedCount: number,
       totalModels: number,
     ): Promise<{
       found: ModelWithCommentLog | null;
-      failed: string | null;
+      failed: ScanFailure | null;
     }> => {
       setScanProgress({
         phase: 'scanning-fields',
         currentModel: model.attributes.name,
         scannedModels: scannedCount,
         totalModels,
-        foundCount: foundModels.length,
       });
 
       try {
@@ -293,7 +879,11 @@ const ConfigScreen = ({ ctx }: PropTypes) => {
         });
         return {
           found: null,
-          failed: `${model.attributes.name} (${model.attributes.api_key}) could not be inspected`,
+          failed: {
+            modelId: model.id,
+            modelName: model.attributes.name,
+            modelApiKey: model.attributes.api_key,
+          },
         };
       }
     },
@@ -305,14 +895,13 @@ const ConfigScreen = ({ ctx }: PropTypes) => {
       modelsToScan: Array<NonNullable<(typeof ctx.itemTypes)[string]>>,
     ) => {
       const foundModels: ModelWithCommentLog[] = [];
-      const failedModels: string[] = [];
+      const failedModels: ScanFailure[] = [];
       let scannedCount = 0;
       for (const model of modelsToScan) {
         if (!isCurrentScope()) return { foundModels, failedModels };
         // biome-ignore lint/performance/noAwaitInLoops: Bound schema reads while scanning many models.
         const result = await scanSingleModel(
           model,
-          foundModels,
           failedModels,
           scannedCount,
           modelsToScan.length,
@@ -326,7 +915,6 @@ const ConfigScreen = ({ ctx }: PropTypes) => {
           currentModel: model.attributes.name,
           scannedModels: scannedCount,
           totalModels: modelsToScan.length,
-          foundCount: foundModels.length,
         });
       }
       return { foundModels, failedModels };
@@ -357,7 +945,6 @@ const ConfigScreen = ({ ctx }: PropTypes) => {
       phase: 'scanning-fields',
       scannedModels: 0,
       totalModels: nonCommentModels.length,
-      foundCount: 0,
     });
 
     try {
@@ -373,10 +960,10 @@ const ConfigScreen = ({ ctx }: PropTypes) => {
         inspectionErrors: failedModels.length,
       });
 
+      // What the scan found shows in the section: the models, the models it
+      // couldn't check, or "None found". No toast repeats it.
+      setHasScanned(true);
       setMigrationStatus('idle');
-      await ctx.notice(
-        buildScanNoticeMessage(foundModels.length, failedModels.length),
-      );
     } catch (error) {
       if (!isCurrentScope()) return;
       logDebug('Legacy comment scan failed', {
@@ -385,9 +972,10 @@ const ConfigScreen = ({ ctx }: PropTypes) => {
       });
       setMigrationStatus('error');
       setScanProgress(null);
-      setMigrationError(
-        error instanceof Error ? error.message : 'Unknown error during scan',
-      );
+      setMigrationError({
+        message:
+          error instanceof Error ? error.message : 'Unknown error during scan',
+      });
     }
   }, [ctx, inspectModels, isCurrentScope]);
 
@@ -411,7 +999,7 @@ const ConfigScreen = ({ ctx }: PropTypes) => {
     });
     setCdaToken(trimmedCdaToken);
     setMigrationCompleted(true);
-    await ctx.notice('Migration completed successfully!');
+    await ctx.notice('Comments moved');
   }, [
     ctx,
     isCurrentScope,
@@ -433,7 +1021,7 @@ const ConfigScreen = ({ ctx }: PropTypes) => {
       );
       if (!commentsModel)
         throw new Error(
-          'project_comment model not found. Please reload the plugin to create it.',
+          "The project_comment model doesn't exist. Reload the page to create it.",
         );
       assertMigrationReadPermissions(ctx, modelsWithComments, commentsModel.id);
       const controller = new AbortController();
@@ -474,6 +1062,7 @@ const ConfigScreen = ({ ctx }: PropTypes) => {
       setMigrationResults(results);
       setMigrationProgress(null);
       logDebug('Legacy comment migration completed', {
+        errors: results.errors,
         failed: results.failed,
         skipped: results.skipped,
         success: results.success,
@@ -484,8 +1073,9 @@ const ConfigScreen = ({ ctx }: PropTypes) => {
       if (results.failed === 0) {
         await finalizeMigrationSuccess();
       } else {
-        await ctx.notice(
-          `Migration completed with ${results.failed} error(s). Check details below.`,
+        // Records that failed are an error, not a success
+        await ctx.alert(
+          `The comments of ${formatCount(results.failed, 'record', 'records', ctx.ui.locale)} weren't moved.`,
         );
       }
     },
@@ -495,21 +1085,17 @@ const ConfigScreen = ({ ctx }: PropTypes) => {
   const handleMigrate = useCallback(async () => {
     const client = getClient();
     if (!client) {
-      ctx.alert(
-        'Unable to access API. Please ensure you have proper permissions.',
-      );
+      ctx.alert(NO_API_ACCESS_MESSAGE);
       return;
     }
 
     if (scanErrors.length > 0) {
-      ctx.alert(
-        'Some models could not be inspected. Run the scan successfully before migrating.',
-      );
+      ctx.alert("Some models couldn't be checked. Click Find again first.");
       return;
     }
 
     if (modelsWithComments.length === 0) {
-      ctx.alert('No models to migrate. Please scan first.');
+      ctx.alert('There are no comments to move. Find legacy comments first.');
       return;
     }
 
@@ -529,15 +1115,15 @@ const ConfigScreen = ({ ctx }: PropTypes) => {
       await completeMigration(results);
     } catch (error) {
       if (!isCurrentScope()) return;
-      const errorMessage =
-        error instanceof Error
-          ? error.message
-          : 'Unknown error during migration';
-      logDebug('Legacy comment migration failed', { message: errorMessage });
+      const stopError = toMigrationStopError(error);
+      logDebug('Legacy comment migration failed', {
+        errors: results.errors,
+        message: stopError.message,
+      });
       setMigrationResults(results);
       setMigrationCompleted(false);
       setMigrationStatus('error');
-      setMigrationError(errorMessage);
+      setMigrationError(stopError);
       setMigrationProgress(null);
     }
   }, [
@@ -563,12 +1149,17 @@ const ConfigScreen = ({ ctx }: PropTypes) => {
         await deleteVerifiedLegacyField(client, model, signal);
         removed.add(model.fieldId);
       });
-      if (verified.failed > 0)
+      if (verified.failed > 0) {
+        // The details of each record go to the debug log, not to the toast
+        logDebug('Legacy comments changed after the move', {
+          errors: verified.errors,
+        });
         throw new Error(
-          `${verified.failed} record(s) failed verification. Their legacy fields were preserved. ${verified.errors.join(' ')}`,
+          `the comments of ${formatCount(verified.failed, 'record', 'records', ctx.ui.locale)} changed after they were moved. Click Move comments again to see which ${verified.failed === 1 ? 'one' : 'ones'}.`,
         );
+      }
     },
-    [runMigration],
+    [runMigration, ctx.ui.locale],
   );
 
   const canCleanup =
@@ -589,29 +1180,30 @@ const ConfigScreen = ({ ctx }: PropTypes) => {
   const handleCleanup = useCallback(async () => {
     const client = getClient();
     if (!client) {
-      await ctx.alert(
-        'Unable to access API. Please ensure you have proper permissions.',
-      );
+      await ctx.alert(NO_API_ACCESS_MESSAGE);
       return;
     }
     if (!canCleanup) {
       await ctx.alert(
-        'Cleanup requires a complete successful migration and scan.',
+        'Delete the legacy fields only after all the comments are found and moved.',
       );
       return;
     }
     setIsCleaningUp(true);
-    setShowCleanupConfirm(false);
+    // The cleanup starts in the Danger zone, but its progress shows in the
+    // legacy section, which can't be opened while the task runs
+    setIsLegacyOpen(true);
     const verified = emptyMigrationResults();
     const removed = new Set<string>();
     try {
       await verifyAndCleanModels(client, verified, removed);
       if (!isCurrentScope()) return;
-      await ctx.notice(
-        'Old comment_log fields have been deleted successfully!',
-      );
+      await ctx.notice('Legacy fields deleted');
     } catch (error) {
-      if (isCurrentScope()) await ctx.alert(cleanupErrorMessage(error));
+      if (!isCurrentScope()) return;
+      // Records changed after the move: the move is the next step again
+      if (verified.failed > 0) setMigrationStatus('idle');
+      await ctx.alert(cleanupErrorMessage(error));
     } finally {
       finishCleanup(removed);
     }
@@ -624,393 +1216,70 @@ const ConfigScreen = ({ ctx }: PropTypes) => {
     isCurrentScope,
   ]);
 
-  const renderScanProgress = () => {
-    if (migrationStatus !== 'scanning' || !scanProgress) return null;
-    const scanPercentage =
-      scanProgress.totalModels > 0
-        ? (scanProgress.scannedModels / scanProgress.totalModels) * 100
-        : 0;
-
-    return (
-      <div className={styles.scanProgressContainer}>
-        <div className={styles.scanProgressHeader}>
-          <span className={styles.scanPhaseLabel}>
-            Checking model fields...
-          </span>
-          <span className={styles.scanProgressCount}>
-            {scanProgress.scannedModels} / {scanProgress.totalModels}
-          </span>
-        </div>
-        <div className={styles.progressBar}>
-          <div
-            className={styles.progressFill}
-            style={{ width: `${scanPercentage}%` }}
-          />
-        </div>
-        <div className={styles.scanDetails}>
-          {scanProgress.currentModel && (
-            <span className={styles.scanCurrentModel}>
-              Checking: <strong>{scanProgress.currentModel}</strong>
-            </span>
-          )}
-          <span className={styles.scanFoundCounter}>
-            {scanProgress.foundCount} legacy field
-            {scanProgress.foundCount !== 1 ? 's' : ''} found
-          </span>
-        </div>
-      </div>
-    );
+  const confirmCleanup = async () => {
+    const count = modelsWithComments.length;
+    const confirmed = await ctx.openConfirm({
+      title: `Delete ${formatCount(count, 'legacy field', 'legacy fields', locale)}?`,
+      content: `The comment_log field is deleted from ${nameModels(modelsWithComments)}. This cannot be undone.`,
+      choices: [{ label: 'Delete fields', value: true, intent: 'negative' }],
+      cancel: { label: 'Cancel', value: false },
+    });
+    // The site or the environment can change while the question is open
+    if (confirmed !== true || !isCurrentScope()) return;
+    await handleCleanup();
   };
 
-  const renderMigrationProgress = () => {
-    if (
-      (migrationStatus !== 'migrating' && !isCleaningUp) ||
-      !migrationProgress
-    )
-      return null;
-    const migrationPercentage =
-      migrationProgress.totalRecords > 0
-        ? (migrationProgress.currentRecord / migrationProgress.totalRecords) *
-          100
-        : 0;
+  const showCleanup =
+    migrationStatus === 'completed' &&
+    migrationCompleted &&
+    migrationResults?.failed === 0 &&
+    modelsWithComments.length > 0;
 
-    return (
-      <div className={styles.progressContainer}>
-        <div className={styles.progressHeader}>
-          <span>
-            {isCleaningUp ? 'Verifying' : 'Migrating'}:{' '}
-            {migrationProgress.currentModel} (
-            {migrationProgress.processedModels + 1}/
-            {migrationProgress.totalModels} models)
-          </span>
-          <span>
-            Record {migrationProgress.currentRecord}/
-            {migrationProgress.totalRecords}
-          </span>
-        </div>
-        <div className={styles.progressBar}>
-          <div
-            className={styles.progressFill}
-            style={{ width: `${migrationPercentage}%` }}
-          />
-        </div>
-      </div>
-    );
-  };
-
-  const renderMigrationResults = () => {
-    if (!migrationResults) return null;
-
-    return (
-      <div className={styles.resultsContainer}>
-        <h3 className={styles.migrationSubtitle}>Migration Results</h3>
-        <div className={styles.resultsGrid}>
-          <div className={styles.resultItem}>
-            <span className={styles.resultNumber}>
-              {migrationResults.success}
-            </span>
-            <span className={styles.resultLabel}>Migrated</span>
-          </div>
-          <div className={styles.resultItem}>
-            <span className={styles.resultNumber}>
-              {migrationResults.skipped}
-            </span>
-            <span className={styles.resultLabel}>
-              Skipped (already migrated)
-            </span>
-          </div>
-          <div className={styles.resultItem}>
-            <span className={styles.resultNumber}>
-              {migrationResults.failed}
-            </span>
-            <span className={styles.resultLabel}>Failed</span>
-          </div>
-        </div>
-
-        {migrationResults.errors.length > 0 && (
-          <div className={styles.errorList}>
-            <h4>Errors:</h4>
-            <ul>
-              {migrationResults.errors.slice(0, 10).map((err) => (
-                <li key={err}>{err}</li>
-              ))}
-              {migrationResults.failed > 10 && (
-                <li>...and {migrationResults.failed - 10} more errors</li>
-              )}
-            </ul>
-          </div>
-        )}
-      </div>
-    );
-  };
-
-  const renderCleanupSection = () => {
-    if (
-      migrationStatus !== 'completed' ||
-      !migrationCompleted ||
-      migrationResults?.failed !== 0 ||
-      modelsWithComments.length === 0
-    ) {
-      return null;
-    }
-
-    return (
-      <div className={styles.cleanupSection}>
-        <h3 className={styles.migrationSubtitle}>Cleanup Old Fields</h3>
-        <p className={styles.description}>
-          After verifying the migration was successful, you can optionally
-          delete the old <code className={styles.code}>comment_log</code> fields
-          from your models.
-        </p>
-        <div className={styles.dangerBox}>
-          <div className={styles.dangerIcon}>⚠️</div>
-          <div>
-            <strong>Warning:</strong> This action is irreversible. Only proceed
-            if you have verified that all comments were migrated successfully.
-          </div>
-        </div>
-        {!showCleanupConfirm ? (
-          <div className={styles.migrationActions}>
-            <Button
-              buttonType="negative"
-              onClick={() => setShowCleanupConfirm(true)}
-              disabled={isCleaningUp}
-            >
-              Delete Old comment_log Fields
-            </Button>
-          </div>
-        ) : (
-          <div className={styles.confirmDialog}>
-            <p>
-              Are you sure you want to delete {modelsWithComments.length}{' '}
-              comment_log field(s)?
-            </p>
-            <div className={styles.confirmActions}>
-              <Button
-                buttonType="negative"
-                onClick={handleCleanup}
-                disabled={isCleaningUp}
-              >
-                {isCleaningUp ? (
-                  <>
-                    <Spinner size={16} /> Deleting...
-                  </>
-                ) : (
-                  'Yes, Delete Fields'
-                )}
-              </Button>
-              <Button
-                buttonType="muted"
-                onClick={() => setShowCleanupConfirm(false)}
-                disabled={isCleaningUp}
-              >
-                Cancel
-              </Button>
-            </div>
-          </div>
-        )}
-      </div>
-    );
-  };
-
-  const renderMigrationSection = () => {
-    return (
-      <div>
-        <h3 className={styles.migrationSubtitle}>
-          Migration from Legacy System
-        </h3>
-        <p className={styles.description}>
-          If you were using an older version of this plugin that stored comments
-          in a <code className={styles.code}>comment_log</code> field on each
-          model, you can migrate those comments to the new centralized system.
-        </p>
-
-        {migrationStatus === 'idle' && modelsWithComments.length > 0 && (
-          <div className={styles.warningBox}>
-            <div className={styles.warningIcon}>!</div>
-            <div>
-              <strong>Important:</strong> Please ensure no one is editing
-              comments during the migration process to avoid data loss.
-            </div>
-          </div>
-        )}
-
-        {(migrationStatus !== 'completed' ||
-          modelsWithComments.length === 0) && (
-          <div className={styles.migrationActions}>
-            <Button
-              buttonType="muted"
-              onClick={handleScan}
-              disabled={
-                migrationStatus === 'scanning' ||
-                migrationStatus === 'migrating' ||
-                isCleaningUp
-              }
-            >
-              {migrationStatus === 'scanning' ? (
-                <>
-                  <Spinner size={16} /> Scanning...
-                </>
-              ) : (
-                'Scan for Legacy Comments'
-              )}
-            </Button>
-          </div>
-        )}
-
-        {renderScanProgress()}
-
-        {scanErrors.length > 0 && (
-          <div className={styles.errorList}>
-            <h4>Models not inspected</h4>
-            <ul>
-              {scanErrors.map((scanError) => (
-                <li key={scanError}>{scanError}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {modelsWithComments.length > 0 && migrationStatus !== 'migrating' && (
-          <div className={styles.migrationModels}>
-            <h3 className={styles.migrationSubtitle}>
-              Found {modelsWithComments.length} model(s) with comment_log field:
-            </h3>
-            <ul className={styles.modelList}>
-              {modelsWithComments.map((m) => (
-                <li key={m.modelId} className={styles.modelItem}>
-                  <span className={styles.modelName}>{m.modelName}</span>
-                  <span className={styles.modelApiKey}>({m.modelApiKey})</span>
-                </li>
-              ))}
-            </ul>
-            {migrationStatus !== 'completed' && (
-              <div className={styles.migrationActions}>
-                <Button
-                  buttonType="primary"
-                  onClick={handleMigrate}
-                  disabled={scanErrors.length > 0 || isCleaningUp}
-                >
-                  Start Migration
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {renderMigrationProgress()}
-
-        {migrationStatus === 'error' && migrationError && (
-          <div className={styles.errorBox}>
-            <div className={styles.errorIcon}>✕</div>
-            <div>
-              <strong>Error:</strong> {migrationError}
-            </div>
-          </div>
-        )}
-
-        {renderMigrationResults()}
-        {renderCleanupSection()}
-
-        {migrationStatus === 'completed' && modelsWithComments.length === 0 && (
-          <div className={styles.successBox}>
-            <div className={styles.successIcon}>✓</div>
-            <div>
-              <strong>Migration complete!</strong> All comments have been
-              migrated to the new system and old fields have been cleaned up.
-            </div>
-          </div>
-        )}
-      </div>
-    );
-  };
-
+  // The host gives the frame its width and its padding, and draws the
+  // "Plugin settings" title above it: the form starts the frame, with no
+  // Page around it
   return (
-    <Canvas ctx={ctx}>
-      <div className={styles.container}>
-        <p className={styles.intro}>
-          This plugin adds a <strong>sidebar panel</strong> to every record for
-          threaded discussions. Use rich mentions to reference users, fields,
-          records, assets, and models directly in your comments with slash
-          commands (type / to see all options).
-        </p>
-
-        <div className={styles.section}>
-          <h2 className={styles.sectionTitle}>Configuration</h2>
-          <p className={styles.description}>
-            Configure how record comments synchronize across users. Real-time
-            updates are recommended for the best collaborative experience.
-          </p>
-
-          <div className={styles.formField}>
-            <SwitchField
-              id="realtime-toggle"
-              name="realtime-toggle"
-              label="Enable Real-Time Updates (Recommended)"
-              hint="When enabled, comments update instantly across all users. Requires a Content Delivery API token."
-              value={realTimeEnabled}
-              onChange={(newValue) => setRealTimeEnabled(newValue)}
-            />
-          </div>
-
-          {realTimeEnabled && (
-            <div className={styles.formField}>
-              <TextField
-                id="cda-token"
-                name="cda-token"
-                label="Content Delivery API Token"
-                hint="You can find this in Project Settings → API Tokens. Use a token with read access."
-                value={cdaToken}
-                onChange={(newValue) => setCdaToken(newValue)}
-                textInputProps={{ monospaced: true }}
-              />
-            </div>
-          )}
-
-          <div className={styles.advancedSettings}>
-            <Section
-              title="Advanced settings"
-              collapsible={{
-                isOpen: isAdvancedSettingsOpen,
-                onToggle: () => setIsAdvancedSettingsOpen((isOpen) => !isOpen),
-              }}
-            >
-              <div className={styles.advancedSettingsContent}>
-                <div className={styles.formField}>
-                  <SwitchField
-                    id="debug-logging-toggle"
-                    name="debug-logging-toggle"
-                    label="Enable Debug logging"
-                    hint="When enabled, the plugin writes detailed browser-console diagnostics for troubleshooting."
-                    value={debugLoggingEnabled}
-                    onChange={(newValue) =>
-                      setDebugLoggingEnabledState(newValue)
-                    }
-                  />
-                </div>
-
-                <div className={styles.nestedSection}>
-                  {renderMigrationSection()}
-                </div>
-              </div>
-            </Section>
-          </div>
-
-          <div className={styles.buttonRow}>
-            <Button
-              buttonType="primary"
-              fullWidth
-              onClick={handleSave}
-              disabled={
-                isSaving || !hasChanges || (realTimeEnabled && !trimmedCdaToken)
-              }
-            >
-              {isSaving ? 'Saving...' : 'Save Settings'}
-            </Button>
-          </div>
-        </div>
-      </div>
-    </Canvas>
+    <>
+      <SyncForm
+        realTimeEnabled={realTimeEnabled}
+        onRealTimeEnabledChange={setRealTimeEnabled}
+        cdaToken={cdaToken}
+        onCdaTokenChange={setCdaToken}
+        debugLoggingEnabled={debugLoggingEnabled}
+        onDebugLoggingEnabledChange={setDebugLoggingEnabledState}
+        isSaving={isSaving}
+        saveDisabledReason={saveDisabledReason}
+        cdaTokenError={getCdaTokenError(realTimeEnabled, trimmedCdaToken)}
+        onSubmit={handleSubmit}
+      />
+      <LegacySection
+        state={{
+          migrationStatus,
+          modelsWithComments,
+          scanProgress,
+          scanErrors,
+          hasScanned,
+          migrationProgress,
+          migrationError,
+          migrationResults,
+          isCleaningUp,
+        }}
+        locale={locale}
+        ctx={ctx}
+        open={isLegacyOpen}
+        onOpenChange={setIsLegacyOpen}
+        onScan={handleScan}
+        onMigrate={handleMigrate}
+      />
+      {showCleanup && (
+        <DangerZoneSection
+          modelCount={modelsWithComments.length}
+          isCleaningUp={isCleaningUp}
+          locale={locale}
+          onDelete={confirmCleanup}
+        />
+      )}
+    </>
   );
 };
 

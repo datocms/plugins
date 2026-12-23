@@ -1,0 +1,28 @@
+/* The resolutions form: the positioned parent with a height that the split
+   and its panes need */
+.layout {
+  position: absolute;
+  inset: 0;
+}
+
+/* The graph fills the content of its pane */
+.canvas {
+  position: absolute;
+  inset: 0;
+}
+
+/* A sentence in the body of an open item, before its fields: a block of
+   its own between the fields of the form. The body gives no margin to its
+   last element. */
+.text {
+  margin-bottom: var(--form-field-gap);
+}
+
+/* A list of IDs to replace in the body of an open item, between its
+   fields */
+.idGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  margin-bottom: var(--form-field-gap);
+}

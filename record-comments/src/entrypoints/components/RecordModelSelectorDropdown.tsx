@@ -1,55 +1,72 @@
 import type { ModelInfo } from '@hooks/useMentions';
-import styles from '@styles/comment.module.css';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { cn } from '@/utils/cn';
+import { getRecordMentionModels } from '@utils/permissions';
+import { Dropdown } from 'datocms-react-ui/Dropdown';
+import EntityRow from 'datocms-react-ui/EntityRow';
+import { type KeyboardEvent, useEffect, useMemo, useState } from 'react';
 import { MentionDropdownBase } from './shared/MentionDropdownBase';
+import type { MentionPanelPosition } from './shared/MentionPanel';
 
 type RecordModelSelectorDropdownProps = {
   models: ModelInfo[];
   onSelect: (model: ModelInfo) => void;
   onClose: () => void;
-  position?: 'above' | 'below';
+  position?: MentionPanelPosition;
 };
 
+/** The models whose name or API key has the search, in any case */
+export function filterRecordModels(
+  models: ModelInfo[],
+  query: string,
+): ModelInfo[] {
+  const lowerQuery = query.toLowerCase();
+  return models.filter(
+    (model) =>
+      model.name.toLowerCase().includes(lowerQuery) ||
+      model.apiKey.toLowerCase().includes(lowerQuery),
+  );
+}
+
+/** What a list of models of a record mention says when it shows none */
+export function getRecordModelsEmptyMessage(
+  query: string,
+  readableCount: number,
+): string {
+  if (query) return `No models match “${query}”`;
+  if (readableCount === 0) return "You can't read any model.";
+  return 'No models';
+}
+
+/**
+ * The first step of a record mention (/record, or Record in the Mention
+ * menu): the model of the record. The panel opens at the caret, as the other
+ * mention panels do, and renders the parts of the kit menu. Its search field
+ * has the focus, thus it owns the keys (the editor waits).
+ */
 const RecordModelSelectorDropdown = ({
   models,
   onSelect,
   onClose,
   position = 'below',
 }: RecordModelSelectorDropdownProps) => {
-  const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
 
   const nonBlockModels = useMemo(
-    () => models.filter((m) => !m.isBlockModel),
+    () => getRecordMentionModels(models),
     [models],
   );
 
-  const filteredModels = useMemo(() => {
-    const lowerQuery = query.toLowerCase();
-    return nonBlockModels.filter(
-      (model) =>
-        model.name.toLowerCase().includes(lowerQuery) ||
-        model.apiKey.toLowerCase().includes(lowerQuery),
-    );
-  }, [query, nonBlockModels]);
+  const filteredModels = useMemo(
+    () => filterRecordModels(nonBlockModels, query),
+    [query, nonBlockModels],
+  );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: A new list starts from its first model.
   useEffect(() => {
     setSelectedIndex(0);
   }, [filteredModels]);
 
-  useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
-
-  const emptyMessage = query
-    ? `No models matching "${query}"`
-    : nonBlockModels.length === 0
-      ? 'No models available with read permission'
-      : 'No models available';
-
-  const handleKeyDown = (e: React.KeyboardEvent) => {
+  const handleKeyDown = (e: KeyboardEvent) => {
     const selectedModel = filteredModels[selectedIndex];
 
     switch (e.key) {
@@ -86,49 +103,40 @@ const RecordModelSelectorDropdown = ({
     }
   };
 
+  // The search of the kit menu. It takes the focus when the panel opens,
+  // thus it also owns the keys of the panel: it shows with few models too.
   const searchSlot = (
-    <div className={styles.recordModelSearchWrapper} onKeyDown={handleKeyDown}>
-      <input
-        ref={inputRef}
-        type="text"
-        className={styles.recordModelSearchInput}
-        placeholder="Search models..."
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
-    </div>
+    <Dropdown.MenuSearch
+      autoFocus
+      aria-label="Search models"
+      placeholder="Search models…"
+      value={query}
+      onChange={(event) => setQuery(event.target.value)}
+      onKeyDown={handleKeyDown}
+    />
   );
 
   return (
     <MentionDropdownBase
       items={filteredModels}
-      emptyMessage={emptyMessage}
-      headerText="Select a Model"
+      emptyMessage={getRecordModelsEmptyMessage(query, nonBlockModels.length)}
+      // The model of the record to mention: the Model option of the
+      // Mention menu mentions a model itself
+      headerText="Model of the record"
       selectedIndex={selectedIndex}
       onClose={onClose}
+      onHighlight={setSelectedIndex}
       position={position}
       keyExtractor={(model) => model.id}
       searchSlot={searchSlot}
-      renderItem={(model, index, isSelected, selectedRef) => (
-        <button
-          ref={isSelected ? selectedRef : null}
-          type="button"
-          className={cn(
-            styles.mentionOption,
-            isSelected && styles.mentionOptionSelected,
-          )}
-          onMouseDown={(e) => {
-            e.preventDefault();
-            onSelect(model);
-          }}
-          onMouseEnter={() => setSelectedIndex(index)}
-        >
-          <span className={styles.mentionModelInfo}>
-            <span className={styles.mentionModelName}>{model.name}</span>
-          </span>
-          <span className={styles.mentionFieldApiKey}>${model.apiKey}</span>
-        </button>
-      )}
+      renderItem={(model) => ({
+        label: (
+          // The name, as the editors know the model: the API key only
+          // matches the search
+          <EntityRow layout="row" title={model.name} />
+        ),
+        onPick: () => onSelect(model),
+      })}
     />
   );
 };

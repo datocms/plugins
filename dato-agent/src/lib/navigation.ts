@@ -1,9 +1,7 @@
-import { buildClient } from '@datocms/cma-client-browser';
 import type {
   RenderInspectorCtx,
   RenderItemFormSidebarCtx,
 } from 'datocms-plugin-sdk';
-import { projectAdminUrl, recordEditorPath } from './projectUrl';
 
 export type RecordTarget = {
   itemId: string;
@@ -28,101 +26,44 @@ export type OpenAssetResult = {
   title?: string;
 };
 
-export type FullEditorResult = {
-  opened: boolean;
-  url: string;
-};
-
-type FullEditorCtx = {
-  site: { attributes: { internal_domain: string | null | undefined } };
-  environment: string;
-  isEnvironmentPrimary: boolean;
-  currentUserAccessToken: string | null | undefined;
-  cmaBaseUrl: string;
-};
-
 export type AgentNavigator = {
   readonly supportsRecordList: boolean;
   openRecord(target: RecordTarget): Promise<void>;
   showRecords(target: RecordListTarget): Promise<void>;
   openAsset(target: AssetTarget): Promise<OpenAssetResult>;
-  openRecordInFullEditor(target: RecordTarget): Promise<FullEditorResult>;
 };
 
-async function resolveRecordItemTypeId(
-  ctx: FullEditorCtx,
-  itemId: string,
-): Promise<string> {
-  if (!ctx.currentUserAccessToken) {
-    throw new Error(
-      'Sign in to DatoCMS before opening a record in the full editor.',
-    );
-  }
+/** How many records the inspector's fallback list keeps. */
+const MAX_LISTED_RECORDS = 50;
 
-  const item = await buildClient({
-    apiToken: ctx.currentUserAccessToken,
-    environment: ctx.environment,
-    baseUrl: ctx.cmaBaseUrl,
-  }).items.find(itemId);
-  const itemTypeId = item.item_type.id;
-  if (!itemTypeId) {
-    throw new Error('The record model could not be determined.');
-  }
-
-  return itemTypeId;
-}
-
-async function openRecordEditorTab(
-  ctx: FullEditorCtx,
-  target: RecordTarget,
-): Promise<FullEditorResult> {
-  const itemId = target.itemId.trim();
-  if (!itemId) {
-    throw new Error('A record ID is required to open the full editor.');
-  }
-
-  // Open the tab during the click, before any record lookup, so the browser
-  // still treats it as a user action.
-  const popup = window.open('about:blank', '_blank');
-  if (popup) {
-    popup.opener = null;
-  }
-
-  try {
-    const itemTypeId =
-      target.itemTypeId?.trim() || (await resolveRecordItemTypeId(ctx, itemId));
-    const url = projectAdminUrl(
-      {
-        internalDomain: ctx.site.attributes.internal_domain,
-        environment: ctx.environment,
-        isEnvironmentPrimary: ctx.isEnvironmentPrimary,
-      },
-      recordEditorPath(itemTypeId, itemId),
-    );
-    if (!url) {
-      throw new Error(
-        'This project has no admin domain, so the full editor cannot be opened.',
-      );
-    }
-    if (!popup) {
-      return { opened: false, url };
-    }
-
-    popup.location.replace(url);
-    return { opened: true, url };
-  } catch (error) {
-    popup?.close();
-    throw error;
-  }
-}
-
+/**
+ * Navigates the Agent tab's right pane. Keep one per tab: it owns the record
+ * list. `getCtx` returns the latest ctx, since the host replaces it on update.
+ */
 export function createInspectorNavigator(
-  ctx: RenderInspectorCtx,
+  getCtx: () => RenderInspectorCtx,
 ): AgentNavigator {
+  // The record editor's back arrow switches the right pane to the record list,
+  // and the CMS shows an empty list as an endless spinner. So the list always
+  // holds the records the chat showed or opened, and Back lands somewhere real.
+  let list = { title: 'Records opened from the chat', itemIds: [] as string[] };
+
   return {
     supportsRecordList: true,
     async openRecord(target) {
-      await ctx.setInspectorMode({
+      if (!list.itemIds.includes(target.itemId)) {
+        // A record added to a shown list no longer fits that list's title.
+        list = {
+          title: 'Records opened from the chat',
+          itemIds: [target.itemId, ...list.itemIds].slice(
+            0,
+            MAX_LISTED_RECORDS,
+          ),
+        };
+      }
+      // Sent on every open: the host can replace the list behind our back.
+      await getCtx().setInspectorItemListData(list);
+      await getCtx().setInspectorMode({
         type: 'itemEditor',
         itemId: target.itemId,
         ...(target.fieldPath ? { fieldPath: target.fieldPath } : {}),
@@ -132,15 +73,12 @@ export function createInspectorNavigator(
       const itemIds = [
         ...new Set(target.records.map((record) => record.itemId)),
       ];
-
-      await ctx.setInspectorItemListData({
-        title: target.title || 'Records',
-        itemIds,
-      });
-      await ctx.setInspectorMode({ type: 'itemList' });
+      list = { title: target.title || 'Records', itemIds };
+      await getCtx().setInspectorItemListData(list);
+      await getCtx().setInspectorMode({ type: 'itemList' });
     },
     async openAsset(target) {
-      const result = await ctx.editUpload(target.uploadId);
+      const result = await getCtx().editUpload(target.uploadId);
       if (result && !('deleted' in result)) {
         return {
           deleted: false,
@@ -153,9 +91,6 @@ export function createInspectorNavigator(
           result && 'deleted' in result && result.deleted === true,
         ),
       };
-    },
-    openRecordInFullEditor(target) {
-      return openRecordEditorTab(ctx, target);
     },
   };
 }
@@ -217,8 +152,20 @@ export function createSidebarNavigator(
         ),
       };
     },
-    openRecordInFullEditor(target) {
-      return openRecordEditorTab(ctx, target);
-    },
   };
+}
+
+type EnvironmentCtx = { environment: string; isEnvironmentPrimary: boolean };
+
+/** The CMS path prefix of the current environment: empty for the primary one. */
+export function environmentPrefix(ctx: EnvironmentCtx): string {
+  return ctx.isEnvironmentPrimary ? '' : `/environments/${ctx.environment}`;
+}
+
+/** This plugin's settings page. Sandbox paths need the environment prefix; the primary has none. */
+export function pluginSettingsPath(
+  ctx: EnvironmentCtx,
+  pluginId: string,
+): string {
+  return `${environmentPrefix(ctx)}/configuration/plugins/${pluginId}/edit`;
 }

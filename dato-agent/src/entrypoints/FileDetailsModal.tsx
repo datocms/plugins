@@ -1,10 +1,17 @@
 import type { RenderModalCtx } from 'datocms-plugin-sdk';
-import { Canvas } from 'datocms-react-ui';
-import styles from './FileDetailsModal.module.css';
+import Callout from 'datocms-react-ui/Callout';
+import Canvas from 'datocms-react-ui/Canvas';
+import InfoList from 'datocms-react-ui/InfoList';
+import SmartDate from 'datocms-react-ui/SmartDate';
+import type { CSSProperties } from 'react';
+import { TEXTS } from '../texts';
 
 type Props = {
   ctx: RenderModalCtx;
 };
+
+// A filename with no spaces breaks anywhere, so it stays in its row
+const BREAK_ANYWHERE: CSSProperties = { overflowWrap: 'anywhere' };
 
 function stringParameter(value: unknown, fallback: string): string {
   return typeof value === 'string' && value ? value : fallback;
@@ -16,8 +23,7 @@ function nonNegativeNumberParameter(value: unknown): number | undefined {
     : undefined;
 }
 
-function formatFileSize(size: number | undefined): string {
-  if (size === undefined) return 'Unknown';
+function formatFileSize(size: number): string {
   if (size < 1024) return `${size} B`;
   const units = ['KB', 'MB', 'GB', 'TB'];
   let value = size / 1024;
@@ -29,53 +35,42 @@ function formatFileSize(size: number | undefined): string {
   return `${value >= 10 ? value.toFixed(0) : value.toFixed(1)} ${unit}`;
 }
 
-function formatLastModified(timestamp: number | undefined): string {
-  if (timestamp === undefined || timestamp === 0) return 'Unknown';
+function lastModifiedDate(timestamp: number | undefined): Date | undefined {
+  if (timestamp === undefined || timestamp === 0) return undefined;
   const date = new Date(timestamp);
-  return Number.isNaN(date.getTime()) ? 'Unknown' : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
 export default function FileDetailsModal({ ctx }: Props) {
   const filename = stringParameter(ctx.parameters.filename, 'Untitled file');
-  const mimeType = stringParameter(
-    ctx.parameters.mimeType,
-    'application/octet-stream',
-  );
   const size = nonNegativeNumberParameter(ctx.parameters.size);
-  const lastModified = nonNegativeNumberParameter(ctx.parameters.lastModified);
+  const lastModified = lastModifiedDate(
+    nonNegativeNumberParameter(ctx.parameters.lastModified),
+  );
   const bytesAvailable = ctx.parameters.bytesAvailable === true;
 
   return (
-    <Canvas ctx={ctx}>
-      <div className={styles.root}>
-        <section className={styles.status} aria-label="File status">
-          <strong>This file is not yet a DatoCMS asset.</strong>
-          <p>
-            {bytesAvailable
-              ? 'File bytes are available only for this browser session.'
-              : 'The file bytes are no longer available; only its metadata remains.'}
-          </p>
-        </section>
-
-        <dl className={styles.metadata}>
-          <div>
-            <dt>Filename</dt>
-            <dd>{filename}</dd>
-          </div>
-          <div>
-            <dt>Type</dt>
-            <dd>{mimeType}</dd>
-          </div>
-          <div>
-            <dt>Size</dt>
-            <dd>{formatFileSize(size)}</dd>
-          </div>
-          <div>
-            <dt>Last modified</dt>
-            <dd>{formatLastModified(lastModified)}</dd>
-          </div>
-        </dl>
-      </div>
+    <Canvas ctx={ctx} texts={TEXTS}>
+      {/* A file that is gone is a problem; one still on this page isn't */}
+      <Callout tone={bytesAvailable ? 'neutral' : 'warning'}>
+        {bytesAvailable
+          ? 'The agent can read this file while this page is open, but it isn’t saved in the Media Area.'
+          : 'This file is no longer available: attach it again if the agent needs it.'}
+      </Callout>
+      <InfoList>
+        <InfoList.Row title="Filename">
+          <span style={BREAK_ANYWHERE}>{filename}</span>
+        </InfoList.Row>
+        {/* An unknown fact tells nothing: its row stays out */}
+        {size !== undefined && (
+          <InfoList.Row title="Size">{formatFileSize(size)}</InfoList.Row>
+        )}
+        {lastModified && (
+          <InfoList.Row title="Last modified">
+            <SmartDate show="dateTime" value={lastModified} />
+          </InfoList.Row>
+        )}
+      </InfoList>
     </Canvas>
   );
 }

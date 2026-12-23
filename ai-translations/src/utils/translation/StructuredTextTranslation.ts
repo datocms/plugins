@@ -12,9 +12,9 @@
  * - Handle streaming responses from the provider
  */
 
-import type { ctxParamsType } from '../../entrypoints/Config/ConfigScreen';
-import { createLogger, type Logger } from '../logging/Logger';
-import type { SchemaRepository } from '../schemaRepository';
+import type { ctxParamsType } from '@/entrypoints/Config/ConfigScreen';
+import { createLogger, type Logger } from '@/utils/logging/Logger';
+import type { SchemaRepository } from '@/utils/schemaRepository';
 import { handleTranslationError } from './ProviderErrors';
 import { translateFieldValue } from './TranslateField';
 import { translateArray } from './translateArray';

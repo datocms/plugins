@@ -1,7 +1,6 @@
-import { connect } from 'datocms-plugin-sdk';
-import Graphviz from './entrypoints/Graphviz';
-import { render } from './utils/render';
 import 'datocms-react-ui/styles.css';
+import { connect } from 'datocms-plugin-sdk';
+import { mount } from './utils/mount';
 
 connect({
   settingsAreaSidebarItemGroups() {
@@ -11,7 +10,7 @@ connect({
         items: [
           {
             label: 'Schema ERD',
-            icon: 'project-diagram',
+            icon: 'network',
             pointsTo: { pageId: 'svg' },
           },
         ],
@@ -20,6 +19,6 @@ connect({
     ];
   },
   renderPage(_pageId, ctx) {
-    return render(<Graphviz ctx={ctx} />);
+    mount(import('./entrypoints/Graphviz'), ctx);
   },
 });

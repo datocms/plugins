@@ -1,27 +1,41 @@
-import { Button, Spinner, SwitchField } from 'datocms-react-ui';
-import type { CSSProperties } from 'react';
+import Button from 'datocms-react-ui/Button';
+import { Page, type PageCollapse } from 'datocms-react-ui/Page';
+import Spinner from 'datocms-react-ui/Spinner';
+import SwitchInput from 'datocms-react-ui/SwitchInput';
+import SwitchList from 'datocms-react-ui/SwitchList';
+import type { ReactNode } from 'react';
 import { BACKUP_CADENCES, getCadenceLabel } from '../utils/backupSchedule';
-import { StatusBox } from './StatusBox';
-import { StepActionArrow } from './StepActionArrow';
 import styles from './StepContent.module.css';
-import type { BackupsConfig } from './useBackupsConfig';
+import {
+  type BackupsConfig,
+  BUSY_REASON,
+  READ_ONLY_REASON,
+} from './useBackupsConfig';
 
-const switchNoHintGapStyle = {
-  '--spacing-s': '0',
-} as CSSProperties;
+type Props = {
+  config: BackupsConfig;
+  section: { status?: ReactNode; collapse: PageCollapse };
+  onFinish: () => void;
+};
+
+const getSaveReason = (config: BackupsConfig) => {
+  if (!config.canEdit) {
+    return READ_ONLY_REASON;
+  }
+  if (config.isBusy && !config.isSavingSchedule) {
+    return BUSY_REASON;
+  }
+  return config.cadenceSelection.length > 0
+    ? undefined
+    : 'Turn on at least one schedule.';
+};
 
 /**
- * Step 4 — choose how often backups run. Saving persists the normalized backup
+ * Step 4: choose how often backups run. Saving persists the normalized backup
  * schedule and then ensures a backup environment exists for each enabled
  * cadence, reporting progress while the initial sandboxes are created.
  */
-export const StepSchedule = ({
-  config,
-  onFinish,
-}: {
-  config: BackupsConfig;
-  onFinish: () => void;
-}) => {
+export const StepSchedule = ({ config, section, onFinish }: Props) => {
   const {
     canEdit,
     isBusy,
@@ -32,7 +46,7 @@ export const StepSchedule = ({
     progressMessage,
   } = config;
 
-  const hasSelection = cadenceSelection.length > 0;
+  const saveReason = getSaveReason(config);
 
   const handleSave = async () => {
     const didSave = await saveSchedule();
@@ -42,62 +56,43 @@ export const StepSchedule = ({
   };
 
   return (
-    <>
-      <div style={{ display: 'grid', gap: 'var(--spacing-s)' }}>
-        {BACKUP_CADENCES.map((cadence) => (
-          <div
-            key={`cadence-${cadence}`}
-            style={switchNoHintGapStyle}
-            data-step-interactive
-          >
-            <SwitchField
-              name={`cadence_${cadence}`}
-              id={`cadence_${cadence}`}
-              label={getCadenceLabel(cadence)}
-              value={cadenceSelection.includes(cadence)}
-              onChange={(newValue) => setCadenceEnabled(cadence, newValue)}
-              switchInputProps={{
-                id: `cadence_${cadence}`,
-                name: `cadence_${cadence}`,
-                value: cadenceSelection.includes(cadence),
-                disabled: !canEdit || isBusy,
+    <Page.Section>
+      <Page.SectionTitle collapse={section.collapse}>
+        4. Choose a backup schedule {section.status}
+      </Page.SectionTitle>
+      {section.collapse.open && (
+        <>
+          <SwitchList className={styles.block}>
+            {BACKUP_CADENCES.map((cadence) => (
+              <SwitchInput
+                key={cadence}
+                label={getCadenceLabel(cadence)}
+                value={cadenceSelection.includes(cadence)}
+                onChange={(value) => setCadenceEnabled(cadence, Boolean(value))}
+                disabled={!canEdit || isBusy}
+              />
+            ))}
+          </SwitchList>
+          <div className={styles.buttons}>
+            <Button
+              tone="primary"
+              label="Save schedule & finish"
+              busy={isSavingSchedule}
+              onClick={() => {
+                void handleSave();
               }}
+              disabled={saveReason ? { reason: saveReason } : false}
             />
+            {isSavingSchedule && (
+              <span>
+                <Spinner inline label={false} />{' '}
+                {progressMessage ??
+                  'Saving the schedule and creating the first backups…'}
+              </span>
+            )}
           </div>
-        ))}
-      </div>
-
-      {isSavingSchedule && (
-        <StatusBox variant="neutral">
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 'var(--spacing-s)',
-            }}
-          >
-            <Spinner size={20} />
-            {progressMessage ?? 'Saving schedule and creating initial backups…'}
-          </span>
-        </StatusBox>
+        </>
       )}
-
-      <div className={styles.stepFooter}>
-        <div className={styles.stepFooterPrimary}>
-          <Button
-            buttonType="primary"
-            buttonSize="s"
-            onClick={() => {
-              void handleSave();
-            }}
-            disabled={!canEdit || isBusy || !hasSelection}
-            leftIcon={isSavingSchedule ? <Spinner size={16} /> : undefined}
-            rightIcon={!isSavingSchedule ? <StepActionArrow /> : undefined}
-          >
-            {isSavingSchedule ? 'Saving…' : 'Save schedule & finish'}
-          </Button>
-        </div>
-      </div>
-    </>
+    </Page.Section>
   );
 };

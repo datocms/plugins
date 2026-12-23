@@ -1,53 +1,45 @@
-import { Button } from '../../ui/Button';
-import type { CalloutView } from '../contract';
-import { type CalloutAction, type Copy, STRINGS } from './copy';
+import Callout from 'datocms-react-ui/Callout';
+import type { CalloutView, NoteView } from '../contract';
+import type { Copy } from './copy';
 
 type CalloutsProps = {
   callouts: ReadonlyArray<CalloutView>;
   copy: Copy;
-  /** False while a run is going: the actions wait for it to end. */
-  actionsEnabled: boolean;
-  onAction: (action: CalloutAction) => void;
 };
 
 /**
- * At most one callout per kind, above the card, in the snapshot's order. Not
- * live regions: the page announces only settled states, from one region.
+ * The models that couldn't be searched: a fact about the current results.
+ * The callout holds only its text: the button that searches them again is
+ * in the title bar. Failed and skipped records have no callout: the meta
+ * counts them, each row says why, and the toast reported the run.
  */
-export function Callouts({
-  callouts,
-  copy,
-  actionsEnabled,
-  onAction,
-}: CalloutsProps) {
+export function Callouts({ callouts, copy }: CalloutsProps) {
   return (
     <>
       {callouts.map((callout) => {
-        const { tone, text, action } = copy.callout(callout);
-        const classes = [
-          'dl-callout',
-          `dl-callout--${tone}`,
-          'fr-callout--compact',
-          action ? 'dl-callout--with-action' : null,
-        ]
-          .filter(Boolean)
-          .join(' ');
-
+        if (callout.kind !== 'modelsFailed') {
+          return null;
+        }
+        const { title, text } = copy.modelsFailed(callout);
         return (
-          <div key={callout.kind} className={classes}>
-            <div>{text}</div>
-            {action && (
-              <Button
-                buttonSize="xs"
-                disabled={!actionsEnabled}
-                onClick={() => onAction(action)}
-              >
-                {STRINGS.tryAgain}
-              </Button>
-            )}
-          </div>
+          <Callout key={callout.kind} tone="warning" title={title ?? undefined}>
+            {text}
+          </Callout>
         );
       })}
     </>
   );
+}
+
+/** Why the results may be incomplete: the search was capped or stopped. */
+export function NoteCallout({
+  note,
+  copy,
+}: {
+  note: NoteView | null;
+  copy: Copy;
+}) {
+  return note ? (
+    <Callout title={copy.noteTitle(note)}>{copy.note(note)}</Callout>
+  ) : null;
 }

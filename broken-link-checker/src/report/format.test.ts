@@ -1,23 +1,22 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { LinkOccurrence } from '../types';
 import {
   countLabel,
   FACT_SEPARATOR,
-  formatDateTime,
   formatWarning,
-  inSentence,
+  groupWarnings,
   joinFacts,
   joinNames,
   localeName,
   locationParts,
   placeName,
+  preciseWarnings,
 } from './format';
 
 function occurrence(overrides: Partial<LinkOccurrence> = {}): LinkOccurrence {
   return {
     id: 'occurrence-1',
     recordId: 'record-1',
-    recordTitle: 'Pricing news',
     modelId: 'news',
     modelName: 'News',
     fieldPath: 'body.en',
@@ -28,10 +27,6 @@ function occurrence(overrides: Partial<LinkOccurrence> = {}): LinkOccurrence {
     ...overrides,
   };
 }
-
-afterEach(() => {
-  vi.useRealTimers();
-});
 
 describe('locationParts', () => {
   it('puts a top-level field alone, with no surrounding path', () => {
@@ -128,26 +123,6 @@ describe('countLabel', () => {
   });
 });
 
-describe('dates', () => {
-  it('formats today and other days, and lowercases "Today" inside a sentence', () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date(2026, 8, 26, 16, 0));
-    const today = formatDateTime(
-      new Date(2026, 8, 26, 14, 32).toISOString(),
-      'en-GB',
-    );
-    expect(today).toBe('Today, 14:32');
-    expect(inSentence(today)).toBe('today, 14:32');
-    const earlier = formatDateTime(
-      new Date(2026, 8, 20, 9, 5).toISOString(),
-      'en-US',
-    );
-    // ICU puts a narrow no-break space before the day period.
-    expect(earlier.replace(/\s/g, ' ')).toBe('09/20/2026, 09:05 AM');
-    expect(inSentence(earlier)).toBe(earlier);
-  });
-});
-
 describe('lists', () => {
   it('joins names without an Oxford comma', () => {
     expect(joinNames([])).toBe('');
@@ -225,5 +200,57 @@ describe('formatWarning', () => {
       'News: Model schema could not be loaded.',
     ])
       expect(formatWarning(warning, 'en')).toBe(warning);
+  });
+});
+
+describe('groupWarnings', () => {
+  it('says each reason once, after the places that give it', () => {
+    expect(
+      groupWarnings([
+        "Article > Content: Some blocks couldn't be read.",
+        "Event: Your role can't see these records.",
+        "Job posting: Your role can't see these records.",
+        "Landing page > Sections: Some blocks couldn't be read.",
+        'Body (English) > Hero',
+        "Press release: Your role can't see these records.",
+      ]),
+    ).toEqual([
+      "Article > Content, Landing page > Sections: Some blocks couldn't be read.",
+      "Event, Job posting, Press release: Your role can't see these records.",
+      'Body (English) > Hero',
+    ]);
+  });
+
+  it('names at most 10 places in a line', () => {
+    const lines = Array.from(
+      { length: 12 },
+      (_, index) => `Model ${index}: Access was refused.`,
+    );
+    expect(groupWarnings(lines)).toEqual([
+      `${lines
+        .slice(0, 10)
+        .map((_, index) => `Model ${index}`)
+        .join(', ')}: Access was refused.`,
+      'Model 10, Model 11: Access was refused.',
+    ]);
+  });
+});
+
+describe('preciseWarnings', () => {
+  it("drops a model's line when one of its fields gives the same reason", () => {
+    expect(
+      preciseWarnings([
+        "Article: Some blocks couldn't be read.",
+        "Article › Content: Some blocks couldn't be read.",
+        "Landing page: Some blocks couldn't be read.",
+        'Author: Access was refused.',
+        "Author › Bio: Part of this text couldn't be read.",
+      ]),
+    ).toEqual([
+      "Article › Content: Some blocks couldn't be read.",
+      "Landing page: Some blocks couldn't be read.",
+      'Author: Access was refused.',
+      "Author › Bio: Part of this text couldn't be read.",
+    ]);
   });
 });

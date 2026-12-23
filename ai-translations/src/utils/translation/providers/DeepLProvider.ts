@@ -1,3 +1,6 @@
+import { viaCorsProxy } from '@/utils/corsProxy';
+import { formatLocaleLabel } from '@/utils/localeLabels';
+import { isStyleNotFound, STYLE_ERROR_LEAD } from '../DeepLStyles';
 import {
   ProviderRequestControl,
   retryAfterMs,
@@ -29,21 +32,22 @@ interface DeepLResponse {
   translations: DeepLTranslation[];
 }
 
+/** One language pair of a glossary. */
+interface GlossaryDictionary {
+  source_lang: string;
+  target_lang: string;
+}
+
 /**
- * Type definition for glossary info returned by DeepL API.
+ * Glossary info returned by DeepL's v3 glossary API: one dictionary per
+ * language pair. The v3 endpoints read every glossary, the single-pair ones
+ * made through v2 included, while the v2 endpoints reject a glossary with
+ * more than one pair.
  */
 interface GlossaryInfo {
   glossary_id: string;
-  name: string;
-  ready: boolean;
-  source_lang: string;
-  target_lang: string;
-  creation_time: string;
-  entry_count: number;
+  dictionaries: GlossaryDictionary[];
 }
-
-/** DatoCMS CORS proxy URL for making browser requests to third-party APIs */
-const CORS_PROXY_URL = 'https://cors-proxy.datocms.com';
 
 /**
  * Maximum number of text segments per DeepL API request.
@@ -54,7 +58,7 @@ const DEEPL_BATCH_SIZE = 45;
 const DEEPL_MAX_BODY_BYTES = 128 * 1024;
 
 /**
- * Type guard for the DeepL `/v2/glossaries/{id}` success response shape.
+ * Type guard for the DeepL `/v3/glossaries/{id}` success response shape.
  * Checks the fields we actually rely on downstream so callers can use the
  * narrowed value without further casts.
  */
@@ -63,8 +67,15 @@ function isGlossaryInfo(value: unknown): value is GlossaryInfo {
   const record = value as Record<string, unknown>;
   return (
     typeof record.glossary_id === 'string' &&
-    typeof record.source_lang === 'string' &&
-    typeof record.target_lang === 'string'
+    Array.isArray(record.dictionaries) &&
+    record.dictionaries.every((entry: unknown) => {
+      if (!entry || typeof entry !== 'object') return false;
+      const dictionary = entry as Record<string, unknown>;
+      return (
+        typeof dictionary.source_lang === 'string' &&
+        typeof dictionary.target_lang === 'string'
+      );
+    })
   );
 }
 
@@ -134,8 +145,8 @@ export default class DeepLProvider implements TranslationProvider {
     return this.requests.run(
       () =>
         withTimeout(options, async (signal) => {
-          const deeplApiUrl = `${this.baseUrl.replace(/\/$/, '')}/v2/glossaries/${glossaryId}`;
-          const url = `${CORS_PROXY_URL}/?url=${encodeURIComponent(deeplApiUrl)}`;
+          const deeplApiUrl = `${this.baseUrl.replace(/\/$/, '')}/v3/glossaries/${encodeURIComponent(glossaryId)}`;
+          const url = viaCorsProxy(deeplApiUrl);
 
           const res = await fetch(url, {
             method: 'GET',
@@ -190,8 +201,9 @@ export default class DeepLProvider implements TranslationProvider {
   }
 
   /**
-   * Checks if a glossary supports the given language pair.
-   * DeepL glossaries are created for a specific source→target pair.
+   * Checks if a glossary has a dictionary for the given language pair. A
+   * glossary holds one dictionary per source→target pair, and DeepL applies
+   * the one that matches the request.
    *
    * @param glossaryId - The glossary ID to check.
    * @param sourceLang - The source language code (e.g., "EN").
@@ -211,18 +223,17 @@ export default class DeepLProvider implements TranslationProvider {
     // DeepL uses base language codes without regional variants for glossaries
     const normalizeCode = (code: string) => code.toUpperCase().split('-')[0];
 
-    const glossarySource = normalizeCode(info.source_lang);
-    const glossaryTarget = normalizeCode(info.target_lang);
     const requestTarget = normalizeCode(targetLang);
     const requestSource = sourceLang ? normalizeCode(sourceLang) : undefined;
 
-    // Target must match
-    if (glossaryTarget !== requestTarget) return false;
-
-    // If source is specified in the request, it must match the glossary source
-    if (requestSource && glossarySource !== requestSource) return false;
-
-    return true;
+    // The target must match; so must the source when the request sets one
+    // (without it, DeepL detects the source and picks the dictionary itself).
+    return info.dictionaries.some(
+      (dictionary) =>
+        normalizeCode(dictionary.target_lang) === requestTarget &&
+        (!requestSource ||
+          normalizeCode(dictionary.source_lang) === requestSource),
+    );
   }
 
   /**
@@ -306,7 +317,7 @@ export default class DeepLProvider implements TranslationProvider {
 
     // Construct the DeepL API URL and route through the DatoCMS CORS proxy
     const deeplApiUrl = `${this.baseUrl.replace(/\/$/, '')}/v2/translate`;
-    const url = `${CORS_PROXY_URL}/?url=${encodeURIComponent(deeplApiUrl)}`;
+    const url = viaCorsProxy(deeplApiUrl);
 
     const out: string[] = new Array(segments.length);
     const headers: Record<string, string> = {
@@ -425,6 +436,7 @@ export default class DeepLProvider implements TranslationProvider {
       body.non_splitting_tags = opts.nonSplittingTags;
     if (opts.splittingTags?.length) body.splitting_tags = opts.splittingTags;
     if (injectGlossary && glossaryId) body.glossary_id = glossaryId;
+    if (opts.styleId) body.style_id = opts.styleId;
     return body;
   }
 
@@ -531,6 +543,27 @@ export default class DeepLProvider implements TranslationProvider {
     throw new ProviderError(msg, res.status, 'deepl', {
       retryAfterMs: retryAfterMs(res.headers),
     });
+  }
+
+  /**
+   * Throws a clear error when DeepL rejects the style rules: they were
+   * deleted, or are for another variant. Translating again without them, as
+   * with a glossary, would drop the customer's rules in silence.
+   *
+   * @param raw - The error body of DeepL, if it is an object.
+   * @param opts - The options of the failed request.
+   */
+  private checkStyleError(
+    raw: Record<string, unknown> | null,
+    opts: BatchTranslationOptions,
+  ): void {
+    if (!opts.styleId || !raw) return;
+    if (!isStyleNotFound(this.extractDeepLErrorMessage(raw, ''))) return;
+    throw new ProviderError(
+      `${STYLE_ERROR_LEAD} ${formatLocaleLabel(opts.originalTargetLocale ?? opts.targetLang)} were deleted, or are for another language. Pick others in the plugin settings.`,
+      400,
+      'deepl',
+    );
   }
 
   /**
@@ -643,6 +676,7 @@ export default class DeepLProvider implements TranslationProvider {
           response: raw,
         });
       }
+      this.checkStyleError(toRecord(raw), opts);
       await this.throwDeepLError(res, toRecord(raw));
     }
 
@@ -654,6 +688,8 @@ export default class DeepLProvider implements TranslationProvider {
       batchStartIndex,
       response: rawData,
     });
+    // The proxy can relay an error with HTTP 200
+    this.checkStyleError(toRecord(rawData), opts);
     const data = rawData as DeepLResponse;
     if (
       !Array.isArray(data?.translations) ||

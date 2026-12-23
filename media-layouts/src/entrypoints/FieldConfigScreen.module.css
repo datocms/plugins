@@ -1,7 +1,16 @@
-.fieldBlock {
-  margin-bottom: 12px;
+/* Placement only: the note about a former layout sits one field gap above
+   the first field */
+.note {
+  margin-bottom: var(--form-field-gap);
 }
 
-.fieldBlock:last-child {
-  margin-bottom: 0;
+/* A format in the menu: its name, then its crop and size */
+.option {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--spacing-s);
+}
+
+.size {
+  color: var(--color--ink-subtle);
 }

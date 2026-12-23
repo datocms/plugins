@@ -1,0 +1,237 @@
+/* The dependency graph: a diagram that the kit has no component for. It is
+   painted only with the semantic tokens, thus it reads in light and dark. */
+
+/* The React Flow canvas. The library paints itself from its own variables
+   (the light and dark defaults of its stylesheet are hex values): the
+   canvas gives them tokens. The edges are graphic marks, not text, thus
+   they take the graphic ink. The edge stroke also paints the arrowheads,
+   because GraphCanvas gives no inline marker color. */
+.canvas {
+  --xy-background-color: var(--color--surface);
+  --xy-edge-stroke: var(--color--ink-muted);
+  --xy-handle-background-color: var(--color--ink-muted);
+  --xy-handle-border-color: var(--color--surface);
+
+  background-color: var(--color--surface);
+}
+
+/* The handles only anchor the edges: the graph is read-only */
+.handle {
+  opacity: 0;
+}
+
+/* A model, a block or a plugin: a card that rests on the canvas. The width
+   leaves room for the edges in the 350px column that the hierarchy layout
+   gives each node. */
+.node {
+  position: relative;
+  box-sizing: border-box;
+  width: 230px;
+  padding: var(--spacing-l) var(--spacing-m) var(--spacing-m);
+  color: var(--color--ink);
+  text-align: center;
+  cursor: pointer;
+  background-color: var(--color--surface-raised);
+  border: 1px solid var(--color--border);
+  border-radius: var(--radius-s);
+  box-shadow: var(--shadow--resting);
+  transition:
+    border-color 0.15s,
+    color 0.15s;
+
+  &:hover {
+    border-color: var(--color--border-hover);
+  }
+}
+
+/* The kind pill (zoomed in) and the state pill, centered on the top
+   border. Above the ring of the focused node. */
+.pills {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: 1;
+  display: flex;
+  gap: var(--spacing-s);
+  max-width: calc(100% - 2 * var(--spacing-m));
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+}
+
+/* The state pill alone on the bottom border (the export), with the room
+   for it under the content */
+.pillsBelow {
+  top: auto;
+  bottom: 0;
+  transform: translate(-50%, 50%);
+}
+
+.withStatusBelow {
+  padding-bottom: var(--spacing-l);
+}
+
+.name {
+  overflow: hidden;
+  font-weight: var(--font-weight-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.details {
+  margin-top: var(--spacing-s);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The version of a plugin: plain subtle text, not an API key */
+.version {
+  font-size: var(--font-size-xs);
+  color: var(--color--ink-subtle);
+}
+
+/* The states that the export and import wrappers compose, each with its
+   word in the state pill of the node. Each state uses the tokens of one
+   context only. An excluded node is muted as the kit mutes a row: its text
+   turns subtle but keeps 4.5:1, and only its icons fade. It also leaves
+   the surface it rested on: a dashed outline on the canvas, thus it reads
+   as out of the file at a glance, before its pill. With no surface step
+   under it, the outline alone draws the box: it takes the solid hover
+   border, which reaches a contrast on its own in both schemes, and turns
+   solid on hover. */
+.excluded {
+  color: var(--color--ink-subtle);
+  background-color: var(--color--surface);
+  border-style: dashed;
+  border-color: var(--color--border-hover);
+  box-shadow: none;
+
+  &:hover {
+    border-style: solid;
+  }
+
+  & svg {
+    opacity: var(--disabled-opacity);
+  }
+}
+
+.focused,
+.focused:hover {
+  color: var(--color--selected--ink);
+  background-color: var(--color--selected--surface);
+  border-color: var(--color--selected--border);
+}
+
+/* A node in the export: a soft brand card, thus the file reads at a glance
+   against the dashed nodes left out of it. Its pill has a check and the
+   word of its state. */
+.included {
+  color: var(--color--primary-soft--ink);
+  background-color: var(--color--primary-soft--surface);
+  border-color: var(--color--primary-soft--border);
+
+  &:hover {
+    background-color: var(--color--primary-soft--surface-hover);
+    border-color: var(--color--primary-soft--border);
+  }
+}
+
+/* The focused node of the export: a ring out of its box, which leaves the
+   box in the colors of its state (in the file or not). The ring is its own
+   box, thus it crosses no context with the card. */
+.current::after {
+  position: absolute;
+  inset: calc(-1 * var(--spacing-s) - 1px);
+  pointer-events: none;
+  content: "";
+  border: 2px solid var(--color--selected--border);
+  border-radius: calc(var(--radius-s) + var(--spacing-s));
+}
+
+/* The dot in the middle of an edge: a button whose HoverCard lists the
+   fields behind the link, on hover and on keyboard focus. The focus ring
+   is the kit's own (*:focus-visible). The button has the corners of a
+   button; only the mark it draws is round. */
+.edgeDot {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--spacing-xl);
+  height: var(--spacing-xl);
+  padding: 0;
+  pointer-events: all;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-s);
+
+  &::before {
+    display: block;
+    width: var(--spacing-m);
+    height: var(--spacing-m);
+    content: "";
+    background-color: var(--color--ink-muted);
+    border-radius: var(--radius-full);
+  }
+
+  &:hover::before,
+  &:focus-visible::before {
+    background-color: var(--color--ink-subtle);
+  }
+}
+
+/* The links of the export graph. A link between two nodes in the file is
+   in the brand ink, solid, with its arrowhead in the same ink (the export
+   page gives it as the color of the marker). A link with an end out of the
+   file is dashed in the graphic ink. The path takes the stroke variable of
+   React Flow, which wins over the order of the stylesheets. */
+.edgeIncluded {
+  --xy-edge-stroke: var(--color--ink-primary);
+}
+
+.edgeExcluded {
+  stroke-dasharray: 6 4;
+}
+
+.edgeDotIncluded::before,
+.edgeDotIncluded:hover::before,
+.edgeDotIncluded:focus-visible::before {
+  background-color: var(--color--ink-primary);
+}
+
+/* The fields and fieldsets of a model or block, in the body of an overview
+   item */
+.fieldList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  min-width: 0;
+}
+
+/* Inset rows in a column that already has an inset (RowList, "The inset
+   row"): the box goes out of the column by the inset of the list plus the
+   padding of the content of a row, thus the text of the rows stays on the
+   edge of the column. The kit sets that padding on each row, thus this box
+   can't read it: it uses its default, --spacing-m (from a 480px frame up
+   the kit trims it by 2px). */
+.fieldRows {
+  margin-inline: calc(-1 * (var(--row-inset) + var(--spacing-m)));
+}
+
+/* A fieldset: its title on the edge of the column, and its fields nested
+   under it, thus their box goes out of the column only at the right */
+.fieldset {
+  min-width: 0;
+
+  .fieldRows {
+    margin-left: 0;
+  }
+}
+
+.fieldsetTitle {
+  display: block;
+  overflow: hidden;
+  font-weight: var(--font-weight-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

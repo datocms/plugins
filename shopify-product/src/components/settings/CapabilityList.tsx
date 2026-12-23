@@ -1,94 +1,61 @@
-import {
-  faCircleCheck,
-  faCircleXmark,
-} from '@fortawesome/free-regular-svg-icons';
+import FeedbackDot from 'datocms-react-ui/FeedbackDot';
+import InfoList from 'datocms-react-ui/InfoList';
 import type { StoreCapabilities } from '../../types';
-import { Icon } from '../../ui/Icon';
-import styles from './ConnectionStatus.module.css';
 import { PERMISSIONS } from './permissions';
+import styles from './Settings.module.css';
 
 /*
- * Only what the plugin uses. Metafields aren't listed: nothing reads them in
- * 2.0, and Shopify answers the probe the same way with or without the scope.
+ * Only what the plugin uses, named after what editors get: the picker's tag
+ * filters, and the stock levels of products and variants. Metafields aren't
+ * listed: nothing reads them in 2.0, and Shopify answers the probe the same
+ * way with or without the scope.
  *
  * Detection can't tell a missing scope from missing data: Shopify answers an
- * empty tag list (or no product at all) either way. The hints cover both.
+ * empty tag list (or no product at all) either way. Each hint covers both,
+ * in one sentence (a note under the value).
  */
 const CAPABILITIES: Array<{
   name: 'tags' | 'inventory';
   label: string;
   hint: string;
+  tokenlessHint: string;
 }> = [
   {
     name: 'tags',
-    label: 'Tags',
-    hint: `Enable "${PERMISSIONS.tags.label}" in Headless → Storefront API permissions to filter by tag. If it's already on, none of the products on this storefront has tags yet.`,
+    label: 'Tag filters',
+    hint: `Enable "${PERMISSIONS.tags.label}" in Headless → Storefront API permissions, or tag some products.`,
+    tokenlessHint: 'Tag filters need a Storefront access token.',
   },
   {
     name: 'inventory',
-    label: 'Inventory',
-    hint: `Enable "${PERMISSIONS.inventory.label}" in Headless → Storefront API permissions to show stock. If it's already on, publish some products to this storefront.`,
+    label: 'Stock levels',
+    hint: `Enable "${PERMISSIONS.inventory.label}" in Headless → Storefront API permissions, or publish some products to this storefront.`,
+    tokenlessHint: 'Stock levels need a Storefront access token.',
   },
 ];
-
-const TOKENLESS_HINT = 'Tags and inventory need a Storefront access token';
-
-/** How to get what's missing: one line per scope, or one for tokenless stores. */
-function unlockHints(
-  capabilities: StoreCapabilities,
-  tokenless: boolean,
-): string[] {
-  const missing = CAPABILITIES.filter(({ name }) => !capabilities[name]);
-  if (missing.length === 0) return [];
-  return tokenless ? [TOKENLESS_HINT] : missing.map(({ hint }) => hint);
-}
 
 type Props = {
   capabilities: StoreCapabilities;
   tokenless: boolean;
-  /** Short date shown when the capabilities come from the saved settings. */
-  checkedOn: string | null;
 };
 
-/** "✓ Tags ✗ Inventory", plus how to unlock what's missing. */
-export default function CapabilityList({
-  capabilities,
-  tokenless,
-  checkedOn,
-}: Props) {
-  const hints = unlockHints(capabilities, tokenless);
-
+/**
+ * An `InfoList` row per missing capability, with how to get it. What's
+ * available needs nothing from anyone, so it doesn't show.
+ */
+export default function CapabilityList({ capabilities, tokenless }: Props) {
   return (
-    <div className={styles.capabilities}>
-      <div className={styles.capabilityRow}>
-        <ul className={styles.capabilityList} aria-label="Capabilities">
-          {CAPABILITIES.map(({ name, label }) => {
-            const granted = capabilities[name];
-            return (
-              <li
-                key={name}
-                className={granted ? styles.granted : styles.missing}
-              >
-                <Icon icon={granted ? faCircleCheck : faCircleXmark} />
-                {label}
-                <span className="dl-sr-only">
-                  {granted ? ': available' : ': not available'}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-        {checkedOn && (
-          <span className={styles.checkedOn}>Checked on {checkedOn}</span>
-        )}
-      </div>
-      {hints.length > 0 && (
-        <ul className={styles.hints}>
-          {hints.map((hint) => (
-            <li key={hint}>{hint}</li>
-          ))}
-        </ul>
+    <>
+      {CAPABILITIES.filter(({ name }) => !capabilities[name]).map(
+        ({ name, label, hint, tokenlessHint }) => (
+          <InfoList.Row key={name} title={label}>
+            <FeedbackDot tone="neutral" /> Not available
+            <span className={styles.note}>
+              {tokenless ? tokenlessHint : hint}
+            </span>
+          </InfoList.Row>
+        ),
       )}
-    </div>
+    </>
   );
 }

@@ -1,28 +1,24 @@
-// Bundle ~920KB (258KB gzipped): TipTap ~400KB, DatoCMS UI ~200KB, React ~150KB.
-// Acceptable tradeoff for rich functionality; loads once per session.
+// The screens load on demand (see utils/mount.ts): TipTap, the DatoCMS UI kit
+// and React stay out of the hidden frame that the CMS opens at every load to
+// run the hooks below. Keep the static imports to what that frame needs.
+
+// The kit stylesheet loads first, thus the CSS modules of the plugin come
+// after it and win at the same specificity
+import 'datocms-react-ui/styles.css';
+import {
+  parsePluginParams,
+  setCommentsModelIdForEnvironment,
+} from '@utils/pluginParams';
 import {
   connect,
   type OnBootCtx,
   type RenderConfigScreenCtx,
   type RenderItemFormSidebarCtx,
 } from 'datocms-plugin-sdk';
-import { render } from '@/utils/render';
-import 'datocms-react-ui/styles.css';
-import '@/entrypoints/styles/tokens.css';
-import {
-  parsePluginParams,
-  setCommentsModelIdForEnvironment,
-} from '@utils/pluginParams';
-import TimeAgo from 'javascript-time-ago';
-import en from 'javascript-time-ago/locale/en.json';
 import { PLUGIN_IDS } from '@/constants';
-import CommentsBar from '@/entrypoints/CommentsBar';
-import ConfigScreen from '@/entrypoints/ConfigScreen';
-import { SidebarNavigationProvider } from '@/entrypoints/contexts/NavigationCallbacksContext';
 import { ensureCommentsModelExists } from '@/utils/commentsStorage';
 import { logError, setDebugLoggingEnabled } from '@/utils/errorLogger';
-
-TimeAgo.addDefaultLocale(en);
+import { mount } from '@/utils/mount';
 
 connect({
   async onBoot(ctx: OnBootCtx) {
@@ -63,8 +59,8 @@ connect({
         },
       );
       await ctx.alert(
-        'Comments plugin initialization warning: Unable to verify comment storage. ' +
-          'If this is your first time using the plugin, please check your permissions.',
+        "Record comments couldn't check where comments are stored. " +
+          'If you just installed the plugin, make sure your role can change the schema, then reload.',
       );
     }
   },
@@ -72,7 +68,7 @@ connect({
     setDebugLoggingEnabled(
       parsePluginParams(ctx.plugin.attributes.parameters).debugLoggingEnabled,
     );
-    render(<ConfigScreen ctx={ctx} />);
+    mount(import('@/frames/ConfigScreenFrame'), ctx);
   },
   itemFormSidebars() {
     return [
@@ -88,11 +84,7 @@ connect({
     );
 
     if (sidebarId === PLUGIN_IDS.SIDEBAR) {
-      render(
-        <SidebarNavigationProvider ctx={ctx}>
-          <CommentsBar ctx={ctx} />
-        </SidebarNavigationProvider>,
-      );
+      mount(import('@/frames/CommentsSidebarFrame'), ctx);
     }
   },
 });

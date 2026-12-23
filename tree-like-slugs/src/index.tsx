@@ -4,76 +4,54 @@
  * Propagates hierarchical slugs through parent-child record relationships.
  * When a parent record's slug changes, all descendants automatically inherit
  * the updated path prefix.
+ *
+ * This file runs in the hidden frame that the CMS loads on every page, and in
+ * one more frame per slug field that has the add-on. It holds the hooks only:
+ * the settings screen, and the code that updates the descendants through the
+ * API, are loaded when they are needed.
  */
-import {
-  connect,
-  type OnBeforeItemUpsertCtx,
-  type RenderFieldExtensionCtx,
-} from 'datocms-plugin-sdk';
-import ConfigScreen from './entrypoints/ConfigScreen';
-import { render } from './utils/render';
-import 'datocms-react-ui/styles.css';
-import {
-  ApiError,
-  buildClient,
-  type Client,
-} from '@datocms/cma-client-browser';
-import SlugExtension from './entrypoints/SlugExtension';
-import updateAllChildrenSlugs, {
-  type SlugValue,
-} from './utils/updateAllChildrenSlugs';
+import { connect, type OnBeforeItemUpsertCtx } from 'datocms-plugin-sdk';
+import { mount } from './utils/mount';
 
-function sameSlug(current: unknown, incoming: unknown): boolean {
-  if (typeof incoming !== 'object' || incoming === null) {
-    return current === incoming;
-  }
-  if (typeof current !== 'object' || current === null) return false;
-  return Object.entries(incoming).every(
-    ([locale, value]) => (current as Record<string, unknown>)[locale] === value,
-  );
-}
-
-type PluginField = Awaited<
-  ReturnType<OnBeforeItemUpsertCtx['loadFieldsUsingPlugin']>
->[number];
-
-async function propagateSlugChanges(
-  client: Client,
-  recordId: string,
+/**
+ * Tells whether a save can be let through without asking the API which
+ * fields use this plugin. The CMS doesn't cache that request and the save
+ * waits for it, while the plugin only acts on slug fields of the record's
+ * own model. The attributes of a save are the fields that changed, and the
+ * CMS already holds the fields of the model being saved: when every
+ * attribute is a field of that model and none is a slug, there is nothing to
+ * pass down. An attribute that can't be matched to a loaded field goes
+ * through the full check.
+ */
+function savesNoSlugField(
+  itemTypeId: string | undefined,
   attributes: Record<string, unknown>,
-  slugFields: PluginField[],
-) {
-  let record: Awaited<ReturnType<Client['items']['find']>>;
-  try {
-    record = await client.items.find(recordId, { version: 'current' });
-  } catch (error) {
-    // A record with a preallocated ID that is being created has no children
-    if (error instanceof ApiError && error.response.status === 404) return;
-    throw error;
+  fields: OnBeforeItemUpsertCtx['fields'],
+): boolean {
+  if (!itemTypeId) {
+    return false;
   }
 
-  for (const field of slugFields) {
-    const key = field.attributes.api_key;
-    if (
-      field.relationships.item_type.data.id !== record.item_type.id ||
-      sameSlug(record[key], attributes[key])
-    ) {
-      continue;
+  const fieldTypeByApiKey = new Map<string, string>();
+
+  for (const field of Object.values(fields)) {
+    if (field && field.relationships.item_type.data.id === itemTypeId) {
+      fieldTypeByApiKey.set(
+        field.attributes.api_key,
+        field.attributes.field_type,
+      );
     }
-    // biome-ignore lint/performance/noAwaitInLoops: fields are propagated one at a time
-    await updateAllChildrenSlugs(
-      client,
-      record.item_type.id,
-      recordId,
-      key,
-      attributes[key] as SlugValue,
-    );
   }
+
+  return Object.keys(attributes).every((apiKey) => {
+    const fieldType = fieldTypeByApiKey.get(apiKey);
+    return fieldType !== undefined && fieldType !== 'slug';
+  });
 }
 
 connect({
   renderConfigScreen(ctx) {
-    return render(<ConfigScreen ctx={ctx} />);
+    mount(import('./entrypoints/ConfigScreen'), ctx);
   },
   /** Registers the field addon for slug fields */
   manualFieldExtensions() {
@@ -86,11 +64,10 @@ connect({
       },
     ];
   },
-  renderFieldExtension(fieldExtensionId: string, ctx: RenderFieldExtensionCtx) {
-    switch (fieldExtensionId) {
-      case 'treeLikeSlugs':
-        return render(<SlugExtension ctx={ctx} />);
-    }
+  renderFieldExtension() {
+    // The add-on draws nothing: it only marks the slug fields that the save
+    // hook works on. Its frame stays empty, at the height that the CMS gives
+    // it, so a record form loads no React or UI kit for it.
   },
   /**
    * Hook triggered before a record is saved.
@@ -105,10 +82,20 @@ connect({
       return true;
     }
 
+    const itemTypeId =
+      createOrUpdateItemPayload.data.relationships?.item_type?.data.id;
+
+    if (savesNoSlugField(itemTypeId, attributes, ctx.fields)) {
+      return true;
+    }
+
+    // A slug field of another model can share its API key with a field of
+    // this record: it has nothing to pass down here
     const slugFields = (await ctx.loadFieldsUsingPlugin()).filter(
       (field) =>
         field.attributes.field_type === 'slug' &&
-        field.attributes.api_key in attributes,
+        field.attributes.api_key in attributes &&
+        (!itemTypeId || field.relationships.item_type.data.id === itemTypeId),
     );
     if (slugFields.length === 0) {
       return true;
@@ -121,14 +108,20 @@ connect({
       return false;
     }
 
-    const client = buildClient({
-      apiToken: ctx.currentUserAccessToken,
-      environment: ctx.environment,
-      baseUrl: ctx.cmaBaseUrl,
-    });
-
     try {
-      await propagateSlugChanges(client, recordId, attributes, slugFields);
+      const { default: propagateSlugChanges } = await import(
+        './utils/propagateSlugChanges'
+      );
+      await propagateSlugChanges(
+        {
+          apiToken: ctx.currentUserAccessToken,
+          environment: ctx.environment,
+          baseUrl: ctx.cmaBaseUrl,
+        },
+        recordId,
+        attributes,
+        slugFields,
+      );
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
       await ctx.alert(

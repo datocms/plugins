@@ -1,0 +1,13 @@
+/* Placement only: the kit components draw themselves. */
+
+/* The Add field button, between the fields and the list: the space between
+   two fields */
+.block {
+  margin-bottom: var(--form-field-gap);
+}
+
+/* Save follows the section with the space between two fields, as it follows
+   a field */
+.lastSection {
+  margin-bottom: var(--form-field-gap);
+}

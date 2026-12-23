@@ -1,8 +1,10 @@
 import type { RenderFieldExtensionCtx } from 'datocms-plugin-sdk';
-import { Canvas } from 'datocms-react-ui';
-import { useEffect, useState } from 'react';
+import Canvas from 'datocms-react-ui/Canvas';
+import SidebarPanel from 'datocms-react-ui/SidebarPanel';
+import { type CSSProperties, useEffect, useState } from 'react';
+import { PlusIcon } from '../icons';
 import Note from './Note';
-import styles from './notesSidebar.module.css';
+import styles from './note.module.css';
 
 type PropTypes = {
   ctx: RenderFieldExtensionCtx;
@@ -52,6 +54,26 @@ const Notes = ({ ctx }: PropTypes) => {
     });
   };
 
+  const moveNoteHandler = (timestamp: string, offset: -1 | 1) => {
+    setSavedNotes((oldNotes: NoteType[]) => {
+      const from = oldNotes.findIndex((note) => note.timestamp === timestamp);
+      const to = from + offset;
+      if (from === -1 || to < 0 || to >= oldNotes.length) return oldNotes;
+      const newNotes = [...oldNotes];
+      [newNotes[from], newNotes[to]] = [newNotes[to], newNotes[from]];
+      return newNotes;
+    });
+  };
+
+  const copyNoteHandler = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      ctx.notice('Note copied to the clipboard.');
+    } catch {
+      await ctx.alert('Could not copy the note. Select the text and copy it.');
+    }
+  };
+
   // to avoid unecessary field value updates:
   useEffect(() => {
     const arrayIsEmpty = !savedNotes.length;
@@ -70,20 +92,34 @@ const Notes = ({ ctx }: PropTypes) => {
 
   return (
     <Canvas ctx={ctx}>
-      {savedNotes?.map((note) => {
+      {savedNotes.length === 0 && <SidebarPanel.Blank message="No notes yet" />}
+      {savedNotes?.map((note, index) => {
         return (
           <Note
             key={note.timestamp}
             deleteNotes={deleteNoteHandler}
             editNotes={editNoteHandler}
+            moveNote={moveNoteHandler}
+            copyNote={copyNoteHandler}
+            canMoveUp={index > 0}
+            canMoveDown={index < savedNotes.length - 1}
             value={note.comment}
             date={note.timestamp}
           />
         );
       })}
-      <button className={styles['add-note-button']} onClick={createNoteHandler}>
-        Add a new note...
-      </button>
+      <div
+        className={styles.action}
+        style={
+          { '--frame-inset-left': `${ctx.bodyPadding[3]}px` } as CSSProperties
+        }
+      >
+        <SidebarPanel.Action
+          icon={PlusIcon}
+          label="Add note"
+          onClick={createNoteHandler}
+        />
+      </div>
     </Canvas>
   );
 };

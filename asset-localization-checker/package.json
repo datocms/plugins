@@ -3,7 +3,7 @@
   "description": "A field extension for single asset fields that shows whether alt text and are title filled in for all used locales. Galleries are not supported.",
   "homepage": "https://github.com/datocms/plugins/tree/master/asset-localization-checker",
   "private": false,
-  "version": "0.2.4",
+  "version": "5.1.0",
   "author": "DatoCMS <support@datocms.com>",
   "type": "module",
   "keywords": [
@@ -12,7 +12,7 @@
   "datoCmsPlugin": {
     "title": "Asset Localization Checker",
     "coverImage": "docs/cover-1200x800.png",
-    "previewImage": "docs/preview.png",
+    "previewImage": "docs/preview.mp4",
     "entryPoint": "dist/index.html",
     "permissions": [
       "currentUserAccessToken"
@@ -30,8 +30,9 @@
   },
   "dependencies": {
     "@datocms/cma-client-browser": "^6.1.0",
-    "datocms-plugin-sdk": "^2.2.2",
-    "datocms-react-ui": "^2.2.4",
+    "datocms-plugin-sdk": "^3.0.0",
+    "datocms-react-ui": "^3.4.0",
+    "lucide-react": "^1.74.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4"
   },
@@ -41,5 +42,9 @@
     "@vitejs/plugin-react": "^4.7.0",
     "typescript": "^5.9.3",
     "vite": "^7.3.1"
+  },
+  "allowScripts": {
+    "esbuild": true,
+    "fsevents": true
   }
 }

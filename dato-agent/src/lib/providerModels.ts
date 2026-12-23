@@ -4,6 +4,7 @@ import {
   REASONING_EFFORTS,
   type ReasoningEffort,
 } from './config';
+import { listGatewayModels } from './gateways';
 
 const OPENAI_MODELS_ENDPOINT = 'https://api.openai.com/v1/models';
 const ANTHROPIC_MODELS_ENDPOINT = 'https://api.anthropic.com/v1/models';
@@ -19,8 +20,12 @@ type FetchModels = (
 export type ProviderModel = {
   id: string;
   label: string;
+  /** Input context window, when the provider's model list reports it. */
+  contextWindowTokens?: number;
   maxOutputTokens?: number;
   reasoningEfforts: ReasoningEffort[];
+  /** Listed first, apart from the others. */
+  recommended?: boolean;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -128,6 +133,8 @@ export function providerModelSupportsFastMode(
       return /^(?:claude-opus-5|claude-opus-4-8)(?:-\d{8}|-\d{4}-\d{2}-\d{2})?$/.test(
         normalizedModelId,
       );
+    default:
+      return false;
   }
 }
 
@@ -278,13 +285,24 @@ function extractAnthropicModel(entry: unknown): ProviderModel | undefined {
 
   const displayName =
     typeof entry.display_name === 'string' ? entry.display_name.trim() : '';
-  const maxOutputTokens = positiveSafeInteger(entry.max_tokens);
 
   return {
     id,
     label: displayName || id,
-    ...(maxOutputTokens ? { maxOutputTokens } : {}),
+    ...anthropicModelLimits(entry),
     reasoningEfforts: [...reasoningEfforts],
+  };
+}
+
+/** Context and output limits, when the Models API reports them. */
+function anthropicModelLimits(
+  entry: Record<string, unknown>,
+): Pick<ProviderModel, 'contextWindowTokens' | 'maxOutputTokens'> {
+  const maxOutputTokens = positiveSafeInteger(entry.max_tokens);
+  const contextWindowTokens = positiveSafeInteger(entry.max_input_tokens);
+  return {
+    ...(contextWindowTokens ? { contextWindowTokens } : {}),
+    ...(maxOutputTokens ? { maxOutputTokens } : {}),
   };
 }
 
@@ -413,6 +431,11 @@ export async function listProviderModels(
       return listOpenAiProviderModels(apiKey, signal, fetchModels);
     case 'anthropic':
       return listAnthropicProviderModels(apiKey, signal, fetchModels);
+    case 'anthropic-compatible':
+      // `/v1/models` is optional for gateways: the model ID is typed instead.
+      return [];
+    default:
+      return listGatewayModels(provider, apiKey, signal, fetchModels);
   }
 }
 
@@ -427,5 +450,29 @@ export function preferredProviderModel(
     );
   }
 
+  // The first model of a gateway is its recommended default
   return models.find((model) => model.id === DEFAULT_MODEL) ?? models[0];
+}
+
+/** Compact token count for labels: 1000000 → "1M", 128000 → "128K". */
+export function formatTokenCount(tokens: number): string {
+  if (tokens >= 1_000_000 && tokens % 100_000 === 0)
+    return `${tokens / 1_000_000}M`;
+  if (tokens >= 1_000 && tokens % 1_000 === 0) return `${tokens / 1_000}K`;
+  return tokens.toLocaleString('en');
+}
+
+/** Model selector label with the limits developers rarely know offhand. */
+export function providerModelOptionLabel(model: ProviderModel): string {
+  const limits = [
+    model.contextWindowTokens
+      ? `${formatTokenCount(model.contextWindowTokens)} context`
+      : undefined,
+    model.maxOutputTokens
+      ? `${formatTokenCount(model.maxOutputTokens)} output`
+      : undefined,
+  ].filter(Boolean);
+  return limits.length > 0
+    ? `${model.label} · ${limits.join(' · ')}`
+    : model.label;
 }

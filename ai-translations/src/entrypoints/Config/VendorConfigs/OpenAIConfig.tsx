@@ -1,6 +1,7 @@
 /**
  * OpenAIConfig.tsx
- * Configuration component for OpenAI vendor settings.
+ * Configuration component for OpenAI vendor settings: the API key and the
+ * model, right under the vendor choice.
  *
  * DESIGN DECISION: OpenAI, Gemini, and Anthropic configs are kept as separate
  * components despite their structural similarity. This approach was chosen because:
@@ -15,16 +16,20 @@
  * If significant shared behavior emerges, consider extracting a generic component.
  */
 
-import { FieldGroup, TextField } from 'datocms-react-ui';
-import ModelSelectField from './ModelSelectField';
+import FieldWrapper from 'datocms-react-ui/FieldWrapper';
+import PasswordInput from 'datocms-react-ui/PasswordInput';
+import { apiKeyDocs, apiKeyHint } from '../configConstants';
+import ModelSelectField, {
+  type ModelList,
+  modelListKeyError,
+} from './ModelSelectField';
 
 export interface OpenAIConfigProps {
   apiKey: string;
   setApiKey: (value: string) => void;
   gptModel: string;
   setGptModel: (value: string) => void;
-  listOfModels: string[];
-  isModelListLoading: boolean;
+  modelList: ModelList;
 }
 
 export default function OpenAIConfig({
@@ -32,28 +37,31 @@ export default function OpenAIConfig({
   setApiKey,
   gptModel,
   setGptModel,
-  listOfModels,
-  isModelListLoading,
+  modelList,
 }: OpenAIConfigProps) {
   return (
-    <FieldGroup>
-      <TextField
+    <>
+      <FieldWrapper
+        label="API key"
         required
-        name="openAIAPIKey"
-        id="openAIAPIKey"
-        label="OpenAI API Key"
-        value={apiKey}
-        onChange={(newValue) => setApiKey(newValue)}
-        placeholder="sk-..."
-      />
+        hint={apiKeyHint('openai')}
+        docs={apiKeyDocs('openai')}
+        error={modelListKeyError(modelList.status, 'OpenAI')}
+      >
+        <PasswordInput
+          name="openAIAPIKey"
+          value={apiKey}
+          onChange={(value) => setApiKey(value ?? '')}
+          placeholder="sk-…"
+          autoComplete="off"
+          spellCheck={false}
+        />
+      </FieldWrapper>
       <ModelSelectField
-        id="gptModel"
-        label="GPT Model"
         value={gptModel}
         onChange={setGptModel}
-        models={listOfModels}
-        isLoading={isModelListLoading}
+        modelList={modelList}
       />
-    </FieldGroup>
+    </>
   );
 }

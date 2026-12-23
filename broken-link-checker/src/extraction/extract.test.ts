@@ -36,7 +36,7 @@ function schema(...models: ContentModel[]): ContentSchema {
 }
 
 function record(values: Record<string, unknown>): RecordInput {
-  return { id: 'record-1', modelId: 'page', title: 'Example page', values };
+  return { id: 'record-1', modelId: 'page', values };
 }
 
 function block(
@@ -340,7 +340,6 @@ describe('schema-aware link extraction', () => {
     );
     const unsaved: RecordInput = {
       modelId: 'page',
-      title: 'New page',
       values: {
         data: block('page', {
           section: block('cta', { url: 'https://unsaved.example' }),
@@ -413,7 +412,12 @@ describe('schema-aware link extraction', () => {
       ['en'],
     );
     expect(result.occurrences).toEqual([]);
-    expect(result.warnings).toHaveLength(4);
+    // The unloaded block and the block of a missing model read the same: one line.
+    expect(result.warnings).toEqual([
+      "sections › sections: Some blocks couldn't be read.",
+      "body › body: This text couldn't be read.",
+      "url: This field couldn't be read.",
+    ]);
     expect(extractLinks(record({}), new Map(), []).warnings).toHaveLength(1);
   });
 

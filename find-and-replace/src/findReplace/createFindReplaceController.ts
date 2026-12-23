@@ -6,6 +6,7 @@
 
 import { publishRecord } from '../replacement/publishRecord';
 import { replaceInRecord } from '../replacement/replaceRecord';
+import { rejectsNumberEdit } from '../replacement/valueReplacement';
 import type { DiscoveredTarget } from '../selection/discoverTargets';
 import {
   type DiscoveryTimers,
@@ -175,6 +176,14 @@ function countMatch(
   if (!plan.changing) return;
   tally.changingMatches += 1;
   counts.changing += 1;
+  const { fieldType } = match.ref.fieldValue;
+  if (
+    (fieldType === 'float' || fieldType === 'integer') &&
+    plan.inserted !== null &&
+    rejectsNumberEdit(fieldType, match.ref, plan.inserted)
+  ) {
+    tally.numberFormatMatches += 1;
+  }
   if (!match.isSlug) return;
   tally.slugMatches += 1;
   if (plan.inserted !== null && violatesSlugFormat(plan.inserted)) {
@@ -263,6 +272,7 @@ class FindReplaceStore {
       enterToSearch:
         options.recordCount != null &&
         options.recordCount > this.limits.enterToSearchAbove,
+      excludeUnpublished: options.excludeUnpublished,
       now: options.now,
       pool: readPool,
       hooks: {
@@ -966,7 +976,6 @@ class FindReplaceStore {
     const view = recordView(
       entry,
       {
-        title: entry.title,
         selectable: selectionVisible,
         status: UNTOUCHED,
         publish: NOT_PUBLISHABLE,
@@ -983,7 +992,7 @@ class FindReplaceStore {
       if (isLiveModel(this.options.schema, entry.modelId)) {
         tally.liveRecords += 1;
       }
-      tally.firstChangingRecord ??= { id: entry.recordId, title: view.title };
+      tally.firstChangingRecord ??= { id: entry.recordId };
     }
     return view;
   }
@@ -1008,7 +1017,6 @@ class FindReplaceStore {
     return recordView(
       entry,
       {
-        title: session.title ? session.title.value : entry.title,
         selectable: false,
         status: session.status,
         publish: this.recordPublishStatus(session),
@@ -1129,6 +1137,7 @@ class FindReplaceStore {
       find: this.search.find,
       groupCount: this.groupCount(matcher),
       slugFormatMatches: tally.slugFormatMatches,
+      numberFormatMatches: tally.numberFormatMatches,
     });
   }
 

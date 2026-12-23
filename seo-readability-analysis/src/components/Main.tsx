@@ -1,20 +1,26 @@
 import type { RenderFieldExtensionCtx } from 'datocms-plugin-sdk';
-import { Button } from 'datocms-react-ui';
+import BlankSlate from 'datocms-react-ui/BlankSlate';
+import Button from 'datocms-react-ui/Button';
+import Callout from 'datocms-react-ui/Callout';
+import Spinner from 'datocms-react-ui/Spinner';
+import { Tabs } from 'datocms-react-ui/Tabs';
 import get from 'lodash-es/get';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as helpers from 'yoastseo/build/helpers';
 import Paper from 'yoastseo/build/values/Paper';
 import AnalysisWorkerWrapper from 'yoastseo/build/worker/AnalysisWorkerWrapper';
 import createWorker from 'yoastseo/build/worker/createWorker';
+import { RefreshIcon } from '../icons';
 import type {
   Analysis,
   AnalysisAssessment,
   CustomHeader,
+  Mark,
   ValidParameters,
 } from '../types';
 import Results from './Results';
-import ScoreIcon from './ScoreIcon';
 import Seo from './Seo';
+import s from './styles.module.css';
 
 const worker = new AnalysisWorkerWrapper(
   createWorker(import.meta.env.PROD ? './main.js' : '/main.js'),
@@ -60,19 +66,65 @@ const logPluginError = (context: string, error: unknown) => {
   );
 };
 
-const removeResultsWithNoText = (
+// The draft page of a frontend with Content Link hides its edit links in its
+// texts, as invisible characters (stega). Yoast reads them as words.
+const STEGA_CHARACTERS = /[​-‍⁠-⁣﻿\u{1D173}-\u{1D17A}]/gu;
+
+const withoutStega = (text: string) => text.replace(STEGA_CHARACTERS, '');
+
+const pageWithoutStega = (page: Page | null): Page | null =>
+  page && {
+    ...page,
+    title: withoutStega(page.title),
+    description: withoutStega(page.description),
+    content: withoutStega(page.content),
+  };
+
+// Yoast gives the marks of some checks (sentence length, paragraph length)
+// only as a range of the page's HTML: their text is that range without tags
+const fillMarkTexts = (marks: Mark[], content: string): Mark[] =>
+  marks
+    .map((mark) => {
+      const { marked, position } = mark._properties;
+
+      if (marked || !position) {
+        return mark;
+      }
+
+      const html = content.slice(position.startOffset, position.endOffset);
+      const text = new DOMParser()
+        .parseFromString(html, 'text/html')
+        .body.textContent?.replace(/\s+/g, ' ')
+        .trim();
+
+      return { _properties: { ...mark._properties, original: text ?? '' } };
+    })
+    .filter((mark) => mark._properties.marked || mark._properties.original)
+    // Yoast can mark the same sentence twice
+    .filter(
+      (mark, index, all) =>
+        all.findIndex(
+          (other) =>
+            other._properties.marked === mark._properties.marked &&
+            other._properties.original === mark._properties.original,
+        ) === index,
+    );
+
+const prepareResults = (
   data: AnalysisAssessment,
+  content: string,
 ): AnalysisAssessment => {
   return {
     ...data,
-    results: data.results.filter((result) => result.text?.length > 0),
+    results: data.results
+      .filter((result) => result.text?.length > 0)
+      .map((result) =>
+        result.marks
+          ? { ...result, marks: fillMarkTexts(result.marks, content) }
+          : result,
+      ),
   };
 };
-
-const tabs = [
-  { title: 'SEO', key: 'seo' },
-  { title: 'Readability', key: 'readability' },
-];
 
 type FieldValue = {
   keyword: string;
@@ -229,7 +281,7 @@ const Main = ({ ctx }: PropTypes) => {
         throw new Error(`Missing keys in response: ${missingKeys.join(', ')}`);
       }
 
-      setPage(response);
+      setPage(pageWithoutStega(response));
     } catch (e) {
       setPageError(e as Error);
       logPluginError('Failed to fetch frontend metadata', e);
@@ -256,6 +308,7 @@ const Main = ({ ctx }: PropTypes) => {
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
+      // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: the analysis flow stays as it was, in one place.
       const run = async () => {
         if (!isWorkerReady || !page) {
           return;
@@ -290,11 +343,14 @@ const Main = ({ ctx }: PropTypes) => {
               : null;
 
           const deserializedResult = {
-            readability: removeResultsWithNoText(analyzeResult.readability),
-            seo: removeResultsWithNoText(analyzeResult.seo['']),
+            readability: prepareResults(
+              analyzeResult.readability,
+              page.content,
+            ),
+            seo: prepareResults(analyzeResult.seo[''], page.content),
             relatedKeywordsSeo: relatedResults
               ? relatedKeywords.map((_, i) =>
-                  removeResultsWithNoText(relatedResults.seo[i]),
+                  prepareResults(relatedResults.seo[i], page.content),
                 )
               : [],
           };
@@ -313,7 +369,7 @@ const Main = ({ ctx }: PropTypes) => {
     return () => window.clearTimeout(timeoutId);
   }, [isWorkerReady, page, keyword, synonyms, relatedKeywords]);
 
-  const [activeTab, setActiveTab] = useState(tabs[0].key);
+  const [activeTab, setActiveTab] = useState('seo');
   const hasMounted = useRef(false);
   const ctxRef = useRef(ctx);
   const lastSyncedValue = useRef<string>(comparableRawFieldValue);
@@ -354,154 +410,89 @@ const Main = ({ ctx }: PropTypes) => {
     return () => window.clearTimeout(timeoutId);
   }, [keyword, synonyms, relatedKeywords, comparableRawFieldValue]);
 
-  const validRelatedIndices = relatedKeywords
-    .map((related, i) => ({ related, i }))
-    .filter(
-      ({ related, i }) =>
-        related.keyword &&
-        analysis?.relatedKeywordsSeo &&
-        i in analysis.relatedKeywordsSeo,
-    )
-    .map(({ i }) => i);
-
-  const overallSeoScore =
-    analysis && keyword
-      ? validRelatedIndices.reduce(
-          (acc, i) => acc + analysis.relatedKeywordsSeo[i].score / 10,
-          analysis.seo.score / 10,
-        ) /
-        (1.0 + validRelatedIndices.length)
-      : 0;
+  // The page loads or its first analysis runs
+  const firstAnalysisPending =
+    !workerError && !analysisError && (pageFetchingInProgress || page !== null);
 
   return (
-    <div className="Plugin">
-      <div className="Plugin__bar">
-        <div className="Plugin__bar__options">
-          {tabs.map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setActiveTab(tab.key)}
-              className={`Plugin__bar__option ${
-                tab.key === activeTab ? 'is-active' : ''
-              }`}
-            >
-              {tab.title}{' '}
-              <ScoreIcon
-                score={
-                  tab.key === 'seo'
-                    ? overallSeoScore
-                    : analysis && analysis.readability.score / 10
-                }
-              />
-            </button>
-          ))}
-        </div>
-        <div className="Plugin__bar__status">
-          {workerError ? (
-            <span className="Plugin__bar__status-error">
-              Error loading web worker! More info on console
-            </span>
-          ) : !isWorkerReady ? (
-            <span>Loading web worker...</span>
-          ) : pageFetchingInProgress ? (
-            <span>Extracting content...</span>
-          ) : analysisInProgress ? (
-            <span>Analyzing content...</span>
+    <div className={s.box}>
+      <Tabs
+        ariaLabel="Analysis"
+        activeTabId={activeTab}
+        onChange={setActiveTab}
+        extraInfo={
+          <div className={s.status}>
+            {!workerError && !isWorkerReady && (
+              <span className={s.statusText}>
+                <Spinner inline label={false} /> Loading the analyzer
+              </span>
+            )}
+            {analysisInProgress && (
+              <span className={s.statusText}>
+                <Spinner inline label={false} /> Analyzing the content
+              </span>
+            )}
+            <Button
+              tone="ghost"
+              icon={RefreshIcon}
+              label="Reload content"
+              onClick={refetchPage}
+              busy={pageFetchingInProgress}
+            />
+          </div>
+        }
+        beforeContent={
+          workerError ? (
+            <Callout tone="danger">
+              The analyzer couldn't load. The browser console has the details.
+            </Callout>
           ) : (
             (pageError || analysisError) && (
-              <span className="Plugin__bar__status-error">
-                Error running analysis! More info on console
-              </span>
+              <Callout tone="danger">
+                The analysis failed. The browser console has the details.
+              </Callout>
             )
-          )}
-        </div>
-        <div className="Plugin__bar__actions">
-          <Button
-            type="button"
-            buttonSize="xxs"
-            onClick={refetchPage}
-            disabled={pageFetchingInProgress}
-            leftIcon={
-              <svg
-                aria-hidden="true"
-                focusable="false"
-                role="img"
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 512 512"
-                style={{ width: '1em', height: '1em' }}
-              >
-                <path
-                  fill="currentColor"
-                  d="M440.65 12.57l4 82.77A247.16 247.16 0 0 0 255.83 8C134.73 8 33.91 94.92 12.29 209.82A12 12 0 0 0 24.09 224h49.05a12 12 0 0 0 11.67-9.26 175.91 175.91 0 0 1 317-56.94l-101.46-4.86a12 12 0 0 0-12.57 12v47.41a12 12 0 0 0 12 12H500a12 12 0 0 0 12-12V12a12 12 0 0 0-12-12h-47.37a12 12 0 0 0-11.98 12.57zM255.83 432a175.61 175.61 0 0 1-146-77.8l101.8 4.87a12 12 0 0 0 12.57-12v-47.4a12 12 0 0 0-12-12H12a12 12 0 0 0-12 12V500a12 12 0 0 0 12 12h47.35a12 12 0 0 0 12-12.6l-4.15-82.57A247.17 247.17 0 0 0 255.83 504c121.11 0 221.93-86.92 243.55-201.82a12 12 0 0 0-11.8-14.18h-49.05a12 12 0 0 0-11.67 9.26A175.86 175.86 0 0 1 255.83 432z"
-                ></path>
-              </svg>
-            }
-          >
-            Reload content
-          </Button>
-        </div>
-      </div>
-      <div className="Plugin__content">
-        {activeTab === 'seo' ? (
-          <>
-            <Seo
-              keyword={keyword}
-              synonyms={synonyms}
-              setKeyword={setKeyword}
-              setSynonyms={setSynonyms}
-              analysis={analysis?.seo}
-            />
-
-            {relatedKeywords.map((relatedKeyword, i) => (
+          )
+        }
+        tabs={[
+          {
+            id: 'seo',
+            label: 'SEO',
+            content: (
               <Seo
-                key={relatedKeyword.keyword || `related-keyword-${i}`}
-                keyword={relatedKeyword.keyword}
-                synonyms={relatedKeyword.synonyms}
-                setKeyword={(keyword) =>
-                  setRelatedKeywords((old) =>
-                    old.map((related, j) =>
-                      i === j ? { ...related, keyword } : related,
-                    ),
-                  )
-                }
-                setSynonyms={(synonyms) =>
-                  setRelatedKeywords((old) =>
-                    old.map((related, j) =>
-                      i === j ? { ...related, synonyms } : related,
-                    ),
-                  )
-                }
-                onRemove={() => {
-                  setRelatedKeywords((old) => old.filter((_, j) => i !== j));
-                }}
-                analysis={analysis?.relatedKeywordsSeo[i]}
+                keyword={keyword}
+                synonyms={synonyms}
+                setKeyword={setKeyword}
+                setSynonyms={setSynonyms}
+                relatedKeywords={relatedKeywords}
+                setRelatedKeywords={setRelatedKeywords}
+                analysis={analysis}
               />
-            ))}
-
-            {keyword && (
-              <div className="Plugin__add-new">
-                <Button
-                  type="button"
-                  fullWidth
-                  onClick={() => {
-                    setRelatedKeywords((old) => [
-                      ...old,
-                      { keyword: '', synonyms: '' },
-                    ]);
-                  }}
-                >
-                  Add related keyword
-                </Button>
-              </div>
-            )}
-          </>
-        ) : (
-          <div className="Plugin__readability">
-            <Results assessment={analysis?.readability} />
-          </div>
-        )}
-      </div>
+            ),
+          },
+          {
+            id: 'readability',
+            label: 'Readability',
+            content: analysis ? (
+              <Results assessment={analysis.readability} />
+            ) : firstAnalysisPending ? (
+              <BlankSlate
+                placement="inline"
+                small
+                loading
+                title="Loading the analysis"
+              />
+            ) : (
+              <BlankSlate
+                placement="inline"
+                small
+                title="No analysis yet"
+                description="The analysis runs on the frontend page of the saved record."
+              />
+            ),
+          },
+        ]}
+      />
     </div>
   );
 };

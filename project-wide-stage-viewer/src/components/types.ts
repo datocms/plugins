@@ -1,41 +1,18 @@
-import type { ReactNode } from 'react';
-import type {
-  ColumnId,
-  ColumnSetting,
-  OrderBy,
-  PublicationStatus,
-} from '../types';
+import type { RecordRowPresentation } from 'datocms-react-ui/RecordRow';
+import type { PublicationStatus } from '../types';
 
-export type TableColumn = {
-  id: ColumnId;
-  label: string;
-  sortable: boolean;
-};
-
+/** One record as the table shows it */
 export type TableRecord = {
   id: string;
-  title: ReactNode;
-  imageUrl?: string | null;
-  imageAlt?: string;
-  model: ReactNode;
-  status: PublicationStatus | 'new';
-  statusLabel?: ReactNode;
-  updatedAt: ReactNode;
-  createdAt: ReactNode;
-  publishedValid?: boolean | null;
-  currentValid?: boolean | null;
-  draftModeActive?: boolean | null;
-};
-
-export type TableSortHandler = (orderBy: OrderBy | null) => void;
-
-export type ColumnSettingsHandler = (columns: readonly ColumnSetting[]) => void;
-
-export type SelectionActionId = 'delete' | 'publish' | 'unpublish' | 'move';
-
-export type SelectionAction = {
-  label?: ReactNode;
-  disabled?: boolean;
-  disabledReason?: string;
-  onClick: () => void | Promise<void>;
+  /** The record as DatoCMS presents it: its title, image, validity and status */
+  presentation: RecordRowPresentation;
+  /** The name of the model */
+  model: string;
+  status: PublicationStatus;
+  /** ISO 8601 */
+  updatedAt: string | null;
+  /** ISO 8601 */
+  createdAt: string | null;
+  /** The path of the record editor */
+  url: string;
 };

@@ -1,34 +1,28 @@
-.link {
-  display: block;
-  text-decoration: none;
-  cursor: pointer;
-}
-.link:hover {
-  text-decoration: underline;
-}
-
-.link:last-child {
-  margin-bottom: 0;
+/* The lists of top-level fields and the boxes of the fieldsets, one under
+   the other */
+.segments {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-m);
 }
 
-.group {
-  margin: var(--spacing-m) 0;
+/* A fieldset: a box around its title and its fields. The compact list puts
+   the box of a row out of the content by --row-inset, so the padding keeps
+   the boxes of the rows inside the box of the fieldset. */
+.fieldset {
+  padding: var(--spacing-m);
+  padding-top: var(--spacing-s);
+  border: 1px solid var(--color--border);
+  border-radius: var(--radius-m);
 }
 
-.groupName {
-  width: 100%;
-  white-space: nowrap;
+/* The title of a fieldset, in line with the text of its rows, on one line */
+.fieldsetTitle {
+  padding-block: var(--spacing-s);
   overflow: hidden;
-  text-overflow: ellipsis;
-  border-bottom: 1px solid var(--color--border);
-  color: var(--color--ink-subtle);
-  margin-bottom: var(--spacing-m);
-  text-transform: uppercase;
-  font-weight: bold;
   font-size: var(--font-size-xs);
-}
-
-.groupChildren {
-  padding-left: var(--spacing-m);
-  border-left: 3px solid var(--color--border);
+  font-weight: var(--font-weight-strong);
+  color: var(--color--ink-subtle);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }

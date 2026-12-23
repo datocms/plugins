@@ -1,0 +1,160 @@
+/* A comment: the header (the author, the time, the actions), the text and the
+   footer. The replies go under them. --comment-avatar-size is the side of
+   the avatar of the author, the one of a kit UserRow on one line. */
+.comment {
+  --comment-avatar-size: 20px;
+
+  display: grid;
+  min-width: 0;
+}
+
+.main {
+  display: grid;
+  gap: var(--spacing-s);
+  min-width: 0;
+}
+
+/* The author, then the time at the end of the line: the name gives way
+   first. The actions take the place of the time while they show. */
+.header {
+  position: relative;
+  display: flex;
+  gap: var(--spacing-s);
+  align-items: center;
+  min-width: 0;
+}
+
+/* The box of the UserRow of the author: the row ends its name with an
+   ellipsis when the line is too narrow */
+.author {
+  display: flex;
+  min-width: 0;
+}
+
+.time {
+  flex: none;
+  margin-inline-start: auto;
+  font-size: var(--font-size-xs);
+  color: var(--color--ink-subtle);
+  white-space: nowrap;
+  border-radius: var(--radius-xs);
+}
+
+/* The time takes the focus for the tooltip with the exact date */
+.time:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* The actions show while the pointer is on the comment, while they have the
+   focus and while the menu is open, in the place of the time. On the page
+   surface, they cover the end of a long name instead of pushing it. Opacity,
+   not visibility, so the keyboard reaches them. */
+.actions {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  /* Above the time, whose tooltip wrapper is positioned */
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  padding-inline-start: var(--spacing-s);
+  pointer-events: none;
+  background: var(--color--surface);
+  opacity: 0;
+  transition: opacity 0.15s var(--ease-out);
+}
+
+.main:hover .actions,
+.actions:focus-within,
+.actions:has([aria-expanded="true"]) {
+  pointer-events: auto;
+  opacity: 1;
+}
+
+.main:hover .header:has(.actions) .time,
+.header:has(.actions:focus-within) .time,
+.header:has([aria-expanded="true"]) .time {
+  visibility: hidden;
+}
+
+/* A touch device has no hover: there the actions always show, after the
+   time */
+@media (hover: none) {
+  .actions {
+    position: static;
+    padding: 0;
+    pointer-events: auto;
+    background: none;
+    opacity: 1;
+  }
+
+  .main:hover .header:has(.actions) .time {
+    visibility: visible;
+  }
+}
+
+.text {
+  font-size: var(--font-size-m);
+  line-height: 1.5;
+  color: var(--color--ink);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* The upvotes and the replies toggle: micro ghost buttons, whose own
+   padding spaces them */
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+}
+
+/* A RawButton has no look: this class is its whole look, a quiet toggle with
+   the disclosure chevron and the count, as tall as the micro buttons of the
+   row. It is a button, not a link in a text: its label has the brand ink. */
+.repliesToggle {
+  display: inline-flex;
+  gap: var(--spacing-s);
+  align-items: center;
+  padding: 0 var(--spacing-s);
+  font: inherit;
+  color: var(--color--ink-primary);
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-s);
+}
+
+.repliesToggle:hover {
+  background: var(--color--surface-hover);
+}
+
+.repliesToggle:focus-visible {
+  outline: none;
+  background: var(--color--surface-hover);
+  box-shadow: var(--focus-ring);
+}
+
+/* The replies, in line with the name of the author (the UserRow puts the
+   small gap between its avatar and its name) */
+.replies {
+  display: grid;
+  gap: var(--spacing-m);
+  min-width: 0;
+  padding-inline-start: calc(var(--comment-avatar-size) + var(--spacing-s));
+  margin-block-start: var(--spacing-m);
+}
+
+.replies[hidden] {
+  display: none;
+}
+
+.replyList {
+  display: grid;
+  gap: var(--spacing-m);
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}

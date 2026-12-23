@@ -91,4 +91,106 @@ describe('updateAllChildrenSlugs', () => {
       updateAllChildrenSlugs(client, 'model', 'root', 'slug', 'new'),
     ).rejects.toThrow('cycle');
   });
+
+  it('never runs more than four requests at the same time', async () => {
+    const records: FakeRecord[] = [];
+    for (let branch = 0; branch < 12; branch += 1) {
+      records.push(record(`b${branch}`, 'root', `old/b${branch}`));
+      for (let leaf = 0; leaf < 3; leaf += 1) {
+        records.push(
+          record(`b${branch}-${leaf}`, `b${branch}`, `old/b${branch}/l${leaf}`),
+        );
+      }
+    }
+
+    let running = 0;
+    let peak = 0;
+    async function tracked<T>(work: () => T): Promise<T> {
+      running += 1;
+      peak = Math.max(peak, running);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      running -= 1;
+      return work();
+    }
+
+    const client = {
+      items: {
+        listPagedIterator: async function* (query: {
+          filter: { fields: { parent: { eq: string } } };
+        }) {
+          yield* await tracked(() =>
+            records.filter(
+              (item) => item.parent_id === query.filter.fields.parent.eq,
+            ),
+          );
+        },
+        update: (id: string, body: Record<string, unknown>) =>
+          tracked(() => {
+            const item = records.find((candidate) => candidate.id === id);
+            if (item) item.slug = body.slug;
+          }),
+      },
+    } as unknown as Client;
+
+    await updateAllChildrenSlugs(client, 'model', 'root', 'slug', 'new');
+
+    expect(peak).toBe(4);
+    expect(records.every((item) => String(item.slug).startsWith('new/'))).toBe(
+      true,
+    );
+    expect(records.find((item) => item.id === 'b7-2')?.slug).toBe('new/b7/l2');
+  });
+
+  it("saves a record before it lists that record's children", async () => {
+    const calls: string[] = [];
+    const records = [
+      record('child', 'root', 'old/child'),
+      record('grandchild', 'child', 'old/child/grandchild'),
+    ];
+    const client = {
+      items: {
+        listPagedIterator: async function* (query: {
+          filter: { fields: { parent: { eq: string } } };
+        }) {
+          calls.push(`list ${query.filter.fields.parent.eq}`);
+          yield* records.filter(
+            (item) => item.parent_id === query.filter.fields.parent.eq,
+          );
+        },
+        update: async (id: string) => {
+          calls.push(`update ${id}`);
+        },
+      },
+    } as unknown as Client;
+
+    await updateAllChildrenSlugs(client, 'model', 'root', 'slug', 'new');
+
+    expect(calls).toEqual([
+      'list root',
+      'update child',
+      'list child',
+      'update grandchild',
+      'list grandchild',
+    ]);
+  });
+
+  it('stops sending requests after one of them fails', async () => {
+    const records: FakeRecord[] = [];
+    for (let index = 0; index < 20; index += 1) {
+      records.push(record(`c${index}`, 'root', `old/c${index}`));
+    }
+    const { client, update } = fakeClient(records);
+    update.mockImplementation(async (id: string) => {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      if (id === 'c1') throw new Error('stale version');
+    });
+
+    await expect(
+      updateAllChildrenSlugs(client, 'model', 'root', 'slug', 'new'),
+    ).rejects.toThrow('stale version');
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // The four requests in flight when the failure arrived, and no others
+    expect(update.mock.calls.length).toBeLessThanOrEqual(7);
+  });
 });

@@ -1,194 +1,125 @@
-import type { Client } from '@datocms/cma-client-browser';
-import type { Root } from 'datocms-structured-text-utils';
-
-// =============================================================================
-// App-specific types
-// =============================================================================
-
-export interface BlockAnalysis {
-  block: {
-    id: string;
-    name: string;
-    apiKey: string;
-  };
-  fields: FieldInfo[];
-  modularContentFields: ModularContentFieldInfo[];
-  totalAffectedRecords: number;
-}
-
-export interface FieldInfo {
-  id: string;
-  label: string;
-  apiKey: string;
-  fieldType: string;
-  localized: boolean;
-  validators: Record<string, unknown>;
-  appearance: {
-    editor: string;
-    parameters: Record<string, unknown>;
-    addons: Array<{
-      id: string;
-      parameters: Record<string, unknown>;
-    }>;
-  };
-  position: number;
-  hint?: string;
-  defaultValue?: unknown;
-}
-
-export interface ModularContentFieldInfo {
-  id: string;
-  label: string;
-  apiKey: string;
-  parentModelId: string;
-  parentModelName: string;
-  parentModelApiKey: string;
-  parentIsBlock: boolean;
-  localized: boolean;
-  allowedBlockIds: string[];
-  position?: number;
-  hint?: string;
-  fieldType: 'rich_text' | 'structured_text' | 'single_block';
-}
-
-/**
- * Represents a path from a root model to a nested block's field.
- * Each step in the path represents navigating into a modular content field.
- */
-export interface NestedBlockPath {
-  rootModelId: string;
-  rootModelName: string;
-  rootModelApiKey: string;
-  path: Array<{
-    fieldApiKey: string;
-    expectedBlockTypeId: string;
-    localized: boolean;
-    fieldType: 'rich_text' | 'structured_text' | 'single_block';
-  }>;
-  fieldInfo: ModularContentFieldInfo;
-  /** True if ANY step in the path is localized (meaning block data varies by locale) */
-  isInLocalizedContext: boolean;
-}
-
-/**
- * Represents a group of block instances from different locales at the same position.
- * Used for merging locale-specific block data into a single record with localized fields.
- */
-export interface GroupedBlockInstance {
-  /** Unique key: rootRecordId + pathIndices */
-  groupKey: string;
-  /** The root record containing these blocks */
-  rootRecordId: string;
-  /** Position indices in the nested structure */
-  pathIndices: number[];
-  /** Map of locale -> block data. For non-localized contexts: { __default__: data } */
-  localeData: Record<string, Record<string, unknown>>;
-  /** All block IDs from all locales (for mapping) */
-  allBlockIds: string[];
-  /** Reference block ID (from first locale found) for primary mapping */
-  referenceBlockId: string;
-}
-
-export interface ConversionProgress {
-  currentStep: number;
-  totalSteps: number;
-  stepDescription: string;
-  percentage: number;
-  details?: string;
-}
-
-export interface ConversionResult {
-  success: boolean;
-  newModelId?: string;
-  newModelApiKey?: string;
-  migratedRecordsCount: number;
-  convertedFieldsCount: number;
-  error?: string;
-  /** Original block model name (for renaming after deletion) */
-  originalBlockName?: string;
-  /** Original block model api_key (for renaming after deletion) */
-  originalBlockApiKey?: string;
-}
-
-export interface BlockMigrationMapping {
-  [blockInstanceId: string]: string;
-}
-
-export type ProgressCallback = (progress: ConversionProgress) => void;
+import type { ApiTypes, Client } from '@datocms/cma-client-browser';
 
 export type CMAClient = Client;
 
-/**
- * A best-effort inverse operation registered during non-destructive conversion.
- * Actions are executed in reverse order if field migration fails.
- */
-export interface ConversionRollbackAction {
-  description: string;
-  run: () => Promise<void>;
-}
+export type Field = Omit<ApiTypes.Field, 'validators'> & {
+  validators: Record<string, unknown>;
+};
 
-// =============================================================================
-// CMA-specific DAST types (different from CDA format)
-// =============================================================================
+export type ItemType = ApiTypes.ItemType;
 
-/**
- * The complete structured text field value as stored in DatoCMS CMA.
- * Note: This differs from the CDA format - CMA uses 'document' while CDA uses 'value'.
- * When using `nested: true`, blocks and links are expanded inline.
- */
-export interface StructuredTextValue {
-  /** The schema identifier, always "dast" for DatoCMS */
-  schema: 'dast';
-  /** The DAST document tree */
-  document: Root;
-  /** Array of block instances embedded in this structured text */
-  blocks?: DastBlockRecord[];
-  /** Array of linked records referenced in this structured text */
-  links?: DastLinkRecord[];
-}
+export type BlockFieldType = 'rich_text' | 'single_block' | 'structured_text';
 
-/**
- * A block record embedded in structured text (from the blocks array).
- * This is the CMA format which includes relationships and attributes.
- */
-export interface DastBlockRecord {
+/** A field where the block sits, right there or deep inside another block */
+export type BlockField = {
   id: string;
-  /** Block type relationships */
-  relationships?: {
-    item_type?: {
-      data?: {
-        type: 'item_type';
-        id: string;
-      };
-    };
+  apiKey: string;
+  label: string;
+  type: BlockFieldType;
+  localized: boolean;
+  /** The model or the block that the field belongs to */
+  itemTypeId: string;
+  /** False when the block only sits inside the other blocks of the field */
+  direct: boolean;
+};
+
+/** Every way that leads from a record to the block */
+export type BlockUsage = {
+  block: ItemType;
+  itemTypes: Map<string, ItemType>;
+  /** The fields that lead to the block, by the model or block they belong to */
+  fields: Map<string, BlockField[]>;
+};
+
+/**
+ * Why a record can't be converted:
+ * - `invalid`: it has validation errors, so the API refuses to save it
+ * - `unpublished_changes`: its live version and its draft differ. Deleting the
+ *   block would take it away from the live version too
+ */
+export type RecordIssue = {
+  recordId: string;
+  modelId: string;
+  title: string;
+  reason: string;
+  /** The issue matters only when the original block is deleted */
+  onlyOnReplace: boolean;
+};
+
+export type BlockAnalysis = {
+  usage: BlockUsage;
+  /** The records that contain the block */
+  recordsCount: number;
+  issues: RecordIssue[];
+  /** The blocks that sit in records the user can't access */
+  hiddenBlocksCount: number;
+};
+
+/** The links field that goes next to a Modular content or Single block field */
+export type LinksField = {
+  id: string;
+  apiKey: string;
+  label: string;
+  single: boolean;
+  source: {
+    id: string;
+    itemTypeId: string;
+    apiKey: string;
+    label: string;
+    hint: string | null;
+    position: number;
+    /** `size` or `required`, which a links field supports too */
+    validators: Record<string, unknown>;
   };
-  /** Block attributes/field values */
-  attributes?: Record<string, unknown>;
-  /** Convenience property for item type ID */
-  __itemTypeId?: string;
-  /** Direct item_type reference (alternative format) */
-  item_type?: string | { id: string };
-  [key: string]: unknown;
-}
+};
 
 /**
- * A linked record referenced in structured text (from the links array)
+ * A conversion, from its first change to its last. It's saved in the plugin
+ * parameters while it runs, so a conversion that stops halfway can be
+ * continued or undone.
+ *
+ * - `copying` only adds: the new model, its records and the links to them
+ * - `replacing` deletes the original block. It starts only after every block
+ *   was checked against its copy
+ * - `undoing` removes what `copying` added
  */
-export interface DastLinkRecord {
-  id: string;
-  [key: string]: unknown;
-}
+export type Conversion = {
+  stage: 'copying' | 'replacing' | 'undoing';
+  block: { id: string; name: string; apiKey: string };
+  model: {
+    id: string;
+    name: string;
+    apiKey: string;
+    localized: boolean;
+    draftMode: boolean;
+    draftSaving: boolean;
+  };
+  replace: boolean;
+  publish: boolean;
+  linksFields: LinksField[];
+  /** The Structured text fields, with the record links they allowed before */
+  textFields: Array<{ id: string; recordLinks: Record<string, unknown> }>;
+};
 
-/**
- * Result of finding block nodes in a DAST document
- */
-export interface DastBlockNodeInfo {
-  /** The node type (block or inlineBlock) */
-  nodeType: 'block' | 'inlineBlock';
-  /** The item ID referencing the blocks array */
-  itemId: string;
-  /** The block type ID (from blocks array lookup) */
-  blockTypeId: string | undefined;
-  /** Path to this node in the tree for later replacement */
-  path: (string | number)[];
-}
+export type ConversionProgress = {
+  step: string;
+  details?: string;
+  /** From 0 to 100 */
+  percentage: number;
+};
+
+export type ProgressCallback = (progress: ConversionProgress) => void;
+
+/** The share of a step that's done, from 0 to 1, and the model it works on */
+export type ShareCallback = (share: number, modelName?: string) => void;
+
+export type ConversionResult = {
+  modelApiKey: string;
+  /** The records of the new model */
+  recordsCount: number;
+  fieldsCount: number;
+  /** The records left as they were, with the reason */
+  skipped: RecordIssue[];
+  /** What the user should know about the result */
+  warnings: string[];
+};

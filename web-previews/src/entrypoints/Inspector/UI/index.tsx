@@ -1,49 +1,112 @@
-import cuid from 'cuid';
 import type { RenderInspectorCtx } from 'datocms-plugin-sdk';
-import { useCtx } from 'datocms-react-ui';
-import type React from 'react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BrowserWrapper } from '../../../components/Browser/BrowserWrapper';
-import { IframeContainer } from '../../../components/Browser/IframeContainer';
-import { Toolbar } from '../../../components/Browser/Toolbar';
-import { EditModeToggle } from '../../../components/Browser/Toolbar/EditModeToggle';
-import { ToolbarSlot } from '../../../components/Browser/Toolbar/ToolbarSlot';
-import type { ViewportSize } from '../../../components/Browser/ViewportCustomizer';
-import { ViewportCustomizer } from '../../../components/Browser/ViewportCustomizer';
-import { ViewportSelector } from '../../../components/Browser/ViewportSelector';
+import { useCtx } from 'datocms-react-ui/Canvas';
+import Pane from 'datocms-react-ui/Pane';
+import Toolbar from 'datocms-react-ui/Toolbar';
+import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 import {
-  type Frontend,
+  useCompactVisualTabBar,
+  useNarrowVisualTabBar,
+} from '../../../components/Browser/compactBar';
+import { EditModeSwitch } from '../../../components/Browser/EditModeSwitch';
+import { PreviewFrame } from '../../../components/Browser/PreviewFrame';
+import {
+  useViewportMenuHidden,
+  ViewportMenu,
+} from '../../../components/Browser/ViewportMenu';
+import { useViewport } from '../../../components/Browser/viewport';
+import { ReloadIcon } from '../../../icons';
+import {
+  DEFAULT_SIDEBAR_WIDTH,
   getVisualEditingFrontends,
   normalizeParameters,
   type Parameters,
-  type Viewport,
 } from '../../../types';
+import { useButtonInk } from '../../../utils/ink';
 import { normalizePathForVisualEditing } from '../../../utils/normalizePathForVisualEditing';
-import { inspectorUrl } from '../../../utils/urls';
 import { useContentLink } from '../ContentLinkContext';
 import AddressBar from './AddressBar';
+import { FrontendSelector } from './AddressBar/FrontendSelector';
+import styles from './styles.module.css';
 
-const UI: React.FC = () => {
+type ContentLink = ReturnType<typeof useContentLink>['contentLink'];
+
+/**
+ * Why the address and edit mode cannot change now, while the page is not
+ * connected
+ */
+function disabledReason(contentLink: ContentLink): string | undefined {
+  if (contentLink.type === 'connecting') {
+    return 'The page is still loading.';
+  }
+
+  if (contentLink.type === 'error') {
+    // The panel of the inspector says it too, with the next step
+    return contentLink.reason === 'failed-connection'
+      ? "Visual editing isn't available on this website."
+      : 'The page stopped responding. Refresh the preview to try again.';
+  }
+
+  return undefined;
+}
+
+/**
+ * A heartbeat that stops only goes to the console: brief stalls of the
+ * website recover on their own, and should not interrupt the editors
+ */
+function useLogStalledPreview(contentLink: ContentLink) {
+  const stalled =
+    contentLink.type === 'error' && contentLink.reason === 'no-ping';
+
+  useEffect(() => {
+    if (stalled) {
+      console.log(
+        '[Web Previews] Preview heartbeat stopped. The iframe may have navigated away, stalled, or temporarily stopped responding.',
+      );
+    }
+  }, [stalled]);
+}
+
+/**
+ * The cell of a ghost button of the bar: refresh, a menu. It measures where
+ * the drawing of its button starts and ends, so its padding puts what shows,
+ * not the box of the button, at the distance of the bar from a hairline
+ */
+function ButtonCell({ children }: { children: ReactNode }) {
+  const cell = useRef<HTMLDivElement>(null);
+  useButtonInk(cell);
+
+  return (
+    <div ref={cell} className={styles.buttons}>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * The Visual tab: the toolbar with the address of the page and the controls
+ * of the preview, then the website. The address has no box, so the bar is a
+ * plain toolbar, with buttons of the size of every other toolbar.
+ */
+const UI = () => {
   const ctx = useCtx<RenderInspectorCtx>();
-  const reportedErrorReasonRef = useRef<string | null>(null);
 
   const params = normalizeParameters(
     ctx.plugin.attributes.parameters as Parameters,
   );
-  const { iframeAllowAttribute } = params;
+  const { iframeAllowAttribute, previewLinksSidebar } = params;
   const visualEditingFrontends = getVisualEditingFrontends(params);
 
-  const [selectedFrontend, setSelectedFrontend] = useState<Frontend>(() => {
-    const urlParams = new URLSearchParams(ctx.location.search);
-    const frontendName = urlParams.get('frontend');
-    if (frontendName) {
-      return (
-        visualEditingFrontends.find((f) => f.name === frontendName) ||
-        visualEditingFrontends[0]
-      );
-    }
-    return visualEditingFrontends[0];
-  });
+  // The frontend comes from the provider, as the one that the panel sync
+  // writes in the URL
+  const {
+    frontend: selectedFrontend,
+    changeFrontend,
+    iframeRef,
+    iframeState,
+    reloadIframe,
+    contentLink,
+    setPreferredClickToEdit,
+  } = useContentLink();
 
   if (!selectedFrontend.visualEditing) {
     throw new Error(
@@ -52,9 +115,6 @@ const UI: React.FC = () => {
   }
   const currentVisualEditing = selectedFrontend.visualEditing;
   const fallbackPath = currentVisualEditing.initialPath || '/';
-
-  const { iframeRef, iframeState, setIframeState, reloadIframe, contentLink } =
-    useContentLink();
 
   const iframeSrc = useMemo(() => {
     const url = new URL(currentVisualEditing.enableDraftModeUrl);
@@ -70,31 +130,34 @@ const UI: React.FC = () => {
     return url.toString();
   }, [currentVisualEditing.enableDraftModeUrl, fallbackPath, iframeState.path]);
 
-  const [customViewportSize, setCustomViewportSize] = useState<ViewportSize>({
-    width: 800,
-    height: 600,
-  });
-
-  const [currentViewport, setCurrentViewport] = useState<
-    Viewport | 'responsive' | 'custom'
-  >('responsive');
-
-  const handleViewportChange = useCallback(
-    (viewport: Viewport | 'responsive' | 'custom') => {
-      setCurrentViewport(viewport);
-    },
-    [],
+  // The size of the preview stays for the session, also when the frontend
+  // changes
+  const viewport = useViewport();
+  // In a narrow frame the viewport trigger shows only its icon (the icon of
+  // its choice), and in a narrower one edit mode drops the hint of the Alt
+  // key: the address keeps the width. The frontend trigger keeps its name
+  const compactBar = useCompactVisualTabBar();
+  const narrowBar = useNarrowVisualTabBar();
+  // The viewport menu hides, and the preview fits the frame, while the frame
+  // is narrower than the default width of the Website preview tab
+  const viewportMenuMinWidth =
+    previewLinksSidebar?.defaultWidth ?? DEFAULT_SIDEBAR_WIDTH;
+  const viewportMenuHidden = useViewportMenuHidden(viewportMenuMinWidth);
+  const viewportMenu = (
+    <ViewportMenu
+      viewport={viewport}
+      fitLabel="Fit to window"
+      iconOnly={compactBar}
+      minWidth={viewportMenuMinWidth}
+    />
   );
-
-  const handleRefresh = useCallback(() => {
-    reloadIframe();
-  }, [reloadIframe]);
 
   const handleToggleClickToEdit = async () => {
     if (contentLink.type !== 'connected') {
       return;
     }
 
+    setPreferredClickToEdit(!contentLink.state.clickToEditEnabled);
     contentLink.methods.setClickToEditEnabled(
       contentLink.state.clickToEditEnabled
         ? {
@@ -104,120 +167,86 @@ const UI: React.FC = () => {
     );
   };
 
-  const contentLinkErrorReason =
-    contentLink.type === 'error' ? contentLink.reason : undefined;
-
-  useEffect(() => {
-    if (!contentLinkErrorReason) {
-      reportedErrorReasonRef.current = null;
-      return;
-    }
-
-    if (reportedErrorReasonRef.current === contentLinkErrorReason) {
-      return;
-    }
-
-    reportedErrorReasonRef.current = contentLinkErrorReason;
-
-    if (contentLinkErrorReason === 'failed-connection') {
-      ctx.alert(
-        'Could not establish communication with the website. Please make sure that DatoCMS Content Link is properly installed on your website.',
-      );
-    }
-
-    if (contentLinkErrorReason === 'no-ping') {
-      // Based on editor feedback, transient preview stalls should not interrupt
-      // normal users. Keep the heartbeat as a developer diagnostic, but avoid a
-      // visible alert because brief script hangs can recover on their own.
-      console.log(
-        '[Web Previews] Preview heartbeat stopped. The iframe may have navigated away, stalled, or temporarily stopped responding.',
-      );
-    }
-  }, [contentLinkErrorReason, ctx.alert]);
-
-  // Handle frontend deletion while Inspector open
-  useEffect(() => {
-    if (!visualEditingFrontends.find((f) => f.name === selectedFrontend.name)) {
-      setSelectedFrontend(visualEditingFrontends[0]);
-    }
-  }, [visualEditingFrontends, selectedFrontend.name]);
+  useLogStalledPreview(contentLink);
 
   return (
-    <BrowserWrapper>
-      <Toolbar>
-        <ToolbarSlot>
-          <ViewportSelector
-            menuAlignment="left"
-            currentViewport={currentViewport}
-            onChange={handleViewportChange}
-          />
-        </ToolbarSlot>
-        <ToolbarSlot flex withLeftBorder withPadding={9}>
-          <AddressBar
-            onRefresh={handleRefresh}
-            frontend={selectedFrontend}
-            frontends={visualEditingFrontends}
-            onFrontendChange={(frontend) => {
-              setSelectedFrontend(frontend);
-              const frontendVisualEditing = frontend.visualEditing ?? {
-                enableDraftModeUrl: '',
-                initialPath: '/',
-              };
-              const path = normalizePathForVisualEditing({
-                path: frontendVisualEditing.initialPath,
-                draftModeUrl: frontendVisualEditing.enableDraftModeUrl,
-                fallbackPath: '/',
-              });
-              // Reset to new frontend's initial path
-              setIframeState({
-                path,
-                key: cuid(),
-              });
-              // Update URL
-              ctx.navigateTo(
-                inspectorUrl(ctx, {
-                  path,
-                  frontend: frontend.name,
-                }),
-              );
-            }}
-          />
-        </ToolbarSlot>
-        <ToolbarSlot withLeftBorder>
-          <EditModeToggle
-            value={
-              contentLink.type !== 'connected'
-                ? false
-                : contentLink.state.clickToEditEnabled
-            }
-            disabled={contentLink.type !== 'connected'}
-            onChange={handleToggleClickToEdit}
-          />
-        </ToolbarSlot>
-      </Toolbar>
-
-      {currentViewport === 'custom' && (
-        <ViewportCustomizer
-          size={customViewportSize}
-          onChange={setCustomViewportSize}
-        />
-      )}
-
-      <IframeContainer
-        key={iframeState.key}
+    <Pane
+      header={
+        <Toolbar>
+          {/* The cells of the bar, one control in each, with a hairline
+              between two cells: the frontend (with more than one), the
+              address, refresh, the size of the preview, then edit mode.
+              While the page connects, the frame and the records panel say
+              that they load: the bar adds no spinner of its own */}
+          <div className={styles.row}>
+            {visualEditingFrontends.length > 1 && (
+              <>
+                <ButtonCell>
+                  <FrontendSelector
+                    frontends={visualEditingFrontends}
+                    currentFrontend={selectedFrontend}
+                    onChange={changeFrontend}
+                  />
+                </ButtonCell>
+                <Toolbar.Divider />
+              </>
+            )}
+            <div className={styles.address}>
+              {/* A new frontend starts a new address */}
+              <AddressBar
+                key={selectedFrontend.name}
+                frontend={selectedFrontend}
+                disabledReason={disabledReason(contentLink)}
+              />
+            </div>
+            <Toolbar.Divider />
+            <ButtonCell>
+              <Toolbar.Button
+                iconOnly
+                icon={ReloadIcon}
+                label="Refresh the preview"
+                onClick={reloadIframe}
+              />
+            </ButtonCell>
+            {/* A menu that hides has no cell and no hairline. It still
+                renders, to bring the preview back to the fit */}
+            {viewportMenuHidden ? (
+              viewportMenu
+            ) : (
+              <>
+                <Toolbar.Divider />
+                <ButtonCell>{viewportMenu}</ButtonCell>
+              </>
+            )}
+            <Toolbar.Divider />
+            <div className={styles.text}>
+              <EditModeSwitch
+                showHint={!narrowBar}
+                pressed={
+                  contentLink.type === 'connected' &&
+                  contentLink.state.clickToEditEnabled
+                }
+                temporary={
+                  contentLink.type === 'connected' &&
+                  contentLink.clickToEditTemporary
+                }
+                onToggle={handleToggleClickToEdit}
+                disabledReason={disabledReason(contentLink)}
+                loading={contentLink.type === 'connecting'}
+              />
+            </div>
+          </div>
+        </Toolbar>
+      }
+    >
+      <PreviewFrame
         src={iframeSrc}
-        iframeRef={iframeRef}
-        loading={contentLink.type === 'connecting'}
+        reloadKey={iframeState.key}
+        sizing={viewport.sizing}
         allow={iframeAllowAttribute}
-        sizing={
-          currentViewport === 'responsive'
-            ? 'responsive'
-            : currentViewport === 'custom'
-              ? customViewportSize
-              : currentViewport
-        }
+        iframeRef={iframeRef}
       />
-    </BrowserWrapper>
+    </Pane>
   );
 };
 

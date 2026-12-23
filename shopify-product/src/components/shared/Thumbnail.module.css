@@ -1,9 +1,25 @@
+/* A product picture: the kit has no image frame for data that isn't media.
+   Its place sizes and rounds it (an EntityRow's image slot, a card's media). */
 .frame {
   position: relative;
-  flex: none;
+  display: block;
   overflow: hidden;
   background-color: var(--color--surface-muted);
-  border-radius: 4px;
+}
+
+/* A whole product shot (contain): on the card's surface, with the space of
+   an asset preview around it, so its own background never shows as bars.
+   Without an image, the swatch keeps the same space. */
+.framed {
+  box-sizing: border-box;
+  padding: var(--spacing-m);
+  background-color: var(--color--surface-raised);
+}
+
+.framed > .fallback {
+  inset: var(--spacing-m);
+  background-color: var(--color--surface-muted);
+  border-radius: var(--radius-s);
 }
 
 .image {
@@ -11,7 +27,7 @@
   width: 100%;
   height: 100%;
   opacity: 0;
-  transition: opacity 0.2s ease-in-out;
+  transition: opacity 0.2s var(--ease-out);
 }
 
 .cover {
@@ -24,6 +40,15 @@
 
 .loaded {
   opacity: 1;
+}
+
+.fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color--ink-subtle);
 }
 
 @media (prefers-reduced-motion: reduce) {

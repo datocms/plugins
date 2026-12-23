@@ -24,11 +24,20 @@ import type {
   Tool,
 } from 'openai/resources/responses/responses';
 import { localActivityLabel, mcpActivityLabel } from './activityLabels';
+import {
+  ANTHROPIC_CAPABILITIES,
+  createEndpointClient,
+  type EndpointConnection,
+  optionalMessageParams,
+} from './anthropicCompatible';
+import { apiErrorDetail } from './apiErrorDetail';
 import { READ_ONLY_REJECTION_MESSAGE, validateMcpToolCall } from './approval';
-import type {
-  AgentProvider,
-  AnthropicReasoningEffort,
-  ReasoningEffort,
+import {
+  type AgentProvider,
+  type AnthropicReasoningEffort,
+  type EndpointCapabilities,
+  type ReasoningEffort,
+  usesEndpoint,
 } from './config';
 import { MAX_CONVERSATION_MESSAGE_CHARACTERS } from './conversations';
 import {
@@ -51,6 +60,7 @@ import {
   detectExtractableDocumentFormat,
   extractDocumentText,
 } from './documentTextExtraction';
+import { GATEWAYS } from './gateways';
 import {
   CREATE_DATO_ASSET_TOOL,
   CREATE_DATO_ASSET_TOOL_NAME,
@@ -80,8 +90,12 @@ export const DEFAULT_MAX_TOOL_CALLS = 20;
 export const MAX_AGENT_TOOL_CALLS_PER_TURN = 200;
 export const MAX_AGENT_REQUEST_CHARACTERS = 600_000;
 export const MAX_TOOL_RESULT_CHARACTERS = 60_000;
-export const DEFAULT_ANTHROPIC_MAX_OUTPUT_TOKENS = 16_000;
-export const DEEP_ANTHROPIC_MAX_OUTPUT_TOKENS = 64_000;
+/**
+ * Output ceiling when the configured model's own maximum is unknown (it is
+ * normally discovered from the Models API when an admin picks the model).
+ * Every active Claude model allows at least this much (Haiku 4.5 is the smallest).
+ */
+export const DEFAULT_ANTHROPIC_MAX_OUTPUT_TOKENS = 64_000;
 export const MAX_AGENT_HISTORY_CHARACTERS = 120_000;
 export const MAX_TOOL_RESULT_CHARACTERS_PER_TURN = 240_000;
 export const MAX_HOST_CONTEXT_CHARACTERS = 20_000;
@@ -550,9 +564,6 @@ export interface AgentNavigationCallbacks {
   presentUsers?(
     input: PresentUsersInput,
   ): NavigationCallbackResult | Promise<NavigationCallbackResult>;
-  openRecordInFullEditor?(
-    input: OpenRecordInput,
-  ): NavigationCallbackResult | Promise<NavigationCallbackResult>;
 }
 
 export interface GetModelSchemaInput {
@@ -653,6 +664,10 @@ export interface AgentRuntimeConfig {
    * `anthropic`.
    */
   anthropicClient?: AgentAnthropicMessagesClient;
+  /** Required for a gateway or a custom endpoint, and used only then. */
+  endpoint?: Omit<EndpointConnection, 'apiKey'> & {
+    capabilities: EndpointCapabilities;
+  };
   /**
    * Injectable Anthropic Files API seam. It is optional so existing text-only
    * proxies and tests remain valid; Anthropic attachments fail closed when no
@@ -753,6 +768,8 @@ export interface AgentRuntimeError {
     | 'invalid_request'
     | 'unsafe_outcome_unknown';
   message: string;
+  /** The provider's own words, which `message` ends with */
+  providerDetail?: string;
   retryable: boolean;
   mcpAuthRequired?: boolean;
 }
@@ -1182,29 +1199,6 @@ export const LOCAL_NAVIGATION_TOOLS = [
   },
   {
     type: 'function',
-    name: 'open_record_in_full_editor',
-    description:
-      'Open one verified record in the standard DatoCMS record editor in a new browser tab. That page includes the normal record sidebar, including Web Previews when that plugin is installed. Use this when the editor asks for the sidebar, a preview, or the full record page. This leaves the current chat in place and never changes content. If the result says the browser blocked the tab, share the returned URL instead of claiming it opened.',
-    strict: true,
-    parameters: {
-      type: 'object',
-      additionalProperties: false,
-      properties: {
-        item_id: {
-          type: 'string',
-          description: 'A DatoCMS record ID from the authorized environment.',
-        },
-        item_type_id: {
-          type: ['string', 'null'],
-          description:
-            'The record model ID when known, or null. Include it so the full editor can open without another lookup.',
-        },
-      },
-      required: ['item_id', 'item_type_id'],
-    },
-  },
-  {
-    type: 'function',
     name: 'present_fields',
     description:
       'Present verified fields from the current DatoCMS record as clickable chat links that scroll the current record form. Use this for one or more useful field references instead of scrolling automatically. This does not read field values, open another record, save content, or change content.',
@@ -1266,9 +1260,6 @@ function availableLocalTools(
     }
     if (tool.name === 'present_users') {
       return Boolean(navigation.presentUsers);
-    }
-    if (tool.name === 'open_record_in_full_editor') {
-      return Boolean(navigation.openRecordInFullEditor);
     }
     return true;
   });
@@ -2509,20 +2500,27 @@ function stringifyModelSchemaResult(result: unknown): string {
   return serialized;
 }
 
-function redactAndTruncateErrorMessage(message: string): string {
-  return redactSensitiveString(message).slice(0, 1_000);
+/** `apiKey` is removed literally: a gateway key can have any shape. */
+function redactAndTruncateErrorMessage(
+  message: string,
+  apiKey?: string,
+): string {
+  const withoutKey = apiKey
+    ? message.replaceAll(apiKey, '[redacted]')
+    : message;
+  return redactSensitiveString(withoutKey).slice(0, 1_000);
 }
 
-function safeErrorMessage(error: unknown): string {
+function safeErrorMessage(error: unknown, apiKey?: string): string {
   const message =
     error instanceof Error && error.message.trim()
       ? error.message
       : 'An unexpected error occurred.';
 
-  return redactAndTruncateErrorMessage(message);
+  return redactAndTruncateErrorMessage(message, apiKey);
 }
 
-type ProviderRuntimeName = 'openai' | 'anthropic';
+type ProviderRuntimeName = AgentProvider;
 
 class ProviderRequestFailure extends Error {
   constructor(
@@ -2587,8 +2585,16 @@ const DETERMINISTIC_REQUEST_ERROR_CODES = new Set([
   'unsupported_image_media_type',
 ]);
 
+const PROVIDER_LABELS: Record<ProviderRuntimeName, string> = {
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+  'anthropic-compatible': 'The custom endpoint',
+  vercel: GATEWAYS.vercel.name,
+  openrouter: GATEWAYS.openrouter.name,
+};
+
 function providerLabel(provider: ProviderRuntimeName): string {
-  return provider === 'openai' ? 'OpenAI' : 'Anthropic';
+  return PROVIDER_LABELS[provider];
 }
 
 function errorObject(error: unknown): Record<string, unknown> | undefined {
@@ -2657,11 +2663,11 @@ function isInterruptedProviderStream(message: string): boolean {
 }
 
 function authenticationMessage(provider: ProviderRuntimeName): string {
-  return `${providerLabel(provider)} rejected the configured API key. Update it in plugin settings.`;
+  return `${providerLabel(provider)} didn’t accept the API key: ask a project admin to update it in the plugin settings.`;
 }
 
 function permissionMessage(provider: ProviderRuntimeName): string {
-  return `${providerLabel(provider)} denied access. Check the API key and model access in plugin settings.`;
+  return `${providerLabel(provider)} refused access to this model: ask a project admin to check the plugin settings.`;
 }
 
 function transientProviderMessage(
@@ -2677,43 +2683,48 @@ function transientProviderMessage(
     code === 'timeout' ||
     code === 'timeout_error'
   ) {
-    return `${label} timed out. Try again.`;
-  }
-  if (status === 409) {
-    return `${label} reported a temporary conflict. Try again.`;
+    return `${label} didn’t answer in time.`;
   }
   if (
     status === 429 ||
     code === 'rate_limit_error' ||
-    code === 'rate_limit_exceeded'
+    code === 'rate_limit_exceeded' ||
+    code === 'overloaded_error'
   ) {
-    return `${label} is temporarily rate limited. Try again shortly.`;
+    return `${label} is busy right now.`;
   }
   if (
+    status === 409 ||
     (status !== undefined && status >= 500) ||
-    code === 'overloaded_error' ||
     code === 'server_error'
   ) {
-    return `${label} is temporarily unavailable. Try again shortly.`;
+    return `${label} had a temporary problem.`;
   }
   return fallback;
 }
 
-function deterministicRequestMessage(
+function rejectedRequestError(
   provider: ProviderRuntimeName,
-  message: string,
-): string {
-  const detail = message.replace(/^\d{3}\s+/, '').trim();
-  return detail
-    ? `${providerLabel(provider)} rejected this request. ${detail}`
-    : `${providerLabel(provider)} rejected this request.`;
+  detail: string,
+): AgentRuntimeError {
+  const summary = `${providerLabel(provider)} rejected this request`;
+  return {
+    code: 'invalid_request',
+    ...(detail
+      ? {
+          message: `${summary} with an error: ${detail}`,
+          providerDetail: detail,
+        }
+      : { message: `${summary}.` }),
+    retryable: false,
+  };
 }
 
 function classifyProviderHttpStatus(
   provider: ProviderRuntimeName,
   status: number | undefined,
   code: string | undefined,
-  message: string,
+  detail: string,
 ): AgentRuntimeError | undefined {
   if (status === 401) {
     return {
@@ -2735,16 +2746,12 @@ function classifyProviderHttpStatus(
   ) {
     return {
       code: 'api_error',
-      message: transientProviderMessage(provider, status, code, message),
+      message: transientProviderMessage(provider, status, code, detail),
       retryable: true,
     };
   }
   if (status !== undefined && status >= 400 && status < 500) {
-    return {
-      code: 'invalid_request',
-      message: deterministicRequestMessage(provider, message),
-      retryable: false,
-    };
+    return rejectedRequestError(provider, detail);
   }
   return undefined;
 }
@@ -2753,7 +2760,7 @@ function classifyProviderErrorCode(
   provider: ProviderRuntimeName,
   status: number | undefined,
   code: string | undefined,
-  message: string,
+  detail: string,
 ): AgentRuntimeError | undefined {
   if (code && AUTHENTICATION_ERROR_CODES.has(code)) {
     return {
@@ -2772,16 +2779,12 @@ function classifyProviderErrorCode(
   if (code && TRANSIENT_ERROR_CODES.has(code)) {
     return {
       code: 'api_error',
-      message: transientProviderMessage(provider, status, code, message),
+      message: transientProviderMessage(provider, status, code, detail),
       retryable: true,
     };
   }
   if (code && DETERMINISTIC_REQUEST_ERROR_CODES.has(code)) {
-    return {
-      code: 'invalid_request',
-      message: deterministicRequestMessage(provider, message),
-      retryable: false,
-    };
+    return rejectedRequestError(provider, detail);
   }
   return undefined;
 }
@@ -2792,21 +2795,25 @@ function classifyProviderErrorMessage(
   status: number | undefined,
   code: string | undefined,
   message: string,
+  detail: string,
 ): AgentRuntimeError | undefined {
   if (isProviderConnectionError(provider, error, message)) {
     return {
       code: 'api_error',
       message:
-        provider === 'anthropic'
-          ? 'Anthropic could not be reached from this browser. ZDR organizations require a server-side provider proxy.'
-          : 'OpenAI could not be reached. Check your connection and try again.',
+        provider === 'openai'
+          ? 'OpenAI couldn’t be reached: check your internet connection.'
+          : provider === 'vercel'
+            ? // It hides its errors from browsers, so this can be any of them
+              `${providerLabel(provider)} gave no answer that this browser can read. It may be busy, out of credit or unreachable: try again, or ask a project admin to check the account.`
+            : `${providerLabel(provider)} couldn’t be reached from this browser: ask a project admin to check the plugin settings.`,
       retryable: true,
     };
   }
   if (isInterruptedProviderStream(message)) {
     return {
       code: 'incomplete',
-      message: `${providerLabel(provider)} response was interrupted. Try again.`,
+      message: `${providerLabel(provider)}’s answer was interrupted.`,
       retryable: true,
     };
   }
@@ -2837,11 +2844,7 @@ function classifyProviderErrorMessage(
       message,
     )
   ) {
-    return {
-      code: 'invalid_request',
-      message: deterministicRequestMessage(provider, message),
-      retryable: false,
-    };
+    return rejectedRequestError(provider, detail);
   }
   if (
     /(?:rate limit|server error|service unavailable|temporarily unavailable|too many requests|overloaded)/i.test(
@@ -2850,7 +2853,7 @@ function classifyProviderErrorMessage(
   ) {
     return {
       code: 'api_error',
-      message: transientProviderMessage(provider, status, code, message),
+      message: transientProviderMessage(provider, status, code, detail),
       retryable: true,
     };
   }
@@ -2860,15 +2863,25 @@ function classifyProviderErrorMessage(
 function classifyProviderFailure(
   provider: ProviderRuntimeName,
   error: unknown,
+  apiKey?: string,
 ): AgentRuntimeError {
   const status = providerErrorStatus(error);
   const code = providerErrorCode(error);
-  const message = safeErrorMessage(error);
+  // Matched against, never shown: it can be a whole JSON or HTML body.
+  const message = safeErrorMessage(error, apiKey);
+  const detail = redactAndTruncateErrorMessage(apiErrorDetail(error), apiKey);
 
   const classified =
-    classifyProviderHttpStatus(provider, status, code, message) ??
-    classifyProviderErrorCode(provider, status, code, message) ??
-    classifyProviderErrorMessage(provider, error, status, code, message);
+    classifyProviderHttpStatus(provider, status, code, detail) ??
+    classifyProviderErrorCode(provider, status, code, detail) ??
+    classifyProviderErrorMessage(
+      provider,
+      error,
+      status,
+      code,
+      message,
+      detail,
+    );
   if (classified) {
     return classified;
   }
@@ -2877,7 +2890,8 @@ function classifyProviderFailure(
   // transports can terminate without carrying an HTTP status or provider code.
   return {
     code: 'api_error',
-    message,
+    message:
+      detail || `${providerLabel(provider)} returned an unexpected error.`,
     retryable: true,
   };
 }
@@ -2899,6 +2913,7 @@ function runtimeFailure(
   provider: ProviderRuntimeName,
   cause: unknown,
   signal?: AbortSignal,
+  apiKey?: string,
 ): AgentRuntimeError {
   const providerCause =
     cause instanceof ProviderRequestFailure ? cause.providerCause : cause;
@@ -2925,18 +2940,18 @@ function runtimeFailure(
     };
   }
   if (cause instanceof ProviderRequestFailure) {
-    return classifyProviderFailure(cause.provider, providerCause);
+    return classifyProviderFailure(cause.provider, providerCause, apiKey);
   }
   const isKnownProviderFailure =
     provider === 'openai'
       ? providerCause instanceof OpenAI.APIError
       : providerCause instanceof Anthropic.APIError;
   if (isKnownProviderFailure) {
-    return classifyProviderFailure(provider, providerCause);
+    return classifyProviderFailure(provider, providerCause, apiKey);
   }
   return {
     code: 'api_error',
-    message: safeErrorMessage(providerCause),
+    message: safeErrorMessage(providerCause, apiKey),
     retryable: true,
   };
 }
@@ -3042,6 +3057,20 @@ function terminalVisibleText(response: Response): string {
     .join('');
 }
 
+/** Editor-facing guidance for each reason OpenAI gives for an incomplete response. */
+function openAiIncompleteMessage(reason: string | undefined): string {
+  switch (reason) {
+    case 'max_output_tokens':
+      return 'The reply got too long and stopped early. Changes you already approved still apply. Ask for fewer records or shorter content at a time.';
+    case 'content_filter':
+      return 'OpenAI’s content filter stopped the reply. Rephrase the request and try again.';
+    case undefined:
+      return 'The model could not complete the response. Try again, or ask for a smaller step.';
+    default:
+      return `The response stopped early (${reason}). Try again, or ask for a smaller step.`;
+  }
+}
+
 function responseError(
   response: Response,
   fallbackCode: AgentRuntimeError['code'],
@@ -3049,9 +3078,7 @@ function responseError(
   if (fallbackCode === 'incomplete') {
     return {
       code: 'incomplete',
-      message: response.incomplete_details?.reason
-        ? `The response stopped early: ${response.incomplete_details.reason}.`
-        : 'The model could not complete the response.',
+      message: openAiIncompleteMessage(response.incomplete_details?.reason),
       retryable: true,
     };
   }
@@ -3211,20 +3238,6 @@ async function* executeLocalToolCalls({
           itemId: parsed.itemId,
           ...(parsed.itemTypeId ? { itemTypeId: parsed.itemTypeId } : {}),
           ...(parsed.fieldPath ? { fieldPath: parsed.fieldPath } : {}),
-        });
-      } else if (call.name === 'open_record_in_full_editor') {
-        if (!navigation.openRecordInFullEditor) {
-          throw new Error(
-            'The full record editor is not available on the current DatoCMS surface.',
-          );
-        }
-        const parsed = parseOpenRecordInput(call.arguments);
-        activityArguments = parsed;
-        const result = await navigation.openRecordInFullEditor(parsed);
-        output = stringifyCallbackResult(result, {
-          action: 'open_record_in_full_editor',
-          itemId: parsed.itemId,
-          ...(parsed.itemTypeId ? { itemTypeId: parsed.itemTypeId } : {}),
         });
       } else if (call.name === 'show_records') {
         const parsed = parseRecordListInput(call.arguments);
@@ -4909,6 +4922,37 @@ interface AnthropicLoopState {
   viewedProtectedRepairScript: boolean;
   failedRepairCallIdentities: Set<string>;
   repairPolicy?: AgentRepairPolicy;
+  outputLimitRecoveryUsed?: boolean;
+}
+
+const OUTPUT_LIMIT_RECOVERY_INSTRUCTION =
+  'Your previous response reached the output limit and was discarded before any of its tool calls ran, so nothing from it changed the project. Continue the same task in smaller steps: keep reasoning brief, and split large writes into several smaller scripts (for example two or three records per script), each reviewed separately.';
+
+/** Shown while the runtime retries a reply that hit the output limit. */
+export const OUTPUT_LIMIT_RETRY_LABEL =
+  'That reply got too long to finish, so nothing in it ran. Redoing it in smaller steps.';
+
+/** Shown when the retry also hits the limit. Editors can act on it; they can't change the model. */
+export const OUTPUT_LIMIT_ERROR_MESSAGE =
+  'The reply got too long to finish, even in smaller steps, so nothing in it ran. Changes you already approved still apply. Ask for fewer records or shorter content at a time.';
+
+export const CONTEXT_WINDOW_ERROR_MESSAGE =
+  'This chat got too long for the model to read. Changes you already approved still apply. Start a new chat and say what to do next.';
+
+function appendAnthropicUserText(messages: MessageParam[], text: string): void {
+  const last = messages.at(-1);
+  if (last?.role !== 'user') {
+    messages.push({ role: 'user', content: text });
+    return;
+  }
+  const content =
+    typeof last.content === 'string'
+      ? [{ type: 'text' as const, text: last.content }]
+      : last.content;
+  messages[messages.length - 1] = {
+    ...last,
+    content: [...content, { type: 'text', text }],
+  };
 }
 
 function anthropicToolResultCharacters(
@@ -5094,6 +5138,63 @@ function createDefaultAnthropicClients(
   };
 }
 
+function resolveEndpoint(
+  config: AgentRuntimeConfig,
+): AgentRuntimeConfig['endpoint'] {
+  if (!config.provider || !usesEndpoint(config.provider)) {
+    return undefined;
+  }
+  if (!config.endpoint) {
+    throw new Error(
+      `${providerLabel(config.provider)} has not passed its test.`,
+    );
+  }
+  return config.endpoint;
+}
+
+function resolveAnthropicClients(
+  config: AgentRuntimeConfig,
+  endpoint: AgentRuntimeConfig['endpoint'],
+): {
+  messages: AgentAnthropicMessagesClient;
+  files?: AgentAnthropicFileClient;
+} {
+  const apiKey = config.apiKey?.trim() ?? '';
+  if (endpoint) {
+    return {
+      messages:
+        config.anthropicClient ??
+        createEndpointMessagesClient({ ...endpoint, apiKey }),
+    };
+  }
+
+  const defaultClients =
+    !config.anthropicClient || (!config.anthropicFileClient && apiKey)
+      ? createDefaultAnthropicClients(apiKey)
+      : undefined;
+  const messages = config.anthropicClient ?? defaultClients?.messages;
+  if (!messages) {
+    throw new Error(
+      'An Anthropic API key or an injected Messages client is required.',
+    );
+  }
+  return {
+    messages,
+    files: config.anthropicFileClient ?? defaultClients?.files,
+  };
+}
+
+function createEndpointMessagesClient(
+  connection: EndpointConnection,
+): AgentAnthropicMessagesClient {
+  const client = createEndpointClient(connection);
+  return {
+    // Beta features are never requested for a custom endpoint.
+    stream: ({ betas: _betas, speed: _speed, ...params }, options) =>
+      client.messages.stream(params, options),
+  };
+}
+
 function resolveAnthropicEffort(
   config: AgentRuntimeConfig,
 ): AnthropicReasoningEffort {
@@ -5105,22 +5206,20 @@ function resolveAnthropicEffort(
   return 'high';
 }
 
+/**
+ * Requests the model's full output maximum. max_tokens is a hard cutoff the
+ * model cannot see, so it is no tool for keeping scripts small (the system
+ * prompt does that). Anthropic bills only generated tokens, and max_tokens
+ * does not count toward output rate limits, so the ceiling costs nothing.
+ */
 function resolveAnthropicMaxOutputTokens(
-  effort: AnthropicReasoningEffort,
   discoveredMaximum: number | undefined,
 ): number {
-  const target =
-    effort === 'xhigh' || effort === 'max'
-      ? DEEP_ANTHROPIC_MAX_OUTPUT_TOKENS
-      : DEFAULT_ANTHROPIC_MAX_OUTPUT_TOKENS;
-  const boundedMaximum =
-    typeof discoveredMaximum === 'number' &&
+  return typeof discoveredMaximum === 'number' &&
     Number.isSafeInteger(discoveredMaximum) &&
     discoveredMaximum > 0
-      ? discoveredMaximum
-      : DEFAULT_ANTHROPIC_MAX_OUTPUT_TOKENS;
-
-  return Math.min(target, boundedMaximum);
+    ? discoveredMaximum
+    : DEFAULT_ANTHROPIC_MAX_OUTPUT_TOKENS;
 }
 
 function anthropicInputSchema(
@@ -5426,6 +5525,9 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
 
   private readonly client: AgentAnthropicMessagesClient;
   private readonly fileClient?: AgentAnthropicFileClient;
+  private readonly provider: Exclude<AgentProvider, 'openai'>;
+  private readonly endpoint?: AgentRuntimeConfig['endpoint'];
+  private readonly apiKey?: string;
   private readonly mcpClient: DatoMcpClient;
   private readonly context: AgentSystemContext;
   private readonly navigation: AgentNavigationCallbacks;
@@ -5462,7 +5564,6 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
       config.mcpAccessLevel ?? 'unrestricted',
     );
     this.maxOutputTokens = resolveAnthropicMaxOutputTokens(
-      this.reasoningEffort,
       config.modelMaxOutputTokens,
     );
     this.additionalInstructions =
@@ -5470,20 +5571,15 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
     this.hostContext = normalizeHostContext(config.hostContext);
     this.getModelSchema = config.getModelSchema;
     this.createDatoAsset = config.createDatoAsset;
-    const normalizedApiKey = config.apiKey?.trim();
-    const defaultClients =
-      !config.anthropicClient ||
-      (!config.anthropicFileClient && Boolean(normalizedApiKey))
-        ? createDefaultAnthropicClients(normalizedApiKey ?? '')
-        : undefined;
-    const messagesClient = config.anthropicClient ?? defaultClients?.messages;
-    if (!messagesClient) {
-      throw new Error(
-        'An Anthropic API key or an injected Messages client is required.',
-      );
-    }
-    this.client = messagesClient;
-    this.fileClient = config.anthropicFileClient ?? defaultClients?.files;
+    this.provider =
+      config.provider && config.provider !== 'openai'
+        ? config.provider
+        : 'anthropic';
+    this.endpoint = resolveEndpoint(config);
+    this.apiKey = config.apiKey?.trim();
+    const clients = resolveAnthropicClients(config, this.endpoint);
+    this.client = clients.messages;
+    this.fileClient = clients.files;
 
     const mcpAccessToken = config.mcpAccessToken.trim();
     if (!mcpAccessToken) {
@@ -5556,7 +5652,12 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
       ) {
         return yield* this.invalidRequestStream(cause.message);
       }
-      const error = runtimeFailure('anthropic', cause, args.signal);
+      const error = runtimeFailure(
+        this.provider,
+        cause,
+        args.signal,
+        this.apiKey,
+      );
       const result: AgentTurnResult = {
         status: error.code === 'aborted' ? 'aborted' : 'failed',
         text: '',
@@ -5575,6 +5676,12 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
     attachment: NormalizedAgentRuntimeAttachment,
     signal?: AbortSignal,
   ): Promise<AnthropicAttachmentTransportResult> {
+    if (this.endpoint) {
+      return {
+        type: 'metadata_only',
+        reason: `${providerLabel(this.provider)} cannot read attached files yet.`,
+      };
+    }
     if (!attachment.providerReadable) {
       return {
         type: 'metadata_only',
@@ -5964,7 +6071,12 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
       }
 
       pending.phase = 'ready';
-      const error = runtimeFailure('anthropic', cause, args.signal);
+      const error = runtimeFailure(
+        this.provider,
+        cause,
+        args.signal,
+        this.apiKey,
+      );
       const aborted = error.code === 'aborted';
       const result: AgentTurnResult = {
         status: aborted
@@ -6054,14 +6166,19 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
       // to runtime state (also important for proxy/client implementations that
       // retain the params object until serialization).
       messages: [...state.messages],
-      system: state.system,
+      // Prompt caching. Every tool-loop step resends tools, system and history.
+      // Each step reads the previous step's prefix instead of paying full
+      // input price again.
+      ...optionalMessageParams(
+        state.system,
+        this.reasoningEffort,
+        this.endpoint?.capabilities ?? ANTHROPIC_CAPABILITIES,
+      ),
       tools,
       tool_choice: {
         type: 'auto',
         disable_parallel_tool_use: true,
       },
-      thinking: { type: 'adaptive', display: 'omitted' },
-      output_config: { effort: this.reasoningEffort },
       ...(betas.length > 0 ? { betas } : {}),
       ...(this.fastMode ? { speed: 'fast' } : {}),
       stream: true,
@@ -6152,13 +6269,46 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
             signal,
           );
         } catch (cause) {
-          throw new ProviderRequestFailure('anthropic', cause);
+          throw new ProviderRequestFailure(this.provider, cause);
         }
         // A consumer can abort while handling the final post-stream event.
         // Never expose tool calls or approvals from a response after that turn
         // has been stopped.
         throwIfAborted(signal);
         state.lastResponseId = summary.message.id;
+
+        if (
+          summary.message.stop_reason === 'max_tokens' &&
+          !state.outputLimitRecoveryUsed
+        ) {
+          state.outputLimitRecoveryUsed = true;
+          if (summary.text) {
+            state.accumulatedText += `${summary.text}\n\n`;
+            yield {
+              type: 'text_delta',
+              responseId: summary.message.id,
+              delta: '\n\n',
+            };
+          }
+          appendAnthropicUserText(
+            state.messages,
+            OUTPUT_LIMIT_RECOVERY_INSTRUCTION,
+          );
+          // Tell the editor why more, smaller approvals are about to follow.
+          yield {
+            type: 'activity',
+            responseId: summary.message.id,
+            activity: {
+              id: `output-limit-retry:${summary.message.id}`,
+              kind: 'continuation',
+              status: 'completed',
+              label: OUTPUT_LIMIT_RETRY_LABEL,
+            },
+          };
+          state.nextContinuation += 1;
+          continue;
+        }
+
         state.accumulatedText += summary.text;
         state.messages.push(anthropicAssistantMessage(summary.message));
 
@@ -6170,8 +6320,8 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
             code: 'incomplete',
             message:
               summary.message.stop_reason === 'max_tokens'
-                ? 'The response stopped after reaching its output limit.'
-                : 'The conversation exceeded this model’s context window.',
+                ? OUTPUT_LIMIT_ERROR_MESSAGE
+                : CONTEXT_WINDOW_ERROR_MESSAGE,
             retryable: true,
           };
           const result: AgentTurnResult = {
@@ -6197,7 +6347,7 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
             code: 'api_error',
             message: explanation?.trim()
               ? redactAndTruncateErrorMessage(explanation)
-              : 'Anthropic declined this request.',
+              : `${providerLabel(this.provider)} declined this request.`,
             retryable: false,
           };
           const result: AgentTurnResult = {
@@ -6222,14 +6372,16 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
         if (summary.toolUses.length === 0) {
           if (summary.message.stop_reason === 'tool_use') {
             throw new Error(
-              'Anthropic stopped for tool use without returning a tool call.',
+              `${providerLabel(this.provider)} stopped for tool use without returning a tool call.`,
             );
           }
           if (
             summary.message.stop_reason !== 'end_turn' &&
             summary.message.stop_reason !== 'stop_sequence'
           ) {
-            throw new Error('Anthropic ended without a terminal stop reason.');
+            throw new Error(
+              `${providerLabel(this.provider)} ended without a terminal stop reason.`,
+            );
           }
 
           const result: AgentTurnResult = {
@@ -6483,7 +6635,7 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
       yield { type: 'turn_completed', result };
       return result;
     } catch (cause) {
-      const error = runtimeFailure('anthropic', cause, signal);
+      const error = runtimeFailure(this.provider, cause, signal, this.apiKey);
       const aborted = error.code === 'aborted';
       const result: AgentTurnResult = {
         status: aborted
@@ -6774,7 +6926,9 @@ export class AnthropicAgentRuntime implements AgentRuntimeHandle {
 }
 
 export function createAgentRuntime(
-  config: AgentRuntimeConfig & { provider: 'anthropic' },
+  config: AgentRuntimeConfig & {
+    provider: Exclude<AgentProvider, 'openai'>;
+  },
 ): AgentRuntimeHandle;
 export function createAgentRuntime(
   config: AgentRuntimeConfig & { provider?: 'openai' },
@@ -6785,7 +6939,7 @@ export function createAgentRuntime(
 export function createAgentRuntime(
   config: AgentRuntimeConfig,
 ): AgentRuntimeHandle {
-  return config.provider === 'anthropic'
-    ? new AnthropicAgentRuntime(config)
-    : new AgentRuntime(config);
+  return config.provider === undefined || config.provider === 'openai'
+    ? new AgentRuntime(config)
+    : new AnthropicAgentRuntime(config);
 }

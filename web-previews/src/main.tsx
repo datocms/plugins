@@ -1,23 +1,18 @@
-import { connect } from 'datocms-plugin-sdk';
-import ConfigScreen from './entrypoints/ConfigScreen';
-import SidebarFrame from './entrypoints/SidebarFrame';
-import SidebarPanel from './entrypoints/SidebarPanel';
-import { render } from './utils/render';
+// The kit stylesheet loads first, thus the CSS modules of the plugin come
+// after it and win at the same specificity
 import 'datocms-react-ui/styles.css';
-import { library } from '@fortawesome/fontawesome-svg-core';
-import { fas } from '@fortawesome/free-solid-svg-icons';
-import { IconPickerModal } from './entrypoints/ConfigScreen/IconPickerInput/IconPickerModal';
-import Inspector from './entrypoints/Inspector';
-import InspectorLoading from './entrypoints/InspectorLoading';
-import WrongEnvironmentPanel from './entrypoints/WrongEnvironmentPanel';
+import { connect } from 'datocms-plugin-sdk';
 import {
   getVisualEditingFrontends,
   normalizeParameters,
   type Parameters,
 } from './types';
+import { mount } from './utils/mount';
 import { readSidebarWidth } from './utils/persistedWidth';
 
-library.add(fas);
+// The screens load on demand (see utils/mount.ts), each in its own frame.
+// Keep the imports of this file to what the hooks below need: the CMS runs
+// them in a hidden frame at every load, and that frame draws nothing.
 
 connect({
   mainNavigationTabs(ctx) {
@@ -34,7 +29,7 @@ connect({
     return visualEditingFrontends.length > 0
       ? [
           {
-            label: 'Visual',
+            label: 'Visual Editing',
             icon: 'eye',
             pointsTo: {
               inspectorId: 'visual',
@@ -45,7 +40,7 @@ connect({
       : [];
   },
   renderConfigScreen(ctx) {
-    render(<ConfigScreen ctx={ctx} />);
+    mount(import('./entrypoints/ConfigScreen'), ctx);
   },
   itemFormSidebarPanels(_itemType, ctx) {
     const { previewLinksSidebarPanel } = normalizeParameters(
@@ -60,14 +55,40 @@ connect({
     return [
       {
         id: 'webPreviews',
-        label: 'Related website pages',
+        label: 'Preview links',
         startOpen: previewLinksSidebarPanel.startOpen,
-        placement: ['before', 'links'],
+        placement: ['after', 'info'],
       },
     ];
   },
   renderItemFormSidebarPanel(_sidebarPanelId, ctx) {
-    render(<SidebarPanel ctx={ctx} />);
+    // The first save of a record starts the panel again: no frontend
+    // answered for the unsaved record, so the links of the saved record load
+    // with their spinner
+    mount(import('./entrypoints/SidebarPanel'), ctx, {
+      key: ctx.item ? 'saved' : 'new',
+    });
+  },
+  itemFormOutlets(itemType, ctx) {
+    if (itemType.attributes.modular_block) {
+      return [];
+    }
+
+    const { frontends, previewLinksFormOutlet } = normalizeParameters(
+      ctx.plugin.attributes.parameters as Parameters,
+    );
+
+    if (
+      !previewLinksFormOutlet ||
+      !frontends.some((f) => !f.disabled && f.previewLinks)
+    ) {
+      return [];
+    }
+
+    return [{ id: 'webPreviewsLinks', initialHeight: 0 }];
+  },
+  renderItemFormOutlet(_itemFormOutletId, ctx) {
+    mount(import('./entrypoints/FormPreviewLinks'), ctx);
   },
   itemFormSidebars(_itemType, ctx) {
     const { previewLinksSidebar } = normalizeParameters(
@@ -88,24 +109,32 @@ connect({
       },
     ];
   },
+  // The preview sidebar, the Visual tab and the panels of the inspector get
+  // the size of their frame from the host: no auto-resizer
   renderItemFormSidebar(_sidebarId, ctx) {
-    render(<SidebarFrame ctx={ctx} />);
+    // As the panel, it starts again on the first save of the record
+    mount(import('./entrypoints/SidebarFrame'), ctx, {
+      noAutoResizer: true,
+      key: ctx.item ? 'saved' : 'new',
+    });
   },
   renderInspector(_inspectorId, ctx) {
-    render(<Inspector ctx={ctx} />);
+    mount(import('./entrypoints/Inspector'), ctx, { noAutoResizer: true });
   },
   renderInspectorPanel(panelId, ctx) {
     switch (panelId) {
       case 'CONTENT_COMING_FROM_WRONG_ENVIRONMENT':
-        return render(<WrongEnvironmentPanel ctx={ctx} />);
+        return mount(import('./entrypoints/WrongEnvironmentPanel'), ctx, {
+          noAutoResizer: true,
+        });
+      case 'WEBSITE_NOT_CONNECTED':
+        return mount(import('./entrypoints/NotConnectedPanel'), ctx, {
+          noAutoResizer: true,
+        });
       default:
-        return render(<InspectorLoading ctx={ctx} />);
-    }
-  },
-  renderModal(modalId, ctx) {
-    switch (modalId) {
-      case 'iconPicker':
-        return render(<IconPickerModal ctx={ctx} />);
+        return mount(import('./entrypoints/InspectorLoading'), ctx, {
+          noAutoResizer: true,
+        });
     }
   },
 });

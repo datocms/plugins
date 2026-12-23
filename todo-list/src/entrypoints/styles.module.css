@@ -1,29 +1,56 @@
+/* Placement only, plus the text of a task. The kit components draw
+   themselves, and the kit styles the native checkbox. */
+
+/* The grips of the tasks sit in the gutter at the left of the cards. The
+   space at the bottom keeps the shadow of the last card inside the frame. */
 .root {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 8px;
+  margin-left: var(--DragHandle-gutter);
+  padding-bottom: var(--spacing-s);
 }
 
-.newRow {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-.list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
+/* A task: the drop line is absolute in it */
 .item {
-  display: grid;
-  grid-template-columns: 1fr auto auto auto auto;
-  gap: 6px;
-  align-items: center;
+  position: relative;
 }
 
+/* The checkbox and the text of a task: a click on the text also ticks it */
+.task {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+/* The text of a task. The strike is always there, clear until the task is
+   done, so a tick strikes the text with a quick fade */
+.text {
+  text-decoration: line-through;
+  text-decoration-color: transparent;
+  transition:
+    color 150ms var(--ease-out),
+    text-decoration-color 150ms var(--ease-out);
+}
+
+/* A completed task keeps its text, struck and subtle */
+.completedText {
+  color: var(--color--ink-subtle);
+  text-decoration-color: currentColor;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .text {
+    transition: none;
+  }
+}
+
+/* The input of a task while the user writes it fills the row */
+.editor {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The completed tasks, under the open ones */
 .completed {
-  margin-top: 8px;
+  margin-top: var(--spacing-l);
 }

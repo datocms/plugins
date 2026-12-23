@@ -1,4 +1,5 @@
 import { createMD5 } from 'hash-wasm';
+import { streamingCopyUrl } from '../import/dump/format';
 import { throwIfAborted } from './exportRuntime';
 import type { ExportWorkspace } from './exportWorkspace';
 
@@ -7,12 +8,16 @@ export const ASSET_DOWNLOAD_MAX_ATTEMPTS = 4;
 const RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 const RETRY_BASE_DELAY_MS = 500;
 const MAX_RETRY_DELAY_MS = 60_000;
+/** The answer of a project that does not hand out original video files. */
+const NO_ORIGINAL_VIDEOS = 422;
 
 export class AssetDownloadError extends Error {
   constructor(
     message: string,
     readonly retryable = false,
     readonly retryAfterMs?: number,
+    /** The HTTP status that refused the download, if one did. */
+    readonly status?: number,
   ) {
     super(message);
     this.name = 'AssetDownloadError';
@@ -142,6 +147,7 @@ async function downloadAttempt(
         `HTTP ${response.status} while downloading asset`,
         RETRYABLE_STATUSES.has(response.status),
         retryAfterMs(response.headers.get('Retry-After')),
+        response.status,
       );
     }
     await writeAssetBody(response, target, resetIdleTimeout, options);
@@ -203,4 +209,67 @@ export async function downloadAssetFile(
     }
   }
   throw new AssetDownloadError('Asset download exhausted its retry attempts');
+}
+
+/** What downloading an upload's file needs of the upload. */
+export type AssetSource = {
+  url: string;
+  filename: string;
+  size: number | null;
+  md5: string | null;
+  mux_playback_id: string | null;
+  mux_mp4_highest_res: string | null;
+};
+
+/**
+ * Downloads an asset's original file into the workspace file `name`, checked
+ * against its size and MD5. A project that blocks the URLs of original videos
+ * refuses those: the video's streaming copy is downloaded instead. It is
+ * another encoding of the same video, so it has neither the size nor the MD5
+ * of the upload, and they are not compared.
+ */
+export async function downloadAsset(
+  asset: AssetSource,
+  workspace: ExportWorkspace,
+  name: string,
+  signal?: AbortSignal,
+): Promise<{ file: File; streamingCopy: boolean }> {
+  try {
+    const file = await downloadAssetFile(
+      originalFileUrl(asset.url),
+      workspace,
+      name,
+      { signal, expectedBytes: asset.size, md5: asset.md5 },
+    );
+    return { file, streamingCopy: false };
+  } catch (error) {
+    if (
+      !(error instanceof AssetDownloadError) ||
+      error.status !== NO_ORIGINAL_VIDEOS
+    )
+      throw error;
+  }
+  const blocked = `The project blocks the original file of the video ${asset.filename}`;
+  const unblock =
+    'Turn off “Block serving URLs for raw video assets” in the project’s Asset CDN settings to export the original';
+  const copy = streamingCopyUrl(asset);
+  if (!copy)
+    throw new AssetDownloadError(
+      `${blocked}, and the video has no streaming copy to export instead. ${unblock}`,
+    );
+  try {
+    const file = await downloadAssetFile(copy, workspace, name, { signal });
+    return { file, streamingCopy: true };
+  } catch (error) {
+    throwIfAborted(signal);
+    throw new AssetDownloadError(
+      `${blocked}, and its streaming copy could not be downloaded (${error instanceof Error ? error.message : String(error)}). ${unblock}`,
+    );
+  }
+}
+
+/** What the final notice says about videos exported as their streaming copy. */
+export function streamingCopiesNote(count: number): string {
+  if (!count) return '';
+  return ` ${count === 1 ? '1 video was exported as its' : `${count} videos were exported as their`} streaming copy, because the project blocks original video files.`;
 }

@@ -1,4 +1,5 @@
-import { AltTextProviderError } from './errors';
+import { AltTextProviderError, isAltTextProviderError } from './errors';
+import { listOpenAIModels } from './modelDiscovery';
 import {
   asRecord,
   fetchProviderJson,
@@ -41,6 +42,47 @@ function reasoningEffortForModel(
   const major = Number(version[1]);
   const minor = Number(version[2] ?? 0);
   return major > 5 || minor >= 1 ? 'none' : 'minimal';
+}
+
+type ReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high';
+
+const REASONING_EFFORTS: ReasoningEffort[] = [
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+];
+
+/**
+ * The effort each model accepted after rejecting the guessed one, so a run
+ * over many images asks for it once
+ */
+const acceptedEffortByModel = new Map<string, ReasoningEffort>();
+
+/**
+ * The lowest effort OpenAI lists when it rejects the one sent, or undefined
+ * when the failure is about something else. Newer models drop efforts that
+ * older ones of the same family accept, so the guess from the model name can
+ * miss.
+ */
+function supportedEffortAfterRejection(
+  error: unknown,
+  sent: string,
+): ReasoningEffort | undefined {
+  if (
+    !isAltTextProviderError(error) ||
+    error.status !== 400 ||
+    !error.message.includes(`'${sent}' is not supported`)
+  ) {
+    return undefined;
+  }
+
+  const listed = error.message.match(/supported values are:?([^.]*)/i)?.[1];
+  const supported = listed
+    ? REASONING_EFFORTS.filter((effort) => listed.includes(`'${effort}'`))
+    : [];
+  return supported.find((effort) => effort !== sent) ?? 'low';
 }
 
 function readableState(value: string): string {
@@ -260,6 +302,33 @@ export function extractOpenAIAltText(payload: unknown): string {
   return outputText || extractLegacyChoice(response);
 }
 
+// OpenAI answers a rejected key (expired, revoked, out of credit) on
+// /responses without a CORS header, so the browser only sees a failed request
+// and the plugin would report a network problem. The model list sends the
+// header, so after a failed request ask it why: an auth or quota answer
+// replaces the network error.
+async function explainBlockedFailure(
+  error: unknown,
+  apiKey: string,
+  baseUrl: string,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  if (!isAltTextProviderError(error) || error.code !== 'network') {
+    return error;
+  }
+  try {
+    await listOpenAIModels(apiKey, signal, baseUrl);
+  } catch (probeError) {
+    if (
+      isAltTextProviderError(probeError) &&
+      (probeError.code === 'auth' || probeError.code === 'quota')
+    ) {
+      return probeError;
+    }
+  }
+  return error;
+}
+
 export default class OpenAIProvider implements AltTextProvider {
   public readonly id = 'openai' as const;
   private readonly apiKey: string;
@@ -297,24 +366,40 @@ export default class OpenAIProvider implements AltTextProvider {
     if (this.maxOutputTokens !== undefined) {
       body.max_output_tokens = this.maxOutputTokens;
     }
-    const reasoningEffort = reasoningEffortForModel(this.model);
-    if (reasoningEffort) {
-      body.reasoning = { effort: reasoningEffort };
-    }
-
-    const payload = await fetchProviderJson(
-      this.id,
-      joinApiUrl(this.baseUrl, 'responses'),
-      {
+    const reasoningEffort =
+      acceptedEffortByModel.get(this.model) ??
+      reasoningEffortForModel(this.model);
+    const request = (effort: string | undefined) =>
+      fetchProviderJson(this.id, joinApiUrl(this.baseUrl, 'responses'), {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${this.apiKey}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(body),
+        body: JSON.stringify(
+          effort ? { ...body, reasoning: { effort } } : body,
+        ),
         signal: prepared.signal,
-      },
-    );
+      });
+
+    let payload: unknown;
+    try {
+      payload = await request(reasoningEffort);
+    } catch (error) {
+      const supported = reasoningEffort
+        ? supportedEffortAfterRejection(error, reasoningEffort)
+        : undefined;
+      if (!supported) {
+        throw await explainBlockedFailure(
+          error,
+          this.apiKey,
+          this.baseUrl,
+          prepared.signal,
+        );
+      }
+      payload = await request(supported);
+      acceptedEffortByModel.set(this.model, supported);
+    }
 
     validateOpenAIResponse(payload);
     return finalizeAltText(this.id, extractOpenAIAltText(payload));

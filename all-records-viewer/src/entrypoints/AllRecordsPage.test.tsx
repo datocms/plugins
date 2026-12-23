@@ -5,13 +5,12 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import type { RenderPageCtx } from 'datocms-plugin-sdk';
-import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BulkJobResult } from '../operations/types';
 import type { RawField } from '../presentation/fields';
-import type { RawUpload } from '../presentation/previews';
 import type { RawItem, RawItemType } from '../types';
 import AllRecordsPage from './AllRecordsPage';
 
@@ -39,40 +38,13 @@ vi.mock('@datocms/cma-client-browser', () => ({
   }),
 }));
 
-vi.mock('datocms-react-ui', () => ({
-  Canvas: ({ children }: { children: ReactNode }) => children,
-  CaretDownIcon: () => null,
-  CaretUpIcon: () => null,
-  Dropdown: ({
-    children,
-    renderTrigger,
-  }: {
-    children: ReactNode;
-    renderTrigger: (args: { open: boolean; onClick: () => void }) => ReactNode;
-  }) => (
-    <>
-      {renderTrigger({ open: false, onClick: () => undefined })}
-      {children}
-    </>
-  ),
-  DropdownMenu: ({ children }: { children: ReactNode }) => children,
-  DropdownOption: ({
-    active,
-    children,
-    onClick,
-  }: {
-    active?: boolean;
-    children: ReactNode;
-    onClick: () => void;
-  }) => (
-    <button type="button" aria-pressed={active} onClick={onClick}>
-      {children}
-    </button>
-  ),
-}));
-
+// The page renders its own Canvas: the ctx has what Canvas reads
 function buildCtx(overrides: Record<string, unknown> = {}): RenderPageCtx {
   return {
+    mode: 'renderPage',
+    cssDesignTokens: {},
+    colorScheme: 'light',
+    bodyPadding: [0, 0, 0, 0],
     location: { pathname: '', search: '', hash: '' },
     environment: 'main',
     isEnvironmentPrimary: true,
@@ -83,6 +55,7 @@ function buildCtx(overrides: Record<string, unknown> = {}): RenderPageCtx {
       id: 'site-1',
       type: 'site',
       attributes: {
+        internal_domain: 'acme.admin.datocms.com',
         locales: ['en'],
         timezone: 'UTC',
         imgix_host: null,
@@ -103,8 +76,13 @@ function buildCtx(overrides: Record<string, unknown> = {}): RenderPageCtx {
     plugin: { id: 'plugin-1' },
     navigateTo: vi.fn(),
     loadItemTypeFields: vi.fn().mockResolvedValue([]),
+    // No presentation: each row shows "Record <id>"
+    loadItemPresentationInfo: vi.fn(async (items: unknown[]) =>
+      items.map(() => null),
+    ),
     alert: vi.fn(),
     notice: vi.fn(),
+    customToast: vi.fn(),
     openConfirm: vi.fn(),
     openModal: vi.fn(),
     ...overrides,
@@ -139,7 +117,8 @@ function item(id: string): RawItem {
       item_type: { data: { id: 'model-1', type: 'item_type' } },
     },
     meta: {
-      status: 'published',
+      // Published, with changes: Publish and Unpublish both apply
+      status: 'updated',
       created_at: '2026-01-01T00:00:00Z',
       updated_at: '2026-01-02T00:00:00Z',
       is_current_version_valid: true,
@@ -153,6 +132,7 @@ function titleField(): RawField {
     id: 'title-field',
     type: 'field',
     attributes: {
+      label: 'Title',
       api_key: 'title',
       field_type: 'string',
       localized: false,
@@ -193,6 +173,12 @@ function mockRecords(records: readonly RawItem[]): void {
   });
 }
 
+function records(count: number): RawItem[] {
+  return Array.from({ length: count }, (_, index) =>
+    item(`record-${index + 1}`),
+  );
+}
+
 function buildOperationCtx(
   overrides: Record<string, unknown> = {},
 ): RenderPageCtx {
@@ -225,15 +211,26 @@ function deferred<T>() {
 
 const UI_WAIT_OPTIONS = { timeout: 10_000 };
 
+// The row checkbox is named by the first cell of the row: the title, or
+// "Record <id>" for a record without one. Label queries are faster than
+// role queries on pages of 200 rows.
+function recordCheckbox(id: string): HTMLElement {
+  return screen.getByLabelText(`Record ${id}`, { selector: 'input' });
+}
+
+function queryRecordCheckbox(id: string): HTMLElement | null {
+  return screen.queryByLabelText(`Record ${id}`, { selector: 'input' });
+}
+
+function rowCheckboxes(): HTMLElement[] {
+  return screen.getAllByLabelText(/^Record /, { selector: 'input' });
+}
+
+// The table is ready when its rows can be selected: no load, presentation
+// or action is running
 function requireReadyRecordCheckbox(id: string): HTMLElement {
-  const checkbox = screen.getByRole('checkbox', {
-    name: `Select record ${id}`,
-  });
+  const checkbox = recordCheckbox(id);
   expect(checkbox).toBeEnabled();
-  expect(screen.getByRole('table', { name: 'All records' })).toHaveAttribute(
-    'aria-busy',
-    'false',
-  );
   return checkbox;
 }
 
@@ -241,10 +238,17 @@ async function readyRecordCheckbox(id: string): Promise<HTMLElement> {
   return waitFor(() => requireReadyRecordCheckbox(id), UI_WAIT_OPTIONS);
 }
 
-async function readyButton(name: string): Promise<HTMLElement> {
+// A button disabled with a reason keeps its focus: it has aria-disabled
+// instead of the disabled attribute
+function expectActionable(button: HTMLElement): void {
+  expect(button).toBeEnabled();
+  expect(button).not.toHaveAttribute('aria-disabled', 'true');
+}
+
+async function readyButton(name: string | RegExp): Promise<HTMLElement> {
   return waitFor(() => {
     const button = screen.getByRole('button', { name });
-    expect(button).toBeEnabled();
+    expectActionable(button);
     return button;
   }, UI_WAIT_OPTIONS);
 }
@@ -261,19 +265,42 @@ async function clickReadyRecordCheckbox(id: string): Promise<void> {
 async function clickReadyButton(name: string | RegExp): Promise<void> {
   await waitFor(() => {
     const button = screen.getByRole('button', { name });
-    expect(button).toBeEnabled();
+    expectActionable(button);
     fireEvent.click(button);
   }, UI_WAIT_OPTIONS);
+}
+
+// The triggers of the menus open on mouse down
+async function openReadyMenu(name: string): Promise<void> {
+  await waitFor(() => {
+    const trigger = screen.getByRole('button', { name });
+    expectActionable(trigger);
+    fireEvent.mouseDown(trigger);
+  }, UI_WAIT_OPTIONS);
+}
+
+async function pickMenuOption(name: string): Promise<void> {
+  fireEvent.mouseDown(
+    await screen.findByRole('menuitem', { name }, UI_WAIT_OPTIONS),
+  );
 }
 
 async function selectAllMatching(count: number): Promise<void> {
   await clickReadyRecordCheckbox('record-1');
   await screen.findByText('1 record selected', undefined, UI_WAIT_OPTIONS);
-  await clickReadyButton('Select all matching records');
+  // No filter is on: the button offers all the records
+  await clickReadyButton(`Select all ${count} records`);
   await screen.findByText(
     `${count} records selected`,
     undefined,
     UI_WAIT_OPTIONS,
+  );
+}
+
+// The bar slides out: it leaves the page once its transition ends
+async function expectNoSelectionBar(): Promise<void> {
+  await waitFor(() =>
+    expect(screen.queryByText(/records? selected$/)).not.toBeInTheDocument(),
   );
 }
 
@@ -313,9 +340,13 @@ describe('AllRecordsPage states', () => {
     render(<AllRecordsPage ctx={buildCtx()} />);
 
     expect(
-      screen.getByRole('heading', { name: 'API access required' }),
+      screen.getByRole('heading', {
+        level: 1,
+        name: 'This page needs a permission',
+      }),
     ).toBeInTheDocument();
     expect(screen.getByText(/Current user access token/)).toBeInTheDocument();
+    expect(cmaMocks.rawList).not.toHaveBeenCalled();
   });
 
   it('shows a dedicated state when the environment has no record models', () => {
@@ -326,12 +357,166 @@ describe('AllRecordsPage states', () => {
     );
 
     expect(
-      screen.getByRole('heading', { name: 'No record models' }),
+      screen.getByRole('heading', { level: 1, name: 'All records' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/There are no models yet/)).toBeInTheDocument();
+  });
+
+  it('shows the overview when there are no records, and no results for a filter', async () => {
+    const ctx = buildOperationCtx();
+    const { rerender } = render(<AllRecordsPage ctx={ctx} />);
+
+    expect(
+      await screen.findByText(/show here once they are created/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'All records' }),
+    ).toBeInTheDocument();
+
+    rerender(
+      <AllRecordsPage
+        ctx={buildCtx({
+          ...ctx,
+          location: { pathname: '', search: '?model=model-1', hash: '' },
+        })}
+      />,
+    );
+
+    expect(
+      await screen.findByText('Nothing matches the filter.'),
+    ).toBeInTheDocument();
+    // The title bar stays, so the filters can change
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'All records' }),
     ).toBeInTheDocument();
   });
 
+  it('keeps the title bar while the list loads for other filters', async () => {
+    const ctx = buildOperationCtx();
+    const ctxAt = (search: string) =>
+      buildCtx({ ...ctx, location: { pathname: '', search, hash: '' } });
+    const noResults = 'Nothing matches the filter.';
+    const { rerender } = render(<AllRecordsPage ctx={ctxAt('?query=zzz')} />);
+    await screen.findByText(noResults, undefined, UI_WAIT_OPTIONS);
+    // No matches to order: the count is plain
+    expect(screen.getByText('0 records')).toBeInTheDocument();
+    const toggle = screen.getByRole('search', { name: 'Records' });
+
+    // From no results to another filter: the old result is not of the new
+    // filter, thus the list loads instead of saying "no results"
+    const otherFilter = deferred<unknown>();
+    cmaMocks.rawList.mockImplementation(() => otherFilter.promise);
+    rerender(<AllRecordsPage ctx={ctxAt('?status=draft')} />);
+
+    expect(toggle).toBeInTheDocument();
+    expect(screen.queryByText(noResults)).not.toBeInTheDocument();
+    expect(screen.getByText('Loading the records')).toBeInTheDocument();
+    await act(async () => {
+      otherFilter.resolve({ data: [], meta: { total_count: 0 } });
+    });
+    expect(await screen.findByText(noResults)).toBeInTheDocument();
+
+    // From no results to no filter: the overview never replaces the page
+    // while the records load
+    const noFilter = deferred<unknown>();
+    cmaMocks.rawList.mockImplementation(() => noFilter.promise);
+    rerender(<AllRecordsPage ctx={ctxAt('')} />);
+
+    expect(toggle).toBeInTheDocument();
+    expect(
+      screen.queryByText(/show here once they are created/),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText('Loading the records')).toBeInTheDocument();
+    await act(async () => {
+      noFilter.resolve({ data: [item('record-1')], meta: { total_count: 1 } });
+    });
+    expect(await readyRecordCheckbox('record-1')).toBeInTheDocument();
+    expect(toggle).toBeInTheDocument();
+  });
+
+  it('keeps a search row of the URL open when the user empties it', async () => {
+    mockRecords([item('record-1')]);
+    const navigateTo = vi.fn();
+    const ctxAt = (search: string) =>
+      buildCtx({
+        currentUserAccessToken: 'user-token',
+        itemTypes: { 'model-1': model() },
+        navigateTo,
+        location: { pathname: '', search, hash: '' },
+      });
+    const { rerender } = render(<AllRecordsPage ctx={ctxAt('?query=old')} />);
+    const search = within(
+      await screen.findByRole('search', { name: 'Records' }, UI_WAIT_OPTIONS),
+    ).getByRole('textbox');
+
+    fireEvent.change(search, { target: { value: '' } });
+    await waitFor(() =>
+      expect(navigateTo).toHaveBeenCalledWith(
+        '/editor/p/plugin-1/pages/all-records',
+      ),
+    );
+    rerender(<AllRecordsPage ctx={ctxAt('')} />);
+
+    // The user is still typing in it
+    expect(search).toBeInTheDocument();
+    expect(search).toHaveValue('');
+  });
+
+  it('shows the search row with no search, and its ✕ clears the search', async () => {
+    mockRecords([item('record-1')]);
+    const navigateTo = vi.fn();
+    render(
+      <AllRecordsPage
+        ctx={buildCtx({
+          currentUserAccessToken: 'user-token',
+          itemTypes: { 'model-1': model() },
+          navigateTo,
+          location: { pathname: '', search: '?query=old', hash: '' },
+        })}
+      />,
+    );
+    const search = within(
+      await screen.findByRole('search', { name: 'Records' }, UI_WAIT_OPTIONS),
+    ).getByRole('textbox');
+
+    fireEvent.click(
+      within(screen.getByRole('search', { name: 'Records' })).getByRole(
+        'button',
+        { name: 'Clear' },
+      ),
+    );
+
+    await waitFor(() =>
+      expect(navigateTo).toHaveBeenCalledWith(
+        '/editor/p/plugin-1/pages/all-records',
+      ),
+    );
+    // The row stays, empty
+    expect(search).toBeInTheDocument();
+    expect(search).toHaveValue('');
+  });
+
+  it('writes the trimmed search to the URL 300 ms after the last change', async () => {
+    mockRecords([item('record-1')]);
+    const ctx = buildOperationCtx();
+    render(<AllRecordsPage ctx={ctx} />);
+
+    const search = within(
+      await screen.findByRole('search', { name: 'Records' }, UI_WAIT_OPTIONS),
+    ).getByRole('textbox');
+    fireEvent.change(search, { target: { value: '  term ' } });
+
+    expect(search).toHaveValue('  term ');
+    expect(ctx.navigateTo).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(ctx.navigateTo).toHaveBeenCalledWith(
+        '/editor/p/plugin-1/pages/all-records?query=term',
+      ),
+    );
+  });
+
   it('does not let a stale debounced value overwrite URL-driven search', async () => {
-    vi.useFakeTimers();
+    mockRecords([item('record-1')]);
     const navigateTo = vi.fn();
     const itemTypes = { 'model-1': model() };
     const initialCtx = buildCtx({
@@ -341,7 +526,10 @@ describe('AllRecordsPage states', () => {
       location: { pathname: '', search: '?query=old', hash: '' },
     });
     const { rerender } = render(<AllRecordsPage ctx={initialCtx} />);
+    // A search in the URL keeps the filter row open
+    await screen.findByRole('search', { name: 'Records' }, UI_WAIT_OPTIONS);
 
+    vi.useFakeTimers();
     navigateTo.mockClear();
     rerender(
       <AllRecordsPage
@@ -359,16 +547,16 @@ describe('AllRecordsPage states', () => {
       await Promise.resolve();
     });
 
-    expect(screen.getByRole('textbox', { name: 'Search records' })).toHaveValue(
-      'new',
-    );
+    expect(
+      within(screen.getByRole('search', { name: 'Records' })).getByRole(
+        'textbox',
+      ),
+    ).toHaveValue('new');
     expect(navigateTo).not.toHaveBeenCalled();
   });
 
   it('retains off-page records when selecting the current page', async () => {
-    mockRecords(
-      Array.from({ length: 100 }, (_, index) => item(`record-${index + 1}`)),
-    );
+    mockRecords(records(100));
     const navigateTo = vi.fn();
     const itemTypes = { 'model-1': model() };
     const firstCtx = buildCtx({
@@ -393,11 +581,10 @@ describe('AllRecordsPage states', () => {
     );
 
     await readyRecordCheckbox('record-51');
-    fireEvent.click(
-      screen.getByRole('checkbox', {
-        name: 'Select all records on this page',
-      }),
-    );
+    expect(
+      screen.getByRole('button', { name: 'Go to page 2' }),
+    ).toHaveAttribute('aria-current', 'page');
+    fireEvent.click(screen.getByLabelText('Select all records on this page'));
     expect(screen.getByText('51 records selected')).toBeInTheDocument();
   });
 
@@ -427,12 +614,11 @@ describe('AllRecordsPage states', () => {
       />,
     );
 
-    await waitFor(() =>
-      expect(screen.queryByText('1 record selected')).not.toBeInTheDocument(),
-    );
+    await expectNoSelectionBar();
   });
 
   it('disables metadata sorting while relevance search is active', async () => {
+    mockRecords([item('record-1')]);
     render(
       <AllRecordsPage
         ctx={buildCtx({
@@ -443,21 +629,25 @@ describe('AllRecordsPage states', () => {
       />,
     );
 
+    await readyRecordCheckbox('record-1');
+    expect(screen.getByText('Last update')).toBeInTheDocument();
     expect(
-      await screen.findByRole('button', { name: 'Last update' }),
-    ).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Last update' })).toHaveAttribute(
-      'title',
-      'Sorting is unavailable while searching',
-    );
+      screen.queryByRole('button', { name: 'Last update' }),
+    ).not.toBeInTheDocument();
+    // The order of a search shows in the count, not in a notice
+    expect(
+      await screen.findByText('1 record, best matches first'),
+    ).toBeInTheDocument();
   });
 
   it('navigates from default Last update DESC to ASC and continues toggling', async () => {
+    mockRecords([item('record-1')]);
     const ctx = buildOperationCtx({
       location: { pathname: '', search: '?model=model-1', hash: '' },
     });
     const { rerender } = render(<AllRecordsPage ctx={ctx} />);
-    await clickReadyButton(/^Last update\s*▼$/);
+    await readyRecordCheckbox('record-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Last update' }));
     expect(ctx.navigateTo).toHaveBeenLastCalledWith(
       '/editor/p/plugin-1/pages/all-records?model=model-1&orderBy=_updated_at_ASC',
     );
@@ -474,7 +664,8 @@ describe('AllRecordsPage states', () => {
         })}
       />,
     );
-    await clickReadyButton(/^Last update\s*▲$/);
+    await readyRecordCheckbox('record-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Last update' }));
     expect(ctx.navigateTo).toHaveBeenLastCalledWith(
       '/editor/p/plugin-1/pages/all-records?model=model-1&orderBy=_updated_at_DESC',
     );
@@ -491,7 +682,8 @@ describe('AllRecordsPage states', () => {
         })}
       />,
     );
-    await clickReadyButton(/^Last update\s*▼$/);
+    await readyRecordCheckbox('record-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Last update' }));
     expect(ctx.navigateTo).toHaveBeenLastCalledWith(
       '/editor/p/plugin-1/pages/all-records?model=model-1&orderBy=_updated_at_ASC',
     );
@@ -551,6 +743,7 @@ describe('AllRecordsPage states', () => {
   });
 
   it('stores global Model and Status header sorting in the page URL', async () => {
+    mockRecords([item('record-1')]);
     const navigateTo = vi.fn();
     render(
       <AllRecordsPage
@@ -562,9 +755,8 @@ describe('AllRecordsPage states', () => {
       />,
     );
 
-    const modelHeader = await screen.findByRole('button', { name: 'Model' });
-    await waitFor(() => expect(modelHeader).toBeEnabled());
-    fireEvent.click(modelHeader);
+    await readyRecordCheckbox('record-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Model' }));
     expect(navigateTo).toHaveBeenLastCalledWith(
       '/editor/p/plugin-1/pages/all-records?orderBy=_model_ASC',
     );
@@ -576,6 +768,7 @@ describe('AllRecordsPage states', () => {
   });
 
   it('does not offer a constant Status sort while status-filtered', async () => {
+    mockRecords([item('record-1')]);
     render(
       <AllRecordsPage
         ctx={buildCtx({
@@ -590,8 +783,60 @@ describe('AllRecordsPage states', () => {
       />,
     );
 
-    await screen.findByRole('table', { name: 'All records' });
+    await readyRecordCheckbox('record-1');
+    // The column header, and the field of the "Status is Published" tile
+    expect(screen.getAllByText('Status')).toHaveLength(2);
+    expect(screen.getByRole('search')).toHaveTextContent('StatusisPublished');
     expect(screen.queryByRole('button', { name: 'Status' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Model' })).toBeInTheDocument();
+  });
+
+  it('edits the filters of the URL in the filter builder', async () => {
+    mockRecords([item('record-1')]);
+    const navigateTo = vi.fn();
+    const filters = JSON.stringify([
+      ['_status', 'eq', 'draft'],
+      ['id', 'eq', null],
+    ]);
+    render(
+      <AllRecordsPage
+        ctx={buildCtx({
+          currentUserAccessToken: 'user-token',
+          itemTypes: { 'model-1': model() },
+          navigateTo,
+          location: {
+            pathname: '',
+            search: `?${new URLSearchParams({ filters })}`,
+            hash: '',
+          },
+        })}
+      />,
+    );
+    await readyRecordCheckbox('record-1');
+    const filtersOfLastNavigation = () => {
+      const [path] = navigateTo.mock.lastCall ?? [''];
+      return JSON.parse(
+        new URL(String(path), 'https://example.com').searchParams.get(
+          'filters',
+        ) ?? '[]',
+      );
+    };
+
+    // A text value reaches the URL when the user leaves its input
+    const id = screen.getByRole('textbox', { name: 'Value of ID' });
+    fireEvent.change(id, { target: { value: ' 42 ' } });
+    fireEvent.blur(id);
+    await waitFor(() =>
+      expect(filtersOfLastNavigation()).toEqual([
+        ['_status', 'eq', 'draft'],
+        ['id', 'eq', '42'],
+      ]),
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Remove the Status filter' }),
+    );
+    expect(filtersOfLastNavigation()).toEqual([['id', 'eq', '42']]);
   });
 
   it('shows a load failure and retries without reloading the plugin', async () => {
@@ -608,26 +853,137 @@ describe('AllRecordsPage states', () => {
     );
 
     expect(
-      await screen.findByRole('heading', { name: 'Could not load records' }),
+      await screen.findByText("Couldn't load the records"),
     ).toBeInTheDocument();
     expect(screen.getByText('Network unavailable')).toBeInTheDocument();
+    expect(screen.getByText('Try again in a moment.')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
 
     await waitFor(() => expect(cmaMocks.rawList).toHaveBeenCalledTimes(2));
     await waitFor(() =>
       expect(
-        screen.queryByRole('heading', { name: 'Could not load records' }),
+        screen.queryByText("Couldn't load the records"),
       ).not.toBeInTheDocument(),
     );
+  });
+
+  it('explains a selection page whose records were deleted, and keeps the selection', async () => {
+    const current = new Map([['record-1', item('record-1')]]);
+    cmaMocks.rawList.mockImplementation((query: MockListQuery) => {
+      const matching = query.filter?.ids
+        ? query.filter.ids.split(',').flatMap((id) => {
+            const record = current.get(id);
+            return record ? [record] : [];
+          })
+        : [...current.values()];
+      return Promise.resolve({
+        data: matching,
+        meta: { total_count: matching.length },
+      });
+    });
+    render(<AllRecordsPage ctx={buildOperationCtx()} />);
+    await clickReadyRecordCheckbox('record-1');
+    await screen.findByText('1 record selected', undefined, UI_WAIT_OPTIONS);
+
+    // Someone else deletes the record
+    current.delete('record-1');
+    await clickReadyButton('Show selection');
+
+    expect(
+      await screen.findByText(
+        "The selected records can't be shown",
+        undefined,
+        UI_WAIT_OPTIONS,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('1 record selected')).toBeInTheDocument();
+    expect(queryRecordCheckbox('record-1')).not.toBeInTheDocument();
+    // The bar offers nothing that would fail on records that are gone
+    for (const name of ['Invert selection', 'Publish', 'Unpublish', 'Delete']) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
+    // The list shows none of them: nothing in the title bar
+    expect(
+      screen.queryByText('Only the selected records'),
+    ).not.toBeInTheDocument();
+    // The area names the way out, as the cross of the bar does
+    expect(
+      screen.getAllByRole('button', { name: 'Clear selection' }),
+    ).toHaveLength(2);
+
+    await clickReadyButton('Hide selection');
+    await screen.findByRole('button', { name: 'Show selection' });
+  });
+
+  it('offers Publish and Unpublish only for the records they apply to', async () => {
+    const draft = item('record-1');
+    draft.meta.status = 'draft';
+    const published = item('record-2');
+    published.meta.status = 'published';
+    mockRecords([draft, published]);
+    render(<AllRecordsPage ctx={buildOperationCtx()} />);
+
+    // A published record has no changes to publish
+    await clickReadyRecordCheckbox('record-2');
+    await readyButton('Unpublish');
+    expect(
+      screen.queryByRole('button', { name: 'Publish' }),
+    ).not.toBeInTheDocument();
+
+    await clickReadyRecordCheckbox('record-1');
+    await screen.findByText('2 records selected', undefined, UI_WAIT_OPTIONS);
+    await readyButton('Publish');
+    await readyButton('Unpublish');
+
+    // A draft is not live: nothing to unpublish
+    await clickReadyRecordCheckbox('record-2');
+    await screen.findByText('1 record selected', undefined, UI_WAIT_OPTIONS);
+    await readyButton('Publish');
+    expect(
+      screen.queryByRole('button', { name: 'Unpublish' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('keeps the rows of Show selection while it loads them again', async () => {
+    mockRecords(records(3));
+    render(<AllRecordsPage ctx={buildOperationCtx()} />);
+    await clickReadyRecordCheckbox('record-1');
+    await clickReadyRecordCheckbox('record-2');
+    await screen.findByText('2 records selected', undefined, UI_WAIT_OPTIONS);
+    await clickReadyButton('Show selection');
+    await readyRecordCheckbox('record-2');
+    expect(queryRecordCheckbox('record-3')).not.toBeInTheDocument();
+    // Every row is selected here: inverting would only clear them
+    expect(
+      screen.queryByRole('button', { name: 'Invert selection' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Publish' })).toBeInTheDocument();
+
+    const reload = deferred<{
+      data: RawItem[];
+      meta: { total_count: number };
+    }>();
+    cmaMocks.rawList.mockImplementationOnce(() => reload.promise);
+    await clickReadyRecordCheckbox('record-1');
+
+    // The record that left the selection goes; the other row stays, locked,
+    // while the selection loads again
+    await waitFor(() =>
+      expect(queryRecordCheckbox('record-1')).not.toBeInTheDocument(),
+    );
+    expect(recordCheckbox('record-2')).toBeDisabled();
+    expect(screen.queryByText('Loading the records')).not.toBeInTheDocument();
+
+    reload.resolve({ data: [item('record-2')], meta: { total_count: 1 } });
+    await readyRecordCheckbox('record-2');
+    expect(screen.getByText('1 record selected')).toBeInTheDocument();
   });
 });
 
 describe('AllRecordsPage large selections', () => {
   it('keeps all matches hidden after reducing page size for a complete same-filter selection', async () => {
-    mockRecords(
-      Array.from({ length: 200 }, (_, index) => item(`record-${index + 1}`)),
-    );
+    mockRecords(records(200));
     const ctx = buildOperationCtx({
       location: {
         pathname: '',
@@ -638,11 +994,7 @@ describe('AllRecordsPage large selections', () => {
     const { rerender } = render(<AllRecordsPage ctx={ctx} />);
     await waitFor(() => {
       requireReadyRecordCheckbox('record-1');
-      fireEvent.click(
-        screen.getByRole('checkbox', {
-          name: 'Select all records on this page',
-        }),
-      );
+      fireEvent.click(screen.getByLabelText('Select all records on this page'));
     }, UI_WAIT_OPTIONS);
     await screen.findByText('200 records selected');
 
@@ -662,7 +1014,7 @@ describe('AllRecordsPage large selections', () => {
 
     expect(screen.getByText('200 records selected')).toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: 'Select all matching records' }),
+      screen.queryByRole('button', { name: /^Select (all )?\d/ }),
     ).not.toBeInTheDocument();
     expect(
       cmaMocks.rawList.mock.calls.filter(([query]) => query.filter?.ids),
@@ -670,17 +1022,17 @@ describe('AllRecordsPage large selections', () => {
   });
 
   it('removes missing IDs after a partial delete while retaining current survivors', async () => {
-    const records = new Map([
+    const current = new Map([
       ['record-1', item('record-1')],
       ['record-2', item('record-2')],
     ]);
     cmaMocks.rawList.mockImplementation((query: MockListQuery) => {
       const matching = query.filter?.ids
         ? query.filter.ids.split(',').flatMap((id) => {
-            const record = records.get(id);
+            const record = current.get(id);
             return record ? [record] : [];
           })
-        : [...records.values()];
+        : [...current.values()];
       return Promise.resolve({
         data: matching.slice(
           query.page.offset,
@@ -690,7 +1042,7 @@ describe('AllRecordsPage large selections', () => {
       });
     });
     cmaMocks.rawBulkDestroy.mockImplementationOnce(() => {
-      records.delete('record-1');
+      current.delete('record-1');
       return Promise.resolve({ data: [], meta: { successful: 1, failed: 1 } });
     });
     const ctx = buildOperationCtx();
@@ -703,12 +1055,17 @@ describe('AllRecordsPage large selections', () => {
     await screen.findByText('1 record selected', undefined, UI_WAIT_OPTIONS);
     await clickReadyButton('Show selection');
     expect(await readyRecordCheckbox('record-2')).toBeChecked();
-    expect(
-      screen.queryByRole('checkbox', { name: 'Select record record-1' }),
-    ).not.toBeInTheDocument();
+    expect(queryRecordCheckbox('record-1')).not.toBeInTheDocument();
     expect(ctx.alert).toHaveBeenCalledTimes(1);
     expect(ctx.alert).toHaveBeenCalledWith(
-      '1 record deleted; 1 record failed.',
+      "1 record deleted. 1 couldn't be deleted: open the selected records to see why.",
+    );
+    expect(ctx.openConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Delete 2 records?',
+        content: "This can't be undone.",
+        choices: [expect.objectContaining({ label: 'Delete' })],
+      }),
     );
     expect(cmaMocks.rawBulkDestroy).toHaveBeenCalledTimes(1);
     expect(await readyButton('Publish')).toBeEnabled();
@@ -720,13 +1077,12 @@ describe('AllRecordsPage large selections', () => {
       id: 'workflow-1',
       type: 'workflow',
     };
-    const records = Array.from({ length: 201 }, (_, index) => {
-      const record = item(`record-${index + 1}`);
+    const all = records(201);
+    for (const record of all) {
       record.meta.stage = 'draft';
-      return record;
-    });
-    const byId = new Map(records.map((record) => [record.id, record]));
-    mockRecords(records);
+    }
+    const byId = new Map(all.map((record) => [record.id, record]));
+    mockRecords(all);
     cmaMocks.workflowFind.mockResolvedValue({
       stages: [
         { id: 'draft', name: 'Draft' },
@@ -761,37 +1117,41 @@ describe('AllRecordsPage large selections', () => {
     );
     const ctx = buildOperationCtx({
       itemTypes: { 'model-1': workflowModel },
-      openModal: vi
-        .fn()
-        .mockResolvedValueOnce('review')
-        .mockResolvedValueOnce('draft'),
     });
     render(<AllRecordsPage ctx={ctx} />);
     await selectAllMatching(201);
 
-    await clickReadyButton('Move to stage');
-    await screen.findByText('200 records selected', undefined, UI_WAIT_OPTIONS);
-    await clickReadyButton('Move to stage');
-
-    await screen.findByText('1 record selected', undefined, UI_WAIT_OPTIONS);
-    expect(ctx.openModal).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({
-        parameters: {
-          count: 200,
-          stages: [
-            { id: 'draft', name: 'Draft' },
-            { id: 'review', name: 'Review' },
-          ],
-        },
-      }),
+    // Every record is in Draft: the menu offers only the other stage
+    await openReadyMenu('Move to stage');
+    await screen.findByRole('menuitem', { name: 'Review' }, UI_WAIT_OPTIONS);
+    expect(
+      screen.getAllByRole('menuitem').map((option) => option.textContent),
+    ).toEqual(['Review']);
+    await pickMenuOption('Review');
+    // The pick closes the menu; the next opening loads the stages again
+    await waitFor(() =>
+      expect(screen.queryByRole('menuitem')).not.toBeInTheDocument(),
     );
-    expect(ctx.openConfirm).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({
-        content:
-          '199 records of 200 selected records are eligible. Destination: Draft.',
-      }),
+    await screen.findByText('200 records selected', undefined, UI_WAIT_OPTIONS);
+
+    // 199 records are in Review now, and one is still in Draft
+    await openReadyMenu('Move to stage');
+    await screen.findByRole('menuitem', { name: 'Draft' }, UI_WAIT_OPTIONS);
+    expect(
+      screen.getAllByRole('menuitem').map((option) => option.textContent),
+    ).toEqual(['Draft', 'Review']);
+    await pickMenuOption('Draft');
+
+    // The record already in Draft needs nothing more: the selection is done
+    await expectNoSelectionBar();
+    expect(cmaMocks.workflowFind).toHaveBeenCalledTimes(2);
+    expect(cmaMocks.workflowFind).toHaveBeenCalledWith('workflow-1');
+    expect(ctx.openModal).not.toHaveBeenCalled();
+    // The second pick leaves out only the record already in Draft: nothing
+    // is refused, thus neither pick asks first
+    expect(ctx.openConfirm).not.toHaveBeenCalled();
+    expect(ctx.notice).toHaveBeenCalledWith(
+      '199 records moved to “Draft”. The other 1 was already there.',
     );
     expect(
       cmaMocks.rawBulkMoveToStage.mock.calls.map(
@@ -812,6 +1172,186 @@ describe('AllRecordsPage large selections', () => {
         expect(query.filter.ids.split(',').length).toBeLessThanOrEqual(100);
       }
     }
+  });
+
+  it('keeps selected only the records that the role could not move', async () => {
+    const workflowModel = model();
+    workflowModel.relationships.workflow.data = {
+      id: 'workflow-1',
+      type: 'workflow',
+    };
+    const there = item('record-1');
+    there.meta.stage = 'review';
+    const own = item('record-2');
+    own.meta.stage = 'draft';
+    own.relationships.creator = { data: { id: 'user-1', type: 'user' } };
+    const others = item('record-3');
+    others.meta.stage = 'draft';
+    others.relationships.creator = {
+      data: { id: 'other-user', type: 'user' },
+    };
+    mockRecords([there, own, others]);
+    cmaMocks.workflowFind.mockResolvedValue({
+      stages: [
+        { id: 'draft', name: 'Draft' },
+        { id: 'review', name: 'Review' },
+      ],
+    });
+    const ctx = buildOperationCtx({
+      itemTypes: { 'model-1': workflowModel },
+      currentRole: {
+        id: 'role-1',
+        meta: {
+          final_permissions: {
+            positive_item_type_permissions: [
+              { action: 'all', environment: 'main', on_creator: 'self' },
+            ],
+            negative_item_type_permissions: [],
+          },
+        },
+      },
+    });
+    render(<AllRecordsPage ctx={ctx} />);
+    await clickReadyRecordCheckbox('record-1');
+    await clickReadyRecordCheckbox('record-2');
+    await clickReadyRecordCheckbox('record-3');
+    await screen.findByText('3 records selected', undefined, UI_WAIT_OPTIONS);
+
+    await openReadyMenu('Move to stage');
+    await pickMenuOption('Review');
+
+    await waitFor(() =>
+      expect(ctx.notice).toHaveBeenCalledWith(
+        '1 record moved to “Review”. 1 was already there. The other 1 is still selected.',
+      ),
+    );
+    expect(ctx.openConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content:
+          "1 is already in this stage. Your role can't move the other 1.",
+      }),
+    );
+    // The record already in Review leaves the selection with the moved one
+    await screen.findByText('1 record selected', undefined, UI_WAIT_OPTIONS);
+    expect(recordCheckbox('record-3')).toBeChecked();
+    expect(recordCheckbox('record-1')).not.toBeChecked();
+  });
+
+  it('spins the title bar while a move reads the selected records again', async () => {
+    const workflowModel = model();
+    workflowModel.relationships.workflow.data = {
+      id: 'workflow-1',
+      type: 'workflow',
+    };
+    const record = item('record-1');
+    record.meta.stage = 'draft';
+    mockRecords([record]);
+    cmaMocks.workflowFind.mockResolvedValue({
+      stages: [
+        { id: 'draft', name: 'Draft' },
+        { id: 'review', name: 'Review' },
+      ],
+    });
+    const ctx = buildOperationCtx({
+      itemTypes: { 'model-1': workflowModel },
+    });
+    const { container } = render(<AllRecordsPage ctx={ctx} />);
+    await clickReadyRecordCheckbox('record-1');
+    await openReadyMenu('Move to stage');
+    await screen.findByRole('menuitem', { name: 'Review' }, UI_WAIT_OPTIONS);
+    expect(container.querySelector('.Toolbar__spinner')).toBeNull();
+
+    const reload = deferred<{
+      data: RawItem[];
+      meta: { total_count: number };
+    }>();
+    cmaMocks.rawList.mockImplementationOnce(() => reload.promise);
+    await pickMenuOption('Review');
+
+    // The menu has no spinner of its own: the title bar shows the wait
+    await waitFor(() =>
+      expect(container.querySelector('.Toolbar__spinner')).not.toBeNull(),
+    );
+    reload.resolve({ data: [record], meta: { total_count: 1 } });
+    await waitFor(() =>
+      expect(ctx.notice).toHaveBeenCalledWith('1 record moved to “Review”.'),
+    );
+  });
+
+  it('shows Move to stage only for records of one model with a workflow', async () => {
+    const workflowModel = model();
+    workflowModel.relationships.workflow.data = {
+      id: 'workflow-1',
+      type: 'workflow',
+    };
+    const otherModel = model();
+    otherModel.id = 'model-2';
+    const other = item('record-2');
+    other.relationships.item_type.data.id = otherModel.id;
+    mockRecords([item('record-1'), other]);
+    render(
+      <AllRecordsPage
+        ctx={buildOperationCtx({
+          itemTypes: { 'model-1': workflowModel, 'model-2': otherModel },
+        })}
+      />,
+    );
+
+    await clickReadyRecordCheckbox('record-2');
+    await readyButton('Publish');
+    expect(
+      screen.queryByRole('button', { name: 'Move to stage' }),
+    ).not.toBeInTheDocument();
+
+    await clickReadyRecordCheckbox('record-1');
+    await screen.findByText('2 records selected');
+    expect(
+      screen.getByRole('button', { name: 'Move to stage' }),
+    ).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('shows a failed load of the stages in the Move to stage menu', async () => {
+    const workflowModel = model();
+    workflowModel.relationships.workflow.data = {
+      id: 'workflow-1',
+      type: 'workflow',
+    };
+    mockRecords([item('record-1')]);
+    cmaMocks.workflowFind.mockRejectedValueOnce(
+      new Error('Network unavailable'),
+    );
+    const ctx = buildOperationCtx({
+      itemTypes: { 'model-1': workflowModel },
+    });
+    render(<AllRecordsPage ctx={ctx} />);
+    await clickReadyRecordCheckbox('record-1');
+
+    await openReadyMenu('Move to stage');
+
+    expect(
+      await screen.findByText(
+        "Couldn't load the stages",
+        undefined,
+        UI_WAIT_OPTIONS,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Network unavailable')).toBeInTheDocument();
+    expect(
+      screen.getAllByRole('menuitem').map((option) => option.textContent),
+    ).toEqual(['Try again']);
+    expect(ctx.openConfirm).not.toHaveBeenCalled();
+
+    // "Try again" is an option of the menu: the arrow keys and Enter reach
+    // it, and it loads the stages again in the same menu
+    cmaMocks.workflowFind.mockResolvedValueOnce({
+      stages: [{ id: 'review', name: 'Review' }],
+    });
+    const menu = screen.getByRole('menu');
+    fireEvent.keyDown(menu, { key: 'ArrowDown', keyCode: 40, which: 40 });
+    fireEvent.keyDown(menu, { key: 'Enter', keyCode: 13, which: 13 });
+    expect(
+      await screen.findByRole('menuitem', { name: 'Review' }, UI_WAIT_OPTIONS),
+    ).toBeInTheDocument();
   });
 
   it('checks current creator permissions before confirming a selected action', async () => {
@@ -852,6 +1392,53 @@ describe('AllRecordsPage large selections', () => {
     expect(screen.getByText('1 record selected')).toBeInTheDocument();
   });
 
+  it('says what publishing does, or that the role leaves some records out', async () => {
+    const own = item('record-1');
+    own.relationships.creator = { data: { id: 'user-1', type: 'user' } };
+    const others = item('record-2');
+    others.relationships.creator = {
+      data: { id: 'other-user', type: 'user' },
+    };
+    mockRecords([own, others]);
+    const ctx = buildOperationCtx({
+      currentRole: {
+        id: 'role-1',
+        meta: {
+          final_permissions: {
+            positive_item_type_permissions: [
+              { action: 'all', environment: 'main', on_creator: 'self' },
+            ],
+            negative_item_type_permissions: [],
+          },
+        },
+      },
+      openConfirm: vi.fn().mockResolvedValue(false),
+    });
+    render(<AllRecordsPage ctx={ctx} />);
+    await clickReadyRecordCheckbox('record-1');
+    await clickReadyButton('Publish');
+    await waitFor(() =>
+      expect(ctx.openConfirm).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          title: 'Publish 1 record?',
+          content: 'Its latest changes go live.',
+        }),
+      ),
+    );
+
+    await clickReadyRecordCheckbox('record-2');
+    await clickReadyButton('Publish');
+    await waitFor(() =>
+      expect(ctx.openConfirm).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          title: 'Publish 1 of 2 records?',
+          content: "Your role can't publish the other 1.",
+        }),
+      ),
+    );
+    expect(cmaMocks.rawBulkPublish).not.toHaveBeenCalled();
+  });
+
   it('reports an incomplete preflight without submitting or dropping the selection', async () => {
     mockRecords([item('record-1')]);
     const ctx = buildOperationCtx();
@@ -867,7 +1454,7 @@ describe('AllRecordsPage large selections', () => {
 
     await waitFor(() =>
       expect(ctx.alert).toHaveBeenCalledWith(
-        'Could not publish the selected records: Some selected records no longer exist or cannot be read. Refresh the view and select the records again.',
+        "Couldn't publish the selected records. Some selected records were deleted, or you can no longer read them. Clear the selection, then select the records again.",
       ),
     );
     expect(ctx.openConfirm).not.toHaveBeenCalled();
@@ -875,127 +1462,81 @@ describe('AllRecordsPage large selections', () => {
     expect(screen.getByText('1 record selected')).toBeInTheDocument();
   });
 
-  it('reloads linked titles and uploads when a completed action refreshes records', async () => {
-    const rootModel = model();
-    rootModel.relationships.presentation_title_field.data = {
-      id: 'title-field',
-      type: 'field',
-    };
-    const linkedModel = model();
-    linkedModel.id = 'linked-model';
-    const referenceField = titleField();
-    referenceField.attributes.field_type = 'link';
-    const linkedTitleField = titleField();
-    linkedTitleField.id = 'linked-title-field';
-    linkedTitleField.relationships.item_type.data.id = linkedModel.id;
-    const imageField = titleField();
-    imageField.id = 'image-field';
-    imageField.attributes.api_key = 'image';
-    imageField.attributes.field_type = 'file';
-    imageField.attributes.position = 1;
-    const root = item('record-1');
-    root.attributes = {
-      title: 'linked-record',
-      image: { upload_id: 'upload-1' },
-    };
-    let linked = item('linked-record');
-    linked.relationships.item_type.data.id = linkedModel.id;
-    linked.attributes = { title: 'Original linked title' };
-    let currentUpload = {
-      id: 'upload-1',
-      type: 'upload',
-      attributes: {
-        url: 'https://example.com/original.jpg',
-        path: 'original.jpg',
-        md5: 'original-hash',
-        mux_playback_id: null,
-        default_field_metadata: { focal_point: null, poster_time: null },
-      },
-    } as unknown as RawUpload;
-    cmaMocks.rawList.mockImplementation((query: MockListQuery) =>
-      Promise.resolve({
-        data: query.filter?.ids === linked.id ? [linked] : [root],
-        meta: { total_count: 1 },
-      }),
-    );
-    cmaMocks.uploadRawList.mockImplementation(() =>
-      Promise.resolve({ data: [currentUpload], meta: { total_count: 1 } }),
+  it('reloads the titles and images when a completed action refreshes records', async () => {
+    mockRecords([item('record-1')]);
+    let title = 'Original title';
+    let image = 'https://example.com/original.jpg';
+    const loadItemPresentationInfo = vi.fn(async (items: RawItem[]) =>
+      items.map((entry) => ({
+        id: entry.id,
+        title,
+        image: { type: 'image', url: image },
+        itemTypeId: 'model-1',
+        status: 'updated',
+      })),
     );
     cmaMocks.rawBulkPublish.mockImplementationOnce(() => {
-      linked = { ...linked, attributes: { title: 'Updated linked title' } };
-      currentUpload = {
-        ...currentUpload,
-        attributes: {
-          ...currentUpload.attributes,
-          url: 'https://example.com/updated.jpg',
-          md5: 'updated-hash',
-        },
-      };
+      title = 'Updated title';
+      image = 'https://example.com/updated.jpg';
       return Promise.resolve({ data: [], meta: { successful: 1, failed: 0 } });
     });
-    const ctx = buildOperationCtx({
-      location: { pathname: '', search: '?model=model-1', hash: '' },
-      itemTypes: { 'model-1': rootModel, 'linked-model': linkedModel },
-      loadItemTypeFields: vi.fn(async (modelId: string) =>
-        modelId === linkedModel.id
-          ? [linkedTitleField]
-          : [referenceField, imageField],
-      ),
-    });
-    render(<AllRecordsPage ctx={ctx} />);
-    await screen.findByText('Original linked title');
-    expect(screen.getByRole('table').querySelector('img')).toHaveAttribute(
-      'src',
+    const ctx = buildOperationCtx({ loadItemPresentationInfo });
+    const { container } = render(<AllRecordsPage ctx={ctx} />);
+    await screen.findByText('Original title');
+    // The image of the title cell is the background of its square
+    expect(container.querySelector('.RecordRow__image')).toHaveAttribute(
+      'style',
       expect.stringContaining('/original.jpg'),
     );
+    // One call for the page, with the records and the size of the cell
+    expect(loadItemPresentationInfo).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: 'record-1' })],
+      { preferredImageSize: { width: 20, height: 20 } },
+    );
 
-    await clickReadyRecordCheckbox('record-1');
+    await waitFor(() => {
+      const checkbox = screen.getByLabelText('Original title', {
+        selector: 'input',
+      });
+      expect(checkbox).toBeEnabled();
+      fireEvent.click(checkbox);
+    }, UI_WAIT_OPTIONS);
     await clickReadyButton('Publish');
 
-    await screen.findByText('Updated linked title');
-    expect(screen.getByRole('table').querySelector('img')).toHaveAttribute(
-      'src',
+    await screen.findByText('Updated title');
+    // The image of the title cell is the background of its square
+    expect(container.querySelector('.RecordRow__image')).toHaveAttribute(
+      'style',
       expect.stringContaining('/updated.jpg'),
     );
-    expect(cmaMocks.uploadRawList).toHaveBeenCalledTimes(2);
-    expect(
-      cmaMocks.rawList.mock.calls.filter(
-        ([query]) => query.filter?.ids === linked.id,
-      ),
-    ).toHaveLength(2);
   });
 
   it('waits for deferred presentations before selecting a 200-record page', async () => {
-    mockRecords(
-      Array.from({ length: 401 }, (_, index) => item(`record-${index + 1}`)),
-    );
-    const fields = deferred<RawField[]>();
+    mockRecords(records(401));
+    const presentations = deferred<null[]>();
     const ctx = buildOperationCtx({
       location: { pathname: '', search: '?perPage=200', hash: '' },
-      loadItemTypeFields: vi.fn().mockImplementation(() => fields.promise),
+      loadItemPresentationInfo: vi
+        .fn()
+        .mockImplementation(() => presentations.promise),
     });
     render(<AllRecordsPage ctx={ctx} />);
     await waitFor(() => {
-      expect(ctx.loadItemTypeFields).toHaveBeenCalled();
-      expect(
-        screen.getByRole('checkbox', { name: 'Select record record-1' }),
-      ).toBeDisabled();
-      expect(
-        screen.getByRole('table', { name: 'All records' }),
-      ).toHaveAttribute('aria-busy', 'true');
+      expect(ctx.loadItemPresentationInfo).toHaveBeenCalled();
+      expect(recordCheckbox('record-1')).toBeDisabled();
     }, UI_WAIT_OPTIONS);
 
     const selection = selectAllMatching(401);
-    expect(
-      screen.queryByRole('region', { name: 'Selection actions' }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/records? selected$/)).not.toBeInTheDocument();
     expect(
       cmaMocks.rawList.mock.calls.some(
         ([query]) => query.order_by === 'id_ASC',
       ),
     ).toBe(false);
 
-    await act(async () => fields.resolve([]));
+    await act(async () =>
+      presentations.resolve(Array.from({ length: 200 }, () => null)),
+    );
     await selection;
 
     expect(screen.getByText('401 records selected')).toBeInTheDocument();
@@ -1008,39 +1549,34 @@ describe('AllRecordsPage large selections', () => {
   });
 
   it('does not offer selecting all matches when all records fit on one page', async () => {
-    mockRecords(
-      Array.from({ length: 50 }, (_, index) => item(`record-${index + 1}`)),
-    );
+    mockRecords(records(50));
     render(<AllRecordsPage ctx={buildOperationCtx()} />);
 
     expect(
-      screen.queryByRole('button', { name: 'Select all matching records' }),
+      screen.queryByRole('button', { name: /^Select (all )?\d/ }),
     ).not.toBeInTheDocument();
     await clickReadyRecordCheckbox('record-1');
     expect(screen.getByText('1 record selected')).toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: 'Select all matching records' }),
+      screen.queryByRole('button', { name: /^Select (all )?\d/ }),
     ).not.toBeInTheDocument();
   });
 
-  it.each([
-    50,
-  ])('hydrates and renders at most %i selected records and paginates without URL navigation', async (perPage) => {
-    mockRecords(
-      Array.from({ length: 401 }, (_, index) => item(`record-${index + 1}`)),
-    );
+  it('hydrates and renders at most 50 selected records and paginates without URL navigation', async () => {
+    const perPage = 50;
+    mockRecords(records(401));
     const ctx = buildOperationCtx({
       location: { pathname: '', search: `?perPage=${perPage}`, hash: '' },
     });
     render(<AllRecordsPage ctx={ctx} />);
     expect(
-      screen.queryByRole('button', { name: 'Select all matching records' }),
+      screen.queryByRole('button', { name: /^Select (all )?\d/ }),
     ).not.toBeInTheDocument();
 
     await selectAllMatching(401);
 
     expect(
-      screen.queryByRole('button', { name: 'Select all matching records' }),
+      screen.queryByRole('button', { name: /^Select (all )?\d/ }),
     ).not.toBeInTheDocument();
     const collectionQueries = cmaMocks.rawList.mock.calls
       .map(([query]) => query)
@@ -1054,26 +1590,19 @@ describe('AllRecordsPage large selections', () => {
 
     await clickReadyButton('Show selection');
     await readyRecordCheckbox('record-1');
+    expect(rowCheckboxes()).toHaveLength(perPage);
+    expect(screen.getByText('Only the selected records')).toBeInTheDocument();
     expect(
-      screen.getAllByRole('checkbox', { name: /^Select record / }),
-    ).toHaveLength(perPage);
-    expect(screen.getByRole('button', { name: '1' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
-    await clickReadyButton('Next »');
+      screen.getByRole('button', { name: 'Go to page 1' }),
+    ).toHaveAttribute('aria-current', 'page');
+    await clickReadyButton('Next page');
 
     await readyRecordCheckbox(`record-${perPage + 1}`);
+    expect(rowCheckboxes()).toHaveLength(perPage);
+    expect(queryRecordCheckbox('record-1')).not.toBeInTheDocument();
     expect(
-      screen.getAllByRole('checkbox', { name: /^Select record / }),
-    ).toHaveLength(perPage);
-    expect(
-      screen.queryByRole('checkbox', { name: 'Select record record-1' }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '2' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
+      screen.getByRole('button', { name: 'Go to page 2' }),
+    ).toHaveAttribute('aria-current', 'page');
     expect(ctx.navigateTo).not.toHaveBeenCalled();
     expect(
       cmaMocks.rawList.mock.calls.map(([query]) => query.filter.ids),
@@ -1094,9 +1623,7 @@ describe('AllRecordsPage large selections', () => {
   });
 
   it('publishes 401 selected records continuously in 200/200/1 batches with one confirmation', async () => {
-    mockRecords(
-      Array.from({ length: 401 }, (_, index) => item(`record-${index + 1}`)),
-    );
+    mockRecords(records(401));
     const firstJob = deferred<BulkJobResult>();
     const secondJob = deferred<BulkJobResult>();
     cmaMocks.rawBulkPublish
@@ -1110,12 +1637,19 @@ describe('AllRecordsPage large selections', () => {
     await waitFor(() =>
       expect(cmaMocks.rawBulkPublish).toHaveBeenCalledTimes(1),
     );
+    // The bar says what runs in place of the count, and its actions leave
+    // until it ends
+    expect(screen.getByText('Publishing 401 records…')).toHaveAttribute(
+      'role',
+      'status',
+    );
     expect(
-      screen.getByText('0 of 401 processed; 0 succeeded; 0 failed'),
-    ).toBeInTheDocument();
+      screen.queryByRole('button', { name: 'Show selection' }),
+    ).not.toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Show selection' }),
-    ).toBeDisabled();
+      screen.queryByRole('button', { name: 'Publish' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
 
     await act(async () =>
       firstJob.resolve({ data: [], meta: { successful: 200, failed: 0 } }),
@@ -1124,7 +1658,7 @@ describe('AllRecordsPage large selections', () => {
       expect(cmaMocks.rawBulkPublish).toHaveBeenCalledTimes(2),
     );
     expect(
-      screen.getByText('200 of 401 processed; 200 succeeded; 0 failed'),
+      screen.getByText('Publishing 200 of 401 records…'),
     ).toBeInTheDocument();
     await act(async () =>
       secondJob.resolve({ data: [], meta: { successful: 200, failed: 0 } }),
@@ -1140,17 +1674,11 @@ describe('AllRecordsPage large selections', () => {
       ),
     ).toEqual([200, 200, 1]);
     expect(ctx.alert).not.toHaveBeenCalled();
-    await waitFor(() =>
-      expect(
-        screen.queryByRole('region', { name: 'Selection actions' }),
-      ).not.toBeInTheDocument(),
-    );
+    await expectNoSelectionBar();
   });
 
   it('cancels future batches while allowing the accepted job to finish and retains unsubmitted records', async () => {
-    mockRecords(
-      Array.from({ length: 401 }, (_, index) => item(`record-${index + 1}`)),
-    );
+    mockRecords(records(401));
     const acceptedJob = deferred<BulkJobResult>();
     cmaMocks.rawBulkPublish.mockImplementationOnce(() => acceptedJob.promise);
     const ctx = buildOperationCtx();
@@ -1161,23 +1689,25 @@ describe('AllRecordsPage large selections', () => {
       expect(cmaMocks.rawBulkPublish).toHaveBeenCalledTimes(1),
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel remaining' }));
-    expect(screen.getByText('401 records selected')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(screen.getByText('Stopping…')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Stop' }),
+    ).not.toBeInTheDocument();
     await act(async () =>
       acceptedJob.resolve({ data: [], meta: { successful: 200, failed: 0 } }),
     );
 
     await screen.findByText('201 records selected', undefined, UI_WAIT_OPTIONS);
     expect(cmaMocks.rawBulkPublish).toHaveBeenCalledTimes(1);
-    expect(ctx.alert).toHaveBeenCalledWith(
-      'Cancelled. 200 records published; 201 records were not submitted.',
+    // A stop that the user asked for is not a failure
+    expect(ctx.notice).toHaveBeenCalledWith(
+      'Stopped. 200 records published. The other 201 are still selected.',
     );
-    expect(ctx.notice).not.toHaveBeenCalled();
+    expect(ctx.alert).not.toHaveBeenCalled();
     await clickReadyButton('Show selection');
     expect(await readyRecordCheckbox('record-201')).toBeChecked();
-    expect(
-      screen.queryByRole('checkbox', { name: 'Select record record-1' }),
-    ).not.toBeInTheDocument();
+    expect(queryRecordCheckbox('record-1')).not.toBeInTheDocument();
   });
 
   it('retains a partially failed batch and excluded records while removing fully successful batches', async () => {
@@ -1190,10 +1720,7 @@ describe('AllRecordsPage large selections', () => {
     };
     const excludedRecord = item('record-401');
     excludedRecord.relationships.item_type.data.id = secondModel.id;
-    mockRecords([
-      ...Array.from({ length: 400 }, (_, index) => item(`record-${index + 1}`)),
-      excludedRecord,
-    ]);
+    mockRecords([...records(400), excludedRecord]);
     cmaMocks.rawBulkPublish
       .mockResolvedValueOnce({ data: [], meta: { successful: 200, failed: 0 } })
       .mockResolvedValueOnce({
@@ -1211,11 +1738,12 @@ describe('AllRecordsPage large selections', () => {
     await screen.findByText('201 records selected', undefined, UI_WAIT_OPTIONS);
     expect(ctx.openConfirm).toHaveBeenCalledWith(
       expect.objectContaining({
-        content: '400 records of 401 selected records are eligible.',
+        title: 'Publish 400 of 401 records?',
+        content: "The other 1 can't be published.",
       }),
     );
     expect(ctx.alert).toHaveBeenCalledWith(
-      '399 records published; 1 record failed.',
+      "399 records published. 1 couldn't be published: open the selected records to see why.",
     );
     expect(cmaMocks.rawBulkPublish).toHaveBeenCalledTimes(2);
     expect(
@@ -1228,11 +1756,9 @@ describe('AllRecordsPage large selections', () => {
 
     await clickReadyButton('Show selection');
     expect(await readyRecordCheckbox('record-201')).toBeChecked();
-    await clickReadyButton('5');
+    await clickReadyButton('Go to page 5');
     expect(await readyRecordCheckbox('record-401')).toBeChecked();
-    expect(
-      screen.getAllByRole('checkbox', { name: /^Select record / }),
-    ).toHaveLength(1);
+    expect(rowCheckboxes()).toHaveLength(1);
   });
 
   it('locks duplicate confirmation requests and prevents mutation after the environment changes', async () => {
@@ -1263,15 +1789,11 @@ describe('AllRecordsPage large selections', () => {
     expect(cmaMocks.rawBulkPublish).not.toHaveBeenCalled();
     expect(ctx.notice).not.toHaveBeenCalled();
     expect(ctx.alert).not.toHaveBeenCalled();
-    expect(
-      screen.queryByRole('region', { name: 'Selection actions' }),
-    ).not.toBeInTheDocument();
+    await expectNoSelectionBar();
   });
 
   it('stops future jobs and discards stale UI updates when the environment changes during an accepted job', async () => {
-    mockRecords(
-      Array.from({ length: 401 }, (_, index) => item(`record-${index + 1}`)),
-    );
+    mockRecords(records(401));
     const acceptedJob = deferred<BulkJobResult>();
     cmaMocks.rawBulkPublish.mockImplementationOnce(() => acceptedJob.promise);
     const ctx = buildOperationCtx();
@@ -1296,8 +1818,6 @@ describe('AllRecordsPage large selections', () => {
     expect(ctx.alert).not.toHaveBeenCalled();
     expect(nextCtx.notice).not.toHaveBeenCalled();
     expect(nextCtx.alert).not.toHaveBeenCalled();
-    expect(
-      screen.queryByRole('region', { name: 'Selection actions' }),
-    ).not.toBeInTheDocument();
+    await expectNoSelectionBar();
   });
 });

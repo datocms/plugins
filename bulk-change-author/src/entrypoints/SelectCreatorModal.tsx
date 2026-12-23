@@ -1,18 +1,35 @@
 import type { RenderModalCtx } from 'datocms-plugin-sdk';
-import { Button, Canvas, Form, SelectField } from 'datocms-react-ui';
+import BlankSlate from 'datocms-react-ui/BlankSlate';
+import Button from 'datocms-react-ui/Button';
+import Callout from 'datocms-react-ui/Callout';
+import Canvas, { useCtx } from 'datocms-react-ui/Canvas';
+import FieldWrapper from 'datocms-react-ui/FieldWrapper';
+import ProgressBar from 'datocms-react-ui/ProgressBar';
+import SelectInput from 'datocms-react-ui/SelectInput';
+import UserRow, {
+  type UserRowEntity,
+  userPresentation,
+} from 'datocms-react-ui/UserRow';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   type BulkProgress,
   bulkChangeCreator,
   type CreatorType,
 } from '../actions/bulkChangeCreator';
-import { makeClient } from '../services/cmaClient';
+import { CircleExclamationIcon } from '../icons';
 import { describeApiError } from '../services/requestErrors';
 import {
   LARGE_SELECTION_THRESHOLD,
   resolveExecutionError,
 } from '../utils/bulkCreatorWorkflow';
 import styles from './SelectCreatorModal.module.css';
+
+// A module constant: a new texts object on each render would render the whole
+// dialog again
+const TEXTS = {
+  'bulkChangeAuthor.newCreatorHint':
+    '{count, plural, =0 {Becomes the creator of the selected records.} one {Becomes the creator of the selected record.} other {Becomes the creator of the # selected records.}}',
+} as const;
 
 type Props = {
   ctx: RenderModalCtx;
@@ -25,78 +42,48 @@ type ModalParameters = {
   itemIds?: string[];
 };
 
+// A collaborator, an SSO user and the owner account can share an id: the
+// select's value joins the type and the id, and `id` keeps the bare id. The
+// label is what the search of the select matches: the name and the email
 type Option = {
   label: string;
   value: string;
+  id: string;
   userType: CreatorType;
+  user: UserRowEntity;
 };
 
-type SingleValue<T> = T | null;
 type OptionGroup<T> = {
   label?: string;
   options: T[];
 };
 
-type RawCollaborator = {
-  id: string;
-  attributes?: {
-    full_name?: string | null;
-    first_name?: string | null;
-    last_name?: string | null;
-    email?: string | null;
-  };
-  full_name?: string | null;
-  first_name?: string | null;
-  last_name?: string | null;
-  email?: string | null;
+type LoadResults = {
+  collaboratorsResult: PromiseSettledResult<UserRowEntityWithId[]>;
+  ssoUsersResult: PromiseSettledResult<UserRowEntityWithId[]>;
+  owner: UserRowEntityWithId | null;
 };
 
-type RawSsoUser = {
-  id: string;
-  attributes?: {
-    first_name?: string | null;
-    last_name?: string | null;
-    username?: string | null;
-  };
-  first_name?: string | null;
-  last_name?: string | null;
-  username?: string | null;
-};
+type UserRowEntityWithId = UserRowEntity & { id: string };
 
-type RawSiteOwner = {
-  id: string;
-  type: 'account' | 'organization';
-};
-
-type ApiResults = {
-  collaboratorsResult: PromiseSettledResult<unknown>;
-  ssoUsersResult: PromiseSettledResult<unknown>;
-  siteResult: PromiseSettledResult<unknown>;
-};
-
-function buildOptionsFromApiResults({
+function buildOptionsFromLoadResults({
   collaboratorsResult,
   ssoUsersResult,
-  siteResult,
-}: ApiResults): {
+  owner,
+}: LoadResults): {
   nextOptionGroups: OptionGroup<Option>[];
   allOptions: Option[];
   firstRejectionReason: unknown | null;
 } {
   const collaboratorOptions =
     collaboratorsResult.status === 'fulfilled'
-      ? extractCollaborators(collaboratorsResult.value).map(
-          toCollaboratorOption,
-        )
+      ? collaboratorsResult.value.map((user) => toOption(user, 'user'))
       : [];
   const ssoOptions =
     ssoUsersResult.status === 'fulfilled'
-      ? extractSsoUsers(ssoUsersResult.value).map(toSsoOption)
+      ? ssoUsersResult.value.map((user) => toOption(user, 'sso_user'))
       : [];
-  const ownerOption =
-    siteResult.status === 'fulfilled'
-      ? toOwnerOption(extractSiteOwner(siteResult.value))
-      : null;
+  const ownerOption = owner ? toOwnerOption(owner) : null;
 
   const nextOptionGroups = buildOptionGroups(
     collaboratorOptions,
@@ -105,11 +92,7 @@ function buildOptionsFromApiResults({
   );
   const allOptions = flattenOptionGroups(nextOptionGroups);
 
-  const rejectedResults = [
-    collaboratorsResult,
-    ssoUsersResult,
-    siteResult,
-  ].filter(
+  const rejectedResults = [collaboratorsResult, ssoUsersResult].filter(
     (result): result is PromiseRejectedResult => result.status === 'rejected',
   );
   const firstRejectionReason =
@@ -128,7 +111,7 @@ function findPreselectedOption(
   }
 
   const match = allOptions.find((option) => {
-    const matchesId = option.value === preselectedUserId;
+    const matchesId = option.id === preselectedUserId;
     if (!matchesId) {
       return false;
     }
@@ -163,27 +146,56 @@ type FetchUserOptionsResult = {
   firstRejectionReason: unknown | null;
 };
 
+// The people come from the host: the collaborators and the SSO users through
+// its loaders, the owner of the project from ctx
 async function fetchUserOptions(
-  accessToken: string,
-  environment: string,
-  baseUrl?: string,
+  ctx: RenderModalCtx,
 ): Promise<FetchUserOptionsResult> {
-  const client = makeClient(accessToken, environment, baseUrl);
-  const [collaboratorsResult, ssoUsersResult, siteResult] =
-    await Promise.allSettled([
-      client.users.list(),
-      client.ssoUsers.list(),
-      client.site.find(),
-    ]);
+  const [collaboratorsResult, ssoUsersResult] = await Promise.allSettled([
+    ctx.loadUsers(),
+    ctx.loadSsoUsers(),
+  ]);
 
-  return buildOptionsFromApiResults({
+  return buildOptionsFromLoadResults({
     collaboratorsResult,
     ssoUsersResult,
-    siteResult,
+    owner: ctx.owner ?? null,
   });
 }
 
+/** A short summary of a failed load: the HTTP status, else the message */
+function describeLoadError(error: unknown): string {
+  if (
+    error &&
+    typeof error === 'object' &&
+    'response' in error &&
+    error.response
+  ) {
+    return describeApiError(error);
+  }
+  if (error instanceof Error && error.message.trim().length > 0) {
+    return error.message;
+  }
+  return describeApiError(error);
+}
+
+// The menu shows each person as a row (avatar, name, email); the control
+// shows the chosen one on one line
+function formatOptionLabel(
+  option: Option,
+  { context }: { context: 'menu' | 'value' },
+) {
+  return context === 'menu' ? (
+    <UserRow layout="row" user={option.user} />
+  ) : (
+    <UserRow layout="inline" user={option.user} />
+  );
+}
+
 function ExecutionProgress({ progress }: { progress: BulkProgress }) {
+  const { ui } = useCtx<RenderModalCtx>();
+  const { format } = new Intl.NumberFormat(ui.locale);
+
   return (
     <div
       className={styles.progress}
@@ -193,48 +205,25 @@ function ExecutionProgress({ progress }: { progress: BulkProgress }) {
     >
       <p>
         {progress.stopping ? 'Stopping…' : 'Changing creators…'}{' '}
-        {progress.processed} of {progress.total} records processed.
+        {format(progress.processed)} of {format(progress.total)} records
+        processed.
       </p>
-      <progress
-        max={Math.max(1, progress.total)}
-        value={progress.processed}
-        aria-label="Records processed"
+      <ProgressBar
+        value={progress.total > 0 ? progress.processed / progress.total : 0}
+        ariaLabel="Changing creators"
       />
-      <p>
-        {progress.succeeded} changed, {progress.active} in progress.
-        {progress.failed > 0 && ` ${progress.failed} failed.`}
+      <p className={styles.subtle}>
+        {format(progress.succeeded)} changed, {format(progress.active)} in
+        progress.
+        {progress.failed > 0 && ` ${format(progress.failed)} failed.`}
       </p>
       {progress.stopping && (
-        <p>
+        <p className={styles.subtle}>
           Waiting for requests already started to finish. No further records
           will be started.
         </p>
       )}
     </div>
-  );
-}
-
-function CreatorModalHeader({
-  title,
-  isContinuousExecution,
-}: {
-  title: string;
-  isContinuousExecution: boolean;
-}) {
-  return (
-    <header className={styles.header}>
-      <h2 className={styles.heading}>{title}</h2>
-      <p className={styles.subheading}>
-        Select a collaborator, SSO user, or project owner to assign as the new
-        creator for the chosen records.
-      </p>
-      {isContinuousExecution && (
-        <p className={styles.subheading}>
-          Large selections can take hours. Keep this window open until the
-          changes finish.
-        </p>
-      )}
-    </header>
   );
 }
 
@@ -250,7 +239,11 @@ export default function SelectCreatorModal({ ctx }: Props) {
   );
   const [optionGroups, setOptionGroups] = useState<OptionGroup<Option>[]>([]);
   const [selectedUser, setSelectedUser] = useState<Option | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
+  // With a token the creators load on mount: start in the loading state, so
+  // the first frame doesn't say that there are no creators
+  const [isLoading, setIsLoading] = useState<boolean>(
+    Boolean(ctx.currentUserAccessToken),
+  );
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [selectionError, setSelectionError] = useState<string | null>(null);
   const [partialListWarning, setPartialListWarning] = useState<string | null>(
@@ -262,12 +255,17 @@ export default function SelectCreatorModal({ ctx }: Props) {
   const abortController = useRef<AbortController | null>(null);
   const hasOptions = optionGroups.some((group) => group.options.length > 0);
 
+  // The loaders of the host, read when the people load: a new ctx on each
+  // host update must not load them again
+  const ctxRef = useRef(ctx);
+  ctxRef.current = ctx;
+
   useEffect(() => {
     let cancelled = false;
 
-    async function applyFetchedUsers(accessToken: string) {
+    async function applyFetchedUsers() {
       const { nextOptionGroups, allOptions, firstRejectionReason } =
-        await fetchUserOptions(accessToken, ctx.environment, ctx.cmaBaseUrl);
+        await fetchUserOptions(ctxRef.current);
 
       if (cancelled) {
         return;
@@ -288,18 +286,16 @@ export default function SelectCreatorModal({ ctx }: Props) {
         return;
       }
       if (allOptions.length === 0) {
-        setFetchError(resolveErrorMessage(firstRejectionReason));
+        setFetchError(describeLoadError(firstRejectionReason));
       } else {
-        setPartialListWarning(
-          `Some creators could not be loaded. Only the available creators are listed. ${resolveErrorMessage(firstRejectionReason)}`,
-        );
+        setPartialListWarning(describeLoadError(firstRejectionReason));
       }
     }
 
     async function loadUsers() {
       if (!ctx.currentUserAccessToken) {
         setFetchError(
-          "The plugin is missing the 'currentUserAccessToken' permission required to load users.",
+          'The plugin has no access to your API token (currentUserAccessToken permission).',
         );
         setOptionGroups([]);
         setSelectedUser(null);
@@ -311,13 +307,13 @@ export default function SelectCreatorModal({ ctx }: Props) {
       setPartialListWarning(null);
 
       try {
-        await applyFetchedUsers(ctx.currentUserAccessToken);
+        await applyFetchedUsers();
       } catch (error) {
         if (cancelled) {
           return;
         }
 
-        setFetchError(resolveErrorMessage(error));
+        setFetchError(describeLoadError(error));
         setOptionGroups([]);
         setSelectedUser(null);
       } finally {
@@ -334,8 +330,6 @@ export default function SelectCreatorModal({ ctx }: Props) {
     };
   }, [
     ctx.currentUserAccessToken,
-    ctx.environment,
-    ctx.cmaBaseUrl,
     params.preselectedUserId,
     params.preselectedUserType,
   ]);
@@ -346,17 +340,7 @@ export default function SelectCreatorModal({ ctx }: Props) {
     };
   }, []);
 
-  const title = useMemo(() => {
-    if (itemCount <= 0) {
-      return 'Change creators';
-    }
-    const plural = itemCount === 1 ? 'record' : 'records';
-    return `Change creators for ${itemCount} ${plural}`;
-  }, [itemCount]);
-
-  const errorMessage = fetchError ?? selectionError ?? undefined;
-
-  const handleSelectChange = (option: SingleValue<Option>) => {
+  const handleSelectChange = (option: Option | null) => {
     if (executionStarted.current) {
       return;
     }
@@ -378,7 +362,7 @@ export default function SelectCreatorModal({ ctx }: Props) {
     if (!isContinuousExecution || !itemIds) {
       executionStarted.current = true;
       ctx.resolve({
-        userId: selectedUser.value,
+        userId: selectedUser.id,
         userType: selectedUser.userType,
       });
       return;
@@ -410,7 +394,7 @@ export default function SelectCreatorModal({ ctx }: Props) {
         environment: ctx.environment,
         baseUrl: ctx.cmaBaseUrl,
         itemIds,
-        userId: selectedUser.value,
+        userId: selectedUser.id,
         userType: selectedUser.userType,
         signal: controller.signal,
         onProgress: setProgress,
@@ -436,66 +420,90 @@ export default function SelectCreatorModal({ ctx }: Props) {
     setProgress((current) => current && { ...current, stopping: true });
   };
 
-  return (
-    <Canvas ctx={ctx}>
-      <Form onSubmit={handleSubmit} className={styles.form}>
-        <CreatorModalHeader
-          title={title}
-          isContinuousExecution={isContinuousExecution}
+  const cancel = <Button tone="ghost" label="Cancel" onClick={handleCancel} />;
+
+  if (fetchError) {
+    return (
+      <Canvas ctx={ctx}>
+        <BlankSlate
+          placement="inline"
+          error
+          icon={<CircleExclamationIcon />}
+          title="Couldn't load the creators"
+          code={fetchError}
+          description="Close this dialog and try again."
         />
-        <SelectField<Option, false, OptionGroup<Option>>
-          id="new-creator"
-          name="new-creator"
+        <div className={styles.footer}>{cancel}</div>
+      </Canvas>
+    );
+  }
+
+  return (
+    <Canvas ctx={ctx} texts={TEXTS}>
+      <form onSubmit={handleSubmit}>
+        {partialListWarning && (
+          <Callout
+            tone="warning"
+            title="Some creators couldn't be loaded"
+            className={styles.callout}
+          >
+            Only the available creators are listed. {partialListWarning}
+          </Callout>
+        )}
+        {isContinuousExecution && (
+          <Callout title="This can take hours" className={styles.callout}>
+            Keep this dialog open until the change finishes.
+          </Callout>
+        )}
+        <FieldWrapper
           label="New creator"
           required
-          value={selectedUser}
-          onChange={handleSelectChange}
-          hint="Collaborators, SSO users, and the project owner are listed."
-          error={errorMessage}
-          selectInputProps={{
-            options: optionGroups,
-            isClearable: false,
-            isDisabled: isLoading || Boolean(fetchError) || isRunning,
-            isLoading,
-            placeholder: isLoading
-              ? 'Loading users…'
-              : hasOptions
-                ? 'Choose a collaborator, SSO user, or project owner'
-                : 'No users available',
+          hint={{
+            id: 'bulkChangeAuthor.newCreatorHint',
+            values: { count: itemCount },
           }}
-        />
-        {partialListWarning && (
-          <p className={styles.warning} role="status">
-            {partialListWarning}
-          </p>
-        )}
-        {isRunning && progress && <ExecutionProgress progress={progress} />}
-        <footer className={styles.footer}>
-          <Button
-            type="submit"
-            buttonType="primary"
-            disabled={
-              isLoading || Boolean(fetchError) || !selectedUser || isRunning
+          error={selectionError ?? undefined}
+        >
+          <SelectInput<Option, OptionGroup<Option>>
+            value={selectedUser?.value ?? null}
+            onChange={(_value, option) => handleSelectChange(option)}
+            options={optionGroups}
+            formatOptionLabel={formatOptionLabel}
+            clearable={false}
+            loading={isLoading}
+            disabled={isLoading || isRunning}
+            placeholder={
+              isLoading || hasOptions
+                ? 'Pick a creator'
+                : 'No creators available'
             }
-          >
-            {isRunning ? 'Changing creator…' : 'Change creator'}
-          </Button>
+          />
+        </FieldWrapper>
+        {isRunning && progress && <ExecutionProgress progress={progress} />}
+        <div className={styles.footer}>
           {isRunning ? (
             <Button
-              type="button"
-              buttonType="muted"
+              tone="ghost"
+              label="Stop"
+              busy={progress?.stopping}
               onClick={handleStop}
-              disabled={progress?.stopping}
-            >
-              {progress?.stopping ? 'Stopping…' : 'Stop'}
-            </Button>
+            />
           ) : (
-            <Button type="button" buttonType="muted" onClick={handleCancel}>
-              Cancel
-            </Button>
+            cancel
           )}
-        </footer>
-      </Form>
+          <Button
+            submit
+            tone="primary"
+            label="Change creator"
+            busy={isRunning}
+            disabled={
+              isLoading
+                ? { reason: 'Wait for the creators to load.' }
+                : !selectedUser && { reason: 'Pick the new creator first.' }
+            }
+          />
+        </div>
+      </form>
     </Canvas>
   );
 }
@@ -526,134 +534,26 @@ function flattenOptionGroups(groups: OptionGroup<Option>[]): Option[] {
   return groups.flatMap((group) => group.options);
 }
 
-function extractCollaborators(result: unknown): RawCollaborator[] {
-  return extractFromCollection(result, isRawCollaborator);
-}
+function toOption(user: UserRowEntityWithId, userType: CreatorType): Option {
+  const { name, email } = userPresentation(user);
+  const fallback =
+    userType === 'sso_user' ? `SSO user ${user.id}` : `User ${user.id}`;
 
-function extractSsoUsers(result: unknown): RawSsoUser[] {
-  return extractFromCollection(result, isRawSsoUser);
-}
-
-function extractSiteOwner(result: unknown): RawSiteOwner | null {
-  if (!result || typeof result !== 'object' || !('owner' in result)) {
-    return null;
-  }
-
-  const owner = (result as { owner?: unknown }).owner;
-  if (!owner || typeof owner !== 'object') {
-    return null;
-  }
-
-  const id = (owner as { id?: unknown }).id;
-  const type = (owner as { type?: unknown }).type;
-  if (typeof id !== 'string') {
-    return null;
-  }
-
-  if (type !== 'account' && type !== 'organization') {
-    return null;
-  }
-
-  return { id, type };
-}
-
-function extractFromCollection<T>(
-  result: unknown,
-  guard: (value: unknown) => value is T,
-): T[] {
-  if (Array.isArray(result)) {
-    return result.filter(guard);
-  }
-
-  if (result && typeof result === 'object' && 'data' in result) {
-    const data = (result as { data?: unknown }).data;
-    if (Array.isArray(data)) {
-      return data.filter(guard);
-    }
-  }
-
-  return [];
-}
-
-function isRawCollaborator(value: unknown): value is RawCollaborator {
-  if (value === null || typeof value !== 'object') {
-    return false;
-  }
-
-  return 'id' in value && typeof (value as { id: unknown }).id === 'string';
-}
-
-function isRawSsoUser(value: unknown): value is RawSsoUser {
-  if (value === null || typeof value !== 'object') {
-    return false;
-  }
-
-  return 'id' in value && typeof (value as { id: unknown }).id === 'string';
-}
-
-function toCollaboratorOption(user: RawCollaborator): Option {
-  const attributes = user.attributes ?? {};
-  const name = firstNonEmpty(
-    attributes.full_name,
-    user.full_name,
-    joinName(attributes.first_name, attributes.last_name),
-    joinName(user.first_name, user.last_name),
-  );
-  const email = firstNonEmpty(attributes.email, user.email);
-  const label = formatLabel(name, email, `User ${user.id}`);
-
-  return { label, value: user.id, userType: 'user' };
-}
-
-function toSsoOption(user: RawSsoUser): Option {
-  const attributes = user.attributes ?? {};
-  const name = firstNonEmpty(
-    joinName(attributes.first_name, attributes.last_name),
-    joinName(user.first_name, user.last_name),
-  );
-  const username = firstNonEmpty(attributes.username, user.username);
-  const label = formatLabel(name, username, `SSO user ${user.id}`);
-
-  return { label, value: user.id, userType: 'sso_user' };
-}
-
-function toOwnerOption(owner: RawSiteOwner | null): Option | null {
-  if (!owner) {
-    return null;
-  }
-
-  const suffix =
-    owner.type === 'organization' ? 'organization' : 'personal account';
   return {
-    label: `Project owner (${suffix})`,
-    value: owner.id,
-    userType: owner.type,
+    label: formatLabel(name ?? undefined, email ?? undefined, fallback),
+    value: `${userType}:${user.id}`,
+    id: user.id,
+    userType,
+    user,
   };
 }
 
-function joinName(
-  firstName: string | null | undefined,
-  lastName: string | null | undefined,
-): string | undefined {
-  const first = firstNonEmpty(firstName);
-  const last = firstNonEmpty(lastName);
-  const name = [first, last].filter(Boolean).join(' ');
-  return name.length > 0 ? name : undefined;
-}
-
-function firstNonEmpty(
-  ...values: Array<string | null | undefined>
-): string | undefined {
-  for (const value of values) {
-    if (typeof value === 'string') {
-      const trimmed = value.trim();
-      if (trimmed.length > 0) {
-        return trimmed;
-      }
-    }
+function toOwnerOption(owner: UserRowEntityWithId): Option | null {
+  if (owner.type !== 'account' && owner.type !== 'organization') {
+    return null;
   }
 
-  return undefined;
+  return toOption(owner, owner.type);
 }
 
 function formatLabel(
@@ -666,8 +566,4 @@ function formatLabel(
   }
 
   return primary ?? secondary ?? fallback;
-}
-
-function resolveErrorMessage(error: unknown): string {
-  return `Unable to load creators. ${describeApiError(error)}`;
 }

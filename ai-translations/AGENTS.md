@@ -25,6 +25,7 @@ Run from `ai-translations/`:
 - This package follows the repo-wide Biome rules; it does not use ESLint.
 - Keep provider-specific code inside `src/utils/translation/providers/` and route provider selection through `ProviderFactory.ts`.
 - Keep field-type behavior in the translation utility layer instead of hardcoding it in entrypoints.
+- Import shared code from `src/` with the `@/` alias (`@/utils/corsProxy`). Use `./` for files of the same folder, and `../` only from a part of a feature to the feature's own folder (`Config/VendorConfigs` to `Config`, `providers` to `translation`).
 - Follow the existing file style in the touched area instead of normalizing unrelated formatting.
 
 ## UI & Modals

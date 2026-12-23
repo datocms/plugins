@@ -1,93 +1,89 @@
-# Web Previews DatoCMS plugin
+# Web Previews
 
-The plugin adds several touchpoints to the DatoCMS UI:
+Web Previews shows your website inside DatoCMS. Editors see the page of the record they're editing next to its form, and can click anything on the page to edit it.
 
-- **A "Visual" tab in the main navigation**: a full-screen, side-by-side editing view where the website preview sits next to the editing panel. Editors click on any element in the preview, and the corresponding record and field open right there. The tab includes:
-  - An address bar for navigating the preview
-  - Viewport controls for testing responsive layouts
-  - A frontend selector for switching between environments (e.g. production vs. staging)
+![The Visual Editing tab: the home page of a website with its heading outlined, and the Home record open next to it at its Hero title field](docs/visual-editing.png)
 
-- **Preview links in the record sidebar**: when editors open any record, they see quick links to view that content on the actual website. The plugin determines which URL corresponds to each record by calling an API endpoint on your frontend.
+- **Visual Editing tab**: browse your website in draft mode and click any text or image to open the record and the field behind it.
+- **Website preview tab**: the page of a record next to its form, at the size of a phone, a tablet or a desktop.
+- **Preview links**: the pages of a record, at the top of its form and in its sidebar.
+- **Several frontends**: production, staging or several websites, each with the features you choose.
 
-- **A full iframe preview in the sidebar**: beyond just links, editors can expand an inline preview of the page directly in the sidebar, with viewport presets (mobile, tablet, desktop) and auto-reload on save.
+> **Your website needs some setup.** Preview links come from an endpoint on your website, and Visual Editing needs a route that turns on draft mode. A developer adds them once: see [The Preview Links API endpoint](#the-preview-links-api-endpoint) and [The Enable Draft Mode route](#the-enable-draft-mode-route).
 
-The plugin supports **multiple frontends**, so if your content powers different websites or environments, editors can switch between them from a single dropdown.
+## Installation
 
-Each feature can be enabled independently per frontend — they work great together, but each is useful on its own.
+1. Install Web Previews from the marketplace.
+2. In its settings, click **Add frontend** and give it a name, like "Production".
+3. Turn on what your website supports:
+   - **Enable Preview Links for this frontend**: enter the **Preview Links endpoint URL**, and any **Custom headers sent to the endpoint**. Use the headers to authenticate the request, for example `Authorization: Bearer <your-secret-token>`.
+   - **Enable Visual Editing for this frontend**: enter the **Draft mode URL**. The **Start page** is the page the Visual Editing tab opens first (`/` when empty).
+4. Click **Save**.
 
-> **Important:** This plugin requires configuration and development work. You'll need to implement API endpoints on your frontend website(s) for it to function. Read more in the following sections.
+A frontend can offer Preview Links, Visual Editing or both. **Hide this frontend from editors** keeps its settings but removes it from the editors' screens.
 
-## Installation and configuration
+### Where editors find it
 
-Once the plugin is installed, you'll see four configuration sections:
+Under **Display**, choose the places that show Web Previews. They're all on by default.
 
-### 1. Frontends
+| Setting | What it adds |
+|---|---|
+| **Show the Visual Editing tab in the main navigation** | The Visual Editing tab, when a frontend has Visual Editing |
+| **Show Preview Links in a record sidebar panel** | The Preview links panel of the record sidebar. **Start with the panel expanded** opens it on every record |
+| **Show Preview Links at the top of the record form** | The Preview links card above the fields of a record |
+| **Show the Website preview tab in the record sidebar** | The Website preview tab. **Default tab width** sets its first width (900 px) |
 
-Configure your project's frontends and the features each provides (e.g., "Production", "Staging", "Marketing Site"). For each frontend, you can enable:
+**Viewports** are the sizes in the size menus of the previews: Mobile, Tablet and Desktop until you add your own, each with a name, a width, a height and an icon. **Iframe permissions** sets the `allow` attribute of the preview, for a website that needs the camera or the microphone.
 
-#### Feature 1: Preview Links
+## Edit on the page: the Visual Editing tab
 
-When enabled, the plugin calls your API endpoint to retrieve preview URLs for the current record. You can then control how these links are displayed in the Record Sidebar (see section below).
+1. Click **Visual Editing** in the main navigation. Your website opens in draft mode, next to the list of the **Records on this page**.
+2. Move the pointer over the page. The text and images you can edit get an outline.
+3. Click one. Its record opens on the right, at the field to change.
+4. Edit the field and save the record.
 
-**Required configuration:**
-- **API endpoint URL** — The endpoint that returns preview links (e.g., `https://yourwebsite.com/api/preview-links`)
-- **Custom Headers (Optional)** — Additional headers to send with the API request
+Point at a record in **Records on this page** to scroll the page to it and outline it, and click it to open it.
 
-#### Feature 2: Visual Editing
+Above the page, type a path to open another page, refresh it, or pick a size in the size menu: **Fit to window**, a viewport, or a custom width and height under **Custom size** (click **Apply**). When the page area is narrow, the size menu hides and the page fits the window. Turn off the **Visual editing** switch to use the page as a visitor (links, menus) without the outlines, or hold Alt (⌥ on a Mac) to hide them for a moment. With several frontends, a menu at the left switches websites.
 
-When enabled, editors can open a full-screen, side-by-side view with click-to-edit overlays on your actual website. Visual Editing shows your website in an iframe and adds interactive editing capabilities.
+## Preview a record: the Website preview tab
 
-**Required configuration:**
-- **Enable Draft Mode route** — The route that enables draft/preview mode (e.g., `https://yourwebsite.com/api/draft`). This route receives a `redirect` query parameter with the path to load.
-- **Initial Path (Optional)** — The default path to load when opening Visual Editing (defaults to `/` if not specified)
+![A blog post next to its Website preview tab, which shows the draft version of the post on the website](docs/website-preview.png)
 
-#### Valid configurations per frontend
+Open **Website preview** in the sidebar of a record to see its page next to the form. Its bar lets you:
 
-- ✅ **Only Preview Links** — Sidebar with preview URLs (optionally shown as links or in an iframe)
-- ✅ **Only Visual Editing** — Direct access to full-screen side-by-side editing with overlays
-- ✅ **Both features together** — Full integration with sidebar preview links and visual editing
+- pick one of the record's links, like the draft or the published version;
+- refresh the page, or pick a size in the size menu: **Fit to sidebar**, a viewport, or a custom width and height under **Custom size**;
+- open the page in the Visual Editing tab (the eye) or in a new browser tab.
 
-#### Multiple frontends support
+Drag the edge of the tab to resize it. A new record shows its preview after its first save.
 
-You can configure multiple frontends, each with their own combination of features. When multiple frontends have Visual Editing enabled, a frontend selector dropdown appears in the Visual Editing toolbar, allowing editors to switch between different environments.
+## Open a page: preview links
 
-### 2. Record Sidebar display settings
+![A blog post with its Preview links card above the title, the actions of its Draft version row shown, and the same links in the Preview links panel of the sidebar](docs/preview-links.png)
 
-Configure display options for preview links shown in a DatoCMS record sidebar. When Preview Links is enabled for at least one frontend, you can control how the preview URLs are displayed:
+The **Preview links** card at the top of the form and the panel in the sidebar list the pages of the record, one row per link with its label and path, under the name of the frontend when there are several. Point at a row to see its actions:
 
-#### Sidebar Panel
-**Toggle:** Enable Sidebar Panel
+- show the page in the **Website preview** tab (in the card);
+- edit it in the Visual Editing tab (the eye), for a draft link of a frontend with Visual Editing;
+- open it in a new browser tab.
 
-Shows a small panel in the record sidebar with quick links to preview URLs. Links open in a new browser tab when clicked.
+Click the header of the card to collapse it: closed, it shows the number of links.
 
-![Preview Links Panel](docs/preview-links-panel.png)
+## Good to know
 
-**Optional settings:**
-- **Start with the panel open by default** — The panel will be expanded when users open a record
+- **Nothing is guessed:** every link and page comes from your website's endpoint and draft mode route. The plugin never builds URLs itself.
+- **A blank preview** usually means the website doesn't allow framing: see [Content Security Policy](#content-security-policy).
+- **Another environment:** when the page shows content from another DatoCMS environment, the Visual Editing tab says so instead of listing its records.
+- **No outlines on a page** means the website doesn't load DatoCMS Content Link yet. The Visual Editing tab tells the editor to ask a developer.
 
-#### Full Preview Sidebar
-**Toggle:** Enable Full Preview Sidebar
+## Development
 
-Shows a full sidebar with an iframe preview of the selected URL. This provides a side-by-side view of your website directly within DatoCMS.
-
-![Full Preview Sidebar](docs/preview-links-sidebar-1.png)
-
-![Full Preview Sidebar with Multiple Links](docs/preview-links-sidebar-2.png)
-
-**Optional settings:**
-- **Default sidebar width (px)** — The initial width when the sidebar is opened
-
-**Note:** Both the Sidebar Panel and Full Preview Sidebar can be enabled together. The Full Preview Sidebar shows the same URLs returned by your API endpoint, but renders them in an iframe for in-app preview.
-
-### 3. Custom viewports
-
-Configure viewport size presets for testing different screen sizes in iframe previews. Define custom viewport dimensions (name, width, height, icon) to quickly test responsive layouts.
-
-### 4. Iframe Security Settings
-
-Configure iframe permissions and security settings:
-
-- **Iframe `allow` attribute** — Defines what features will be available to the `<iframe>` pointing to the frontend (e.g., access to microphone, camera). [Learn more](https://developer.mozilla.org/en-US/docs/Web/HTML/Element/iframe#allow)
+```bash
+npm install
+npm run dev     # serves the plugin on http://localhost:3000
+npm run build
+```
 
 ## Content Security Policy
 
@@ -152,6 +148,16 @@ The plugin will show all the preview links that are returned. If you want to mak
 }
 ```
 
+If a preview already updates itself when the record changes (e.g. a draft page using [real-time updates](https://www.datocms.com/docs/real-time-updates-api/listening-to-queries)), set `realtimeUpdates` to hide the refresh button in the Website preview tab for that link. Without it, the button is shown:
+
+```json
+{
+  "label": "Draft (en)",
+  "url": "https://mysite.com/api/preview/start?slug=/blog/my-article",
+  "realtimeUpdates": true
+}
+```
+
 ## The Enable Draft Mode route
 
 When Visual Editing is enabled, your frontend must implement a route that enables draft/preview mode and redirects to the requested page. This route is called whenever the Visual Editing iframe needs to load a page in draft mode.
@@ -195,6 +201,8 @@ The browser will then load `/blog/my-article` with draft mode enabled, showing u
 
 If you have built alternative endpoint implementations for other frameworks/SSGs, please open up a PR to this plugin and share it with the community!
 
+> **Set up a starter kit before 2026-08-31?** Older versions of our starter kits read the secret token from the Preview Links API endpoint URL (`?token=...`). Current versions read it from the `Authorization` header instead, so an old configuration now gets a `401`. To fix it, remove the `token` parameter from the API endpoint URL, and add a Custom Header named `Authorization` with the value `Bearer <your-secret-token>`. The old URL exposed the token in logs and in the plugin settings, so also rotate the token. The Enable Draft Mode route keeps the `token` query parameter: editors open that URL in the browser, where they can't set headers.
+
 ### Next.js
 
 We suggest you look at the code of our [official Starter Kit](https://github.com/datocms/nextjs-starter-kit):
@@ -202,7 +210,7 @@ We suggest you look at the code of our [official Starter Kit](https://github.com
 * Route handler for the Preview Links API endpoint: [`app/api/preview-links/route.tsx`](https://github.com/datocms/nextjs-starter-kit/blob/main/src/app/api/preview-links/route.tsx)
 * Enable Draft Mode route (and optional disable route) for Next.js [Draft Mode](https://www.datocms.com/docs/next-js/setting-up-next-js-draft-mode): [`app/api/draft-mode/enable/route.tsx`](https://github.com/datocms/nextjs-starter-kit/blob/main/src/app/api/draft-mode/enable/route.tsx) and [`app/api/draft-mode/disable/route.tsx`](https://github.com/datocms/nextjs-starter-kit/blob/main/src/app/api/draft-mode/disable/route.tsx)
 
-The preview link URLs also include a `token` query parameter that the plugin would send to the API endpoint, like `https://www.mywebsite.com/api/preview-links?token=some-secret-ish-string`. The `token` is a string of your choice that just has to match in both the plugin settings and [in your frontend's environment variables](https://github.com/datocms/nextjs-starter-kit/blob/main/src/app/api/preview-links/route.tsx#L31-L34). While not encryption, this token is an easy way to limit access to your preview content.
+The starter kit's Preview Links endpoint reads a secret token from the `Authorization: Bearer <token>` request header. In the plugin settings, add a Custom Header named `Authorization` with the value `Bearer <your-secret-token>`. The token is a string of your choice that just has to match [your frontend's environment variable](https://github.com/datocms/nextjs-starter-kit/blob/main/src/app/api/preview-links/route.tsx#L30-L35). Do not put the token in the API endpoint URL: the starter kit ignores query parameters on this endpoint and returns `401`. While not encryption, this token is an easy way to limit access to your preview content.
 
 ### Nuxt
 
@@ -211,7 +219,7 @@ We suggest you look at the code of our [official Starter Kit](https://github.com
 * Route handler for the Preview Links API endpoint: [server/api/preview-links/index.ts](https://github.com/datocms/nuxt-starter-kit/blob/main/server/api/preview-links/index.ts)
 * Enable Draft Mode route (and optional disable route): [`server/api/draft-mode/enable.ts`](https://github.com/datocms/nuxt-starter-kit/blob/main/server/api/draft-mode/enable.ts) and [`server/api/draft-mode/disable.ts`](https://github.com/datocms/nuxt-starter-kit/blob/main/server/api/draft-mode/disable.ts)
 
-The preview link URLs also include a `token` query parameter that the plugin would send to the API endpoint, like `https://www.mywebsite.com/api/preview-links?token=some-secret-ish-string`. The `token` is a string of your choice that just has to match in both the plugin settings and [in your frontend's environment variables](https://github.com/datocms/nuxt-starter-kit/blob/main/server/api/preview-links/index.ts#L42-L44). While not encryption, this token is an easy way to limit access to your preview content.
+The starter kit's Preview Links endpoint reads a secret token from the `Authorization: Bearer <token>` request header. In the plugin settings, add a Custom Header named `Authorization` with the value `Bearer <your-secret-token>`. The token is a string of your choice that just has to match [your frontend's environment variable](https://github.com/datocms/nuxt-starter-kit/blob/main/server/api/preview-links/index.ts#L40-L44). Do not put the token in the API endpoint URL: the starter kit ignores query parameters on this endpoint and returns `401`. While not encryption, this token is an easy way to limit access to your preview content.
 
 ### SvelteKit
 
@@ -220,7 +228,7 @@ We suggest you look at the code of our [official Starter Kit](https://github.com
 * Route handler for the Preview Links API endpoint: [`src/routes/api/preview-links/+server.ts`](https://github.com/datocms/sveltekit-starter-kit/blob/main/src/routes/api/preview-links/%2Bserver.ts)
 * Enable Draft Mode route (and optional disable route): [`routes/api/draft-mode/enable/+server.ts`](https://github.com/datocms/sveltekit-starter-kit/blob/main/src/routes/api/draft-mode/enable/%2Bserver.ts) and [`routes/api/draft-mode/disable/+server.ts`](https://github.com/datocms/sveltekit-starter-kit/blob/main/src/routes/api/draft-mode/disable/%2Bserver.ts)
 
-The preview link URLs also include a `token` query parameter that the plugin would send to the API endpoint, like `https://www.mywebsite.com/api/preview-links?token=some-secret-ish-string`. The `token` is a string of your choice that just has to match in both the plugin settings and [in your frontend's environment variables](https://github.com/datocms/sveltekit-starter-kit/blob/main/src/routes/api/preview-links/%2Bserver.ts#L34-L36). While not encryption, this token is an easy way to limit access to your preview content.
+The starter kit's Preview Links endpoint reads a secret token from the `Authorization: Bearer <token>` request header. In the plugin settings, add a Custom Header named `Authorization` with the value `Bearer <your-secret-token>`. The token is a string of your choice that just has to match [your frontend's environment variable](https://github.com/datocms/sveltekit-starter-kit/blob/main/src/routes/api/preview-links/%2Bserver.ts#L31-L35). Do not put the token in the API endpoint URL: the starter kit ignores query parameters on this endpoint and returns `401`. While not encryption, this token is an easy way to limit access to your preview content.
 
 ### Astro
 
@@ -229,7 +237,7 @@ We suggest you look at the code of our [official Starter Kit](https://github.com
 * Route handler for the Preview Links API endpoint: [`src/pages/api/preview-links/index.ts`](https://github.com/datocms/astro-starter-kit/blob/main/src/pages/api/preview-links/index.ts)
 * Enable Draft Mode route (and optional disable route): [`src/pages/api/draft-mode/enable/index.ts`](https://github.com/datocms/astro-starter-kit/blob/main/src/pages/api/draft-mode/enable/index.ts) and [`src/pages/api/draft-mode/disable/index.ts`](https://github.com/datocms/astro-starter-kit/blob/main/src/pages/api/draft-mode/disable/index.ts)
 
-The preview link URLs also include a `token` query parameter that the plugin would send to the API endpoint, like `https://www.mywebsite.com/api/preview-links?token=some-secret-ish-string`. The `token` is a string of your choice that just has to match in both the plugin settings and [in your frontend's environment variables](https://github.com/datocms/astro-starter-kit/blob/main/src/pages/api/preview-links/index.ts#L33-L35). While not encryption, this token is an easy way to limit access to your preview content.
+The starter kit's Preview Links endpoint reads a secret token from the `Authorization: Bearer <token>` request header. In the plugin settings, add a Custom Header named `Authorization` with the value `Bearer <your-secret-token>`. The token is a string of your choice that just has to match [your frontend's environment variable](https://github.com/datocms/astro-starter-kit/blob/main/src/pages/api/preview-links/index.ts#L30-L34). Do not put the token in the API endpoint URL: the starter kit ignores query parameters on this endpoint and returns `401`. While not encryption, this token is an easy way to limit access to your preview content.
 
 
 

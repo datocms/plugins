@@ -1,7 +1,14 @@
 import type { UserInfo } from '@hooks/useMentions';
-import styles from '@styles/comment.module.css';
-import { cn } from '@/utils/cn';
+import { getUserRowPresentation } from '@utils/avatarImage';
+import Button from 'datocms-react-ui/Button';
+import UserRow from 'datocms-react-ui/UserRow';
+import type { ReactNode } from 'react';
 import { MentionDropdownBase } from './shared/MentionDropdownBase';
+import {
+  MentionPanelLoading,
+  MentionPanelMessage,
+  type MentionPanelPosition,
+} from './shared/MentionPanel';
 
 type UserMentionDropdownProps = {
   users: UserInfo[];
@@ -9,8 +16,51 @@ type UserMentionDropdownProps = {
   selectedIndex: number;
   onSelect: (user: UserInfo) => void;
   onClose: () => void;
-  position?: 'above' | 'below';
+  /** Moves the highlight to the collaborator below the pointer */
+  onHover?: (index: number) => void;
+  position?: MentionPanelPosition;
+  /** The collaborators did not load yet */
+  isLoading?: boolean;
+  /** The collaborators did not load */
+  loadFailed?: boolean;
+  /** Loads the collaborators again */
+  onRetry?: () => void;
+  /** The search field of the panel opened from the Mention menu */
+  searchSlot?: ReactNode;
 };
+
+/** The list while the collaborators load, or after their load failed */
+function getUsersState(
+  isLoading: boolean,
+  loadFailed: boolean,
+  onRetry: (() => void) | undefined,
+): ReactNode {
+  if (loadFailed) {
+    return (
+      <MentionPanelMessage
+        action={
+          onRetry && (
+            <Button
+              tone="ghost"
+              label="Try again"
+              // The editor keeps the focus, and the panel stays open
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => onRetry()}
+            />
+          )
+        }
+      >
+        The collaborators didn't load.
+      </MentionPanelMessage>
+    );
+  }
+
+  if (isLoading) {
+    return <MentionPanelLoading>Loading collaborators…</MentionPanelLoading>;
+  }
+
+  return undefined;
+}
 
 const UserMentionDropdown = ({
   users,
@@ -18,45 +68,35 @@ const UserMentionDropdown = ({
   selectedIndex,
   onSelect,
   onClose,
+  onHover,
   position = 'below',
+  isLoading = false,
+  loadFailed = false,
+  onRetry,
+  searchSlot,
 }: UserMentionDropdownProps) => {
   const emptyMessage = query
-    ? `No users matching "${query}"`
-    : 'No users available';
+    ? `No collaborators match “${query}”`
+    : 'No collaborators';
 
   return (
     <MentionDropdownBase
       items={users}
       emptyMessage={emptyMessage}
-      headerText="People"
+      headerText="Collaborators"
       selectedIndex={selectedIndex}
       onClose={onClose}
+      onHighlight={onHover}
       position={position}
+      searchSlot={searchSlot}
+      state={getUsersState(isLoading, loadFailed, onRetry)}
       keyExtractor={(user) => user.id}
-      renderItem={(user, _index, isSelected, selectedRef) => (
-        <button
-          ref={isSelected ? selectedRef : null}
-          type="button"
-          className={cn(
-            styles.mentionOption,
-            isSelected && styles.mentionOptionSelected,
-          )}
-          onMouseDown={(e) => {
-            // Prevent blur on textarea
-            e.preventDefault();
-            onSelect(user);
-          }}
-        >
-          {user.avatarUrl && (
-            <img
-              src={user.avatarUrl}
-              alt={`Avatar for ${user.name}`}
-              className={styles.mentionUserAvatar}
-            />
-          )}
-          <span className={styles.mentionUserName}>{user.name}</span>
-        </button>
-      )}
+      renderItem={(user) => ({
+        label: (
+          <UserRow layout="row" presentation={getUserRowPresentation(user)} />
+        ),
+        onPick: () => onSelect(user),
+      })}
     />
   );
 };

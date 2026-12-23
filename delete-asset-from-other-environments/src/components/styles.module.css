@@ -1,0 +1,17 @@
+/* The parts of the panel, one under the other */
+.panel {
+  display: grid;
+  gap: var(--spacing-m);
+}
+
+/* The panel spaces its parts: a callout keeps no margin of its own */
+.callout {
+  margin: 0;
+}
+
+/* A row of buttons, each as wide as its label */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-s);
+}

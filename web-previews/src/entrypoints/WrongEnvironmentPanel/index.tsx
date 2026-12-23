@@ -1,8 +1,10 @@
-import { faExclamationTriangle } from '@fortawesome/free-solid-svg-icons';
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import type { RenderInspectorPanelCtx } from 'datocms-plugin-sdk';
-import { Canvas } from 'datocms-react-ui';
+import BlankSlate from 'datocms-react-ui/BlankSlate';
+import { WarningIcon } from '../../icons';
 import styles from './styles.module.css';
+
+/** How the Visual tab names the primary environment in the parameters */
+const PRIMARY_ENVIRONMENT = '__PRIMARY__';
 
 type Props = {
   ctx: RenderInspectorPanelCtx;
@@ -12,59 +14,55 @@ type Parameters = {
   environments: string[];
 };
 
+/** One environment, in a sentence */
+function environmentName(environment: string) {
+  return environment === PRIMARY_ENVIRONMENT
+    ? 'the primary environment'
+    : `the sandbox “${environment}”`;
+}
+
+/** An environment in a short list */
+function shortName(environment: string) {
+  return environment === PRIMARY_ENVIRONMENT ? 'primary' : `“${environment}”`;
+}
+
+/**
+ * The inspector panel of a page whose records belong to other environments
+ * than the one of the editor: they are not the records that the editor
+ * changes, and a click on the page opens none of them.
+ */
 export default function WrongEnvironmentPanel({ ctx }: Props) {
-  const { environments } = ctx.parameters as Parameters;
+  const { environments: raw } = ctx.parameters as Parameters;
+  const environments = Array.isArray(raw) ? raw : [];
 
-  const formatEnvironmentName = (env: string) => {
-    return env === '__PRIMARY__'
-      ? 'primary environment'
-      : `sandbox environment ${env}`;
-  };
+  // What the other environments mean for the editor, then the next step,
+  // which names the environment of the editor
+  const effectAndNextStep = `so clicking it doesn't open records and your changes won't show here. Ask a developer to point the website's preview to ${environmentName(
+    ctx.isEnvironmentPrimary ? PRIMARY_ENVIRONMENT : ctx.environment,
+  )}.`;
 
-  const currentEnvironment = ctx.isEnvironmentPrimary
-    ? 'primary environment'
-    : `sandbox environment ${ctx.environment}`;
+  const description =
+    environments.length > 1
+      ? `This page shows content from other environments (${environments
+          .map(shortName)
+          .join(', ')}), ${effectAndNextStep}`
+      : `This page shows content from ${environmentName(
+          environments[0] ?? '',
+        )}, ${effectAndNextStep}`;
 
   return (
-    <Canvas ctx={ctx}>
-      <div className={styles.wrapper}>
-        <div className={styles.container}>
-          <div className={styles.iconWrapper}>
-            <FontAwesomeIcon
-              icon={faExclamationTriangle}
-              className={styles.icon}
-            />
-          </div>
-          <h3 className={styles.title}>Environment Mismatch Detected</h3>
-          <p className={styles.paragraph}>
-            <span className={styles.goodNews}>Good news:</span> Visual Editing
-            is working! The click-to-edit overlays are detecting records on this
-            page.
-          </p>
-          <p className={styles.paragraph}>
-            <span className={styles.however}>However,</span> the records found
-            belong to the{' '}
-            <span className={styles.environmentList}>
-              {environments.map((env, i) => (
-                <span key={env}>
-                  {i > 0 && (i === environments.length - 1 ? ' and ' : ', ')}
-                  <span className={styles.strong}>
-                    {formatEnvironmentName(env)}
-                  </span>
-                </span>
-              ))}
-            </span>
-            , but you're currently viewing from the{' '}
-            <span className={styles.strong}>{currentEnvironment}</span>.
-          </p>
-          <p className={styles.paragraph}>
-            This usually happens when your website is displaying content from
-            one environment while you're editing in another. To fix this, make
-            sure your website's draft mode is loading content from the{' '}
-            <span className={styles.strong}>{currentEnvironment}</span>.
-          </p>
-        </div>
-      </div>
-    </Canvas>
+    <div className={styles.box}>
+      <BlankSlate
+        placement="area"
+        small
+        icon={<WarningIcon />}
+        title={
+          environments.length > 1
+            ? 'Content from other environments'
+            : 'Content from another environment'
+        }
+        description={description}
+      />
+    </div>
   );
 }

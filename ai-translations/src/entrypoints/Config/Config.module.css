@@ -1,0 +1,21 @@
+/* Placement only: the kit components draw themselves. */
+
+/*
+ * A block between two fields that isn't a field (the "Test API key" button):
+ * the space between two fields (Forms, "Space between fields").
+ */
+.block {
+  margin-bottom: var(--form-field-gap);
+}
+
+/* Save follows the last section with the space between two fields, as it
+   follows a field */
+.lastSection {
+  margin-bottom: var(--form-field-gap);
+}
+
+/* Save and Restore defaults, side by side */
+.actions {
+  display: flex;
+  gap: var(--spacing-s);
+}

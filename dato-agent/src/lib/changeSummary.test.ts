@@ -10,26 +10,19 @@ import {
   MAX_CHANGE_SUMMARY_CHARACTERS,
   MAX_CHANGE_SUMMARY_SOURCE_CHARACTERS,
 } from './changeSummary';
-import type { AgentConfig } from './config';
+import { type AgentConfig, DEFAULT_CONFIG } from './config';
 
 const script = 'await client.items.update("item-1", { title: "Updated" });';
 
 const baseConfig = {
+  ...DEFAULT_CONFIG,
   provider: 'openai',
   openAiApiKey: 'sk-openai-test',
   model: 'gpt-5.6-terra',
   anthropicApiKey: 'sk-ant-test',
   anthropicModel: 'claude-sonnet-4-6',
   anthropicReasoningEffort: 'high',
-} satisfies Pick<
-  AgentConfig,
-  | 'provider'
-  | 'openAiApiKey'
-  | 'model'
-  | 'anthropicApiKey'
-  | 'anthropicModel'
-  | 'anthropicReasoningEffort'
->;
+} satisfies AgentConfig;
 
 function openAiResponse(overrides: Partial<Response> = {}): Response {
   return {
@@ -477,5 +470,55 @@ describe('generateChangeSummary validation', () => {
       }),
     ).rejects.toSatisfy(expectSummaryError('aborted'));
     expect(client.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('generateChangeSummary with a custom endpoint', () => {
+  it('sends the endpoint its own key and model, without rejected fields', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({
+        id: 'msg_1',
+        type: 'message',
+        role: 'assistant',
+        model: 'vendor/model',
+        content: [{ type: 'text', text: 'Updates one record.' }],
+        stop_reason: 'end_turn',
+        stop_sequence: null,
+        usage: { input_tokens: 1, output_tokens: 1 },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await expect(
+        generateChangeSummary({
+          config: {
+            ...baseConfig,
+            provider: 'anthropic-compatible',
+            customEndpointUrl: 'https://llm.example.com/anthropic',
+            customEndpointApiKey: 'gateway-key',
+            customEndpointModel: 'vendor/model',
+            customEndpointCapabilities: {
+              maxOutputTokens: 8_000,
+              reasoning: false,
+              promptCaching: false,
+            },
+          },
+          script,
+        }),
+      ).resolves.toBe('Updates one record.');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    const body = JSON.parse(String(init?.body));
+    expect(url).toBe('https://llm.example.com/anthropic/v1/messages');
+    expect(new Headers(init?.headers).get('authorization')).toBe(
+      'Bearer gateway-key',
+    );
+    expect(body.model).toBe('vendor/model');
+    expect(body).not.toHaveProperty('thinking');
+    expect(body).not.toHaveProperty('output_config');
+    expect(JSON.stringify(fetchMock.mock.calls)).not.toContain('sk-ant-test');
   });
 });

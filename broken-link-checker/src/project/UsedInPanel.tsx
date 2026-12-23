@@ -1,5 +1,11 @@
-import { faPenToSquare } from '@fortawesome/free-regular-svg-icons';
-import { useId, useState } from 'react';
+import Pill from 'datocms-react-ui/Pill';
+import RecordRow from 'datocms-react-ui/RecordRow';
+import RowList from 'datocms-react-ui/RowList';
+import SidebarPanel, {
+  type SidebarPanelCollapse,
+} from 'datocms-react-ui/SidebarPanel';
+import Toolbar from 'datocms-react-ui/Toolbar';
+import { useRef, useState } from 'react';
 import { countLabel, placeName } from '../report/format';
 import {
   groupFacts,
@@ -7,15 +13,19 @@ import {
   type RecordUsagePreview,
   recordUsagePage,
 } from '../report/view';
-import type { LinkGroup } from '../types';
-import { Button } from '../ui/Button';
-import { ExternalLink } from '../ui/ExternalLink';
-import { Icon } from '../ui/Icon';
-import { PlaceLabel } from '../ui/PlaceLabel';
+import type { LinkGroup, LinkOccurrence } from '../types';
+import styles from './Detail.module.css';
 
 const RECORD_CHUNK = 50;
-const PLACES_PER_RECORD = 5;
+/**
+ * The places that a row lists under the title of its record. The kit's row
+ * cuts its content at a fixed height, so a record with more places lists the
+ * first one and how many more there are.
+ */
+const PLACES_PER_RECORD = 2;
 const PAGINATE_ABOVE = 200;
+/** The records of a widely used URL scroll inside their section. */
+const RECORDS_MAX_HEIGHT = 400;
 
 type UsedInPanelProps = {
   group: LinkGroup;
@@ -23,133 +33,145 @@ type UsedInPanelProps = {
   /** On a multi-locale site each place names its locale. */
   showLocale: boolean;
   uiLocale: string;
+  /** The open state of the section, kept by the report across rows. */
+  collapse: SidebarPanelCollapse;
   onOpenRecord: (recordId: string) => void;
 };
 
-type RecordContentProps = {
+type RecordEntryProps = {
   record: RecordUsagePreview;
   groupUrl: string;
   changed: boolean;
   showLocale: boolean;
   uiLocale: string;
+  onOpenRecord: (recordId: string) => void;
 };
 
-function moreText(extra: number, uiLocale: string) {
-  return countLabel(extra, 'and 1 more place', 'and {n} more places', uiLocale);
+/** A record without an ID (an unsaved one) is told apart by its model, as the report groups it. */
+function recordKey(record: RecordUsagePreview): string {
+  return record.recordId ?? `unsaved:${record.modelId}`;
 }
 
-function RecordContent({
-  record,
-  groupUrl,
-  changed,
-  showLocale,
-  uiLocale,
-}: RecordContentProps) {
-  const extra = record.occurrenceCount - PLACES_PER_RECORD;
-  return (
-    <span className="dl-record">
-      <span className="dl-record__model">{record.modelName}</span>
-      <span className="dl-record__title">{record.title}</span>
-      {/* On its own line, like the table's: the title's 2-line clamp would cut it off */}
-      {changed && (
-        <span className="dl-row-tag blc-record-row__tag">Content changed</span>
-      )}
-      {record.occurrences.slice(0, PLACES_PER_RECORD).map((occurrence) => (
-        <span key={occurrence.id} className="blc-record-row__place">
-          <PlaceLabel
-            occurrence={occurrence}
-            uiLocale={uiLocale}
-            showLocale={showLocale}
-          />
-          {occurrence.url !== groupUrl && (
-            <span className="blc-record-row__variant">
-              Links to <ExternalLink url={occurrence.url} />
-            </span>
-          )}
-        </span>
-      ))}
-      {extra > 0 && (
-        <span className="blc-record-row__more">
-          {moreText(extra, uiLocale)}
-        </span>
-      )}
-    </span>
-  );
-}
-
-/** What the row shows besides its title, for screen readers: the button's name is only "Open record …". */
-function recordDescription({
-  record,
-  groupUrl,
-  changed,
-  showLocale,
-  uiLocale,
-}: RecordContentProps): string {
-  const extra = record.occurrenceCount - PLACES_PER_RECORD;
-  return [
-    record.modelName,
-    changed && 'Content changed',
-    ...record.occurrences.slice(0, PLACES_PER_RECORD).map((occurrence) => {
-      const place = placeName(occurrence, uiLocale, showLocale);
-      return occurrence.url === groupUrl
-        ? place
-        : `${place}, links to ${occurrence.url}`;
-    }),
-    extra > 0 && moreText(extra, uiLocale),
-  ]
-    .filter(Boolean)
-    .join('. ');
+/** A place, and the spelling of the URL it links to when it differs from the link. */
+function placeLine(
+  occurrence: LinkOccurrence,
+  groupUrl: string,
+  uiLocale: string,
+  showLocale: boolean,
+): string {
+  const place = placeName(occurrence, uiLocale, showLocale);
+  return occurrence.url === groupUrl
+    ? place
+    : `${place} · links to ${occurrence.url}`;
 }
 
 /**
- * The whole row opens the record: its button is stretched under the content,
- * so the URLs in the row stay real links above it (a link can't sit inside a
- * button).
+ * The lines under the title of a record: the places that hold the URL, or
+ * the first one and how many more there are. A record that the user edited
+ * since the scan says so first.
  */
-function RecordRow({
-  onOpenRecord,
-  ...props
-}: RecordContentProps & { onOpenRecord: (recordId: string) => void }) {
-  const descriptionId = useId();
-  const { recordId, title } = props.record;
-  if (recordId === undefined)
-    return (
-      <div className="blc-record-row">
-        <RecordContent {...props} />
-      </div>
-    );
+function PlaceLines({
+  record,
+  groupUrl,
+  changed,
+  showLocale,
+  uiLocale,
+}: Omit<RecordEntryProps, 'onOpenRecord'>) {
+  const all = record.occurrenceCount <= PLACES_PER_RECORD;
+  const shown = record.occurrences.slice(0, all ? PLACES_PER_RECORD : 1);
+  const extra = record.occurrenceCount - shown.length;
   return (
-    <div className="blc-record-row blc-record-row--openable">
-      <button
-        type="button"
-        className="blc-record-row__open"
-        aria-label={`Open record ${title}`}
-        aria-describedby={descriptionId}
-        onClick={() => onOpenRecord(recordId)}
-      />
-      <RecordContent {...props} />
-      <Icon icon={faPenToSquare} className="blc-record-row__icon" />
-      <span id={descriptionId} hidden>
-        {recordDescription(props)}
-      </span>
-    </div>
+    <>
+      {shown.map((occurrence, index) => (
+        <span key={occurrence.id} className={styles.line}>
+          {changed && index === 0 && (
+            <>
+              <Pill>Content changed</Pill>{' '}
+            </>
+          )}
+          {placeLine(occurrence, groupUrl, uiLocale, showLocale)}
+        </span>
+      ))}
+      {extra > 0 && (
+        <span className={styles.line}>
+          {countLabel(
+            extra,
+            'and 1 more place',
+            'and {n} more places',
+            uiLocale,
+          )}
+        </span>
+      )}
+    </>
   );
 }
 
-/** The records that use the selected URL, grouped by record; each row opens the record. */
+/**
+ * One record, as DatoCMS lists records: the host gives its model, title,
+ * image and status, and the places that hold the URL follow under the
+ * title. The row opens the record.
+ */
+function RecordEntry({ onOpenRecord, ...props }: RecordEntryProps) {
+  const { recordId, modelName } = props.record;
+  const lines = <PlaceLines {...props} />;
+  if (recordId === undefined)
+    return (
+      <RowList.Item>
+        <RecordRow
+          layout="row"
+          model={{ name: modelName, draftModeActive: false }}
+          presentation={{ title: 'New record', image: null }}
+        >
+          {lines}
+        </RecordRow>
+      </RowList.Item>
+    );
+  return (
+    <RowList.Item onClick={() => onOpenRecord(recordId)}>
+      <RecordRow layout="row" item={recordId} multilineTitle>
+        {lines}
+      </RecordRow>
+      {/* The row takes its name from its content, which comes first: then what it does. */}
+      <span className="visually-hidden">, open record</span>
+    </RowList.Item>
+  );
+}
+
+/**
+ * After a page change, brings the top of the records back into view when it
+ * scrolled above the panel: the pages sit under the last record.
+ */
+function revealTop(element: HTMLElement | null) {
+  if (!element) return;
+  for (let box = element.parentElement; box; box = box.parentElement) {
+    const { overflowY } = getComputedStyle(box);
+    if (overflowY !== 'auto' && overflowY !== 'scroll') continue;
+    if (box.scrollHeight <= box.clientHeight) continue;
+    const offset =
+      element.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    if (offset < 0) box.scrollTop += offset;
+    return;
+  }
+}
+
+/**
+ * The records that use the open URL, grouped by record in discovery order:
+ * 50 at first and 50 more on each step, or pages of 50 above 200 records.
+ */
 export function UsedInPanel({
   group,
   changedRecordIds,
   showLocale,
   uiLocale,
+  collapse,
   onOpenRecord,
 }: UsedInPanelProps) {
   const [limit, setLimit] = useState(RECORD_CHUNK);
   const [page, setPage] = useState(1);
+  const recordsRef = useRef<HTMLDivElement>(null);
   const total = groupFacts(group).recordCount;
   const paginated = total > PAGINATE_ABOVE;
-  const pages = pageCount(total, RECORD_CHUNK);
-  const current = Math.min(page, pages);
+  const current = Math.min(page, pageCount(total, RECORD_CHUNK));
   const records = recordUsagePage(
     group,
     paginated ? current : 1,
@@ -159,63 +181,62 @@ export function UsedInPanel({
   const remaining = total - limit;
 
   return (
-    <ul className="blc-records">
-      {records.map((record) => {
-        const { recordId } = record;
-        return (
-          <li key={recordId ?? `${record.modelName}:${record.title}`}>
-            <RecordRow
-              record={record}
-              groupUrl={group.prepared.url}
-              changed={recordId !== undefined && changedRecordIds.has(recordId)}
-              showLocale={showLocale}
-              uiLocale={uiLocale}
-              onOpenRecord={onOpenRecord}
-            />
-          </li>
-        );
-      })}
+    <SidebarPanel
+      title="Records"
+      count={total}
+      maxHeight={RECORDS_MAX_HEIGHT}
+      collapse={collapse}
+    >
+      {/* The pagination brings the top of the records back into view. */}
+      <div ref={recordsRef}>
+        <RecordRow.List>
+          <RowList density="compact">
+            {records.map((record) => {
+              const { recordId } = record;
+              return (
+                <RecordEntry
+                  key={recordKey(record)}
+                  record={record}
+                  groupUrl={group.prepared.url}
+                  changed={
+                    recordId !== undefined && changedRecordIds.has(recordId)
+                  }
+                  showLocale={showLocale}
+                  uiLocale={uiLocale}
+                  onOpenRecord={onOpenRecord}
+                />
+              );
+            })}
+          </RowList>
+        </RecordRow.List>
+      </div>
       {paginated ? (
-        <li className="blc-records__more">
-          <nav className="dl-pagination" aria-label="Records using this URL">
-            <button
-              type="button"
-              className="dl-pagination__nav"
-              disabled={current <= 1}
-              onClick={() => setPage(current - 1)}
-            >
-              « Previous
-            </button>
-            <span>
-              Page {current.toLocaleString(uiLocale)} of{' '}
-              {pages.toLocaleString(uiLocale)}
-            </span>
-            <button
-              type="button"
-              className="dl-pagination__nav"
-              disabled={current >= pages}
-              onClick={() => setPage(current + 1)}
-            >
-              Next »
-            </button>
-          </nav>
-        </li>
-      ) : remaining > 0 ? (
-        <li className="blc-records__more">
-          <Button
-            buttonSize="xs"
-            fullWidth
-            onClick={() => setLimit((value) => value + RECORD_CHUNK)}
-          >
-            {countLabel(
-              Math.min(RECORD_CHUNK, remaining),
-              'Show 1 more record',
-              'Show {n} more records',
-              uiLocale,
-            )}
-          </Button>
-        </li>
-      ) : null}
-    </ul>
+        <Toolbar>
+          <Toolbar.Pagination
+            ariaLabel="Records using this link"
+            compact
+            currentPage={current - 1}
+            perPage={RECORD_CHUNK}
+            totalEntries={total}
+            onChange={(next) => {
+              setPage(next + 1);
+              revealTop(recordsRef.current);
+            }}
+          />
+        </Toolbar>
+      ) : (
+        remaining > 0 && (
+          <div>
+            <SidebarPanel.Action
+              label={{
+                id: 'brokenLinkChecker.showMoreRecords',
+                values: { count: Math.min(RECORD_CHUNK, remaining) },
+              }}
+              onClick={() => setLimit((value) => value + RECORD_CHUNK)}
+            />
+          </div>
+        )
+      )}
+    </SidebarPanel>
   );
 }

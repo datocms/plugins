@@ -1,103 +1,86 @@
-import { Button } from 'datocms-react-ui';
-import { Field } from 'react-final-form';
-import {
-  idCollisionFieldPrefix,
-  useResolutionStatusForIdCollision,
-} from '../ResolutionsForm';
-import type {
-  IdCollision,
-  IdCollisionEntityType,
-  IdReplacementIssue,
-} from './buildConflicts';
+import FieldWrapper from 'datocms-react-ui/FieldWrapper';
+import SwitchInput from 'datocms-react-ui/SwitchInput';
+import get from 'lodash-es/get';
+import { Field, useFormState } from 'react-final-form';
+import { idCollisionFieldPrefix } from '../ResolutionsForm';
+import type { IdReplacementIssue } from './buildConflicts';
 
 type Props = {
   collision: IdReplacementIssue;
+  /** The entity will be created: its IDs need a decision */
   active?: boolean;
 };
 
-function entityTypeLabel(entityType: IdCollisionEntityType) {
-  if (entityType === 'itemType') return 'model or block';
-  if (entityType === 'fieldset') return 'fieldset';
-  if (entityType === 'plugin') return 'plugin';
-  return 'field';
+/** The name of the switch: the entity itself, or its field or fieldset */
+function switchLabel(collision: IdReplacementIssue) {
+  if (
+    collision.entityType === 'plugin' ||
+    collision.entityType === 'itemType'
+  ) {
+    return 'Gets a new ID';
+  }
+  return `“${collision.exportLabel}” gets a new ID`;
 }
 
-function describeProjectTarget(collision: IdCollision) {
+/**
+ * Why the exported ID can't be kept, in words: the ID itself means nothing
+ * to the user. It stays once the switch is on: the label tells the rest.
+ */
+function describeIssue(collision: IdReplacementIssue) {
+  if (collision.reason === 'legacy') {
+    return "This ID is in an old format the import can't keep.";
+  }
   if (collision.entityType === 'field' || collision.entityType === 'fieldset') {
-    return `${collision.projectLabel} in ${collision.projectParentItemType.attributes.name}`;
+    return `“${collision.projectLabel}” in “${collision.projectParentItemType.attributes.name}” already uses this ID.`;
+  }
+  return `“${collision.projectLabel}” already uses this ID.`;
+}
+
+/** A switch of these is still off: the import can't keep that ID */
+export function usePendingIdIssue(issues: IdReplacementIssue[]) {
+  const { values } = useFormState({ subscription: { values: true } });
+  return issues.some(
+    (issue) =>
+      get(values, [
+        idCollisionFieldPrefix(issue.entityType, issue.exportId),
+        'strategy',
+      ]) !== 'generateReplacement',
+  );
+}
+
+/**
+ * A row of a SwitchList for an exported ID that the project can't take: the
+ * switch gives the entity a new ID. It shows only while the entity will be
+ * created (not reused or skipped).
+ */
+export function IdCollisionFallback({ collision, active = true }: Props) {
+  if (!active) {
+    return null;
   }
 
-  return collision.projectLabel;
-}
-
-function isOccupiedIssue(
-  collision: IdReplacementIssue,
-): collision is IdCollision {
-  return collision.reason === 'occupied';
-}
-
-export function IdCollisionFallback({ collision, active = true }: Props) {
-  const status = useResolutionStatusForIdCollision(
-    collision.entityType,
-    collision.exportId,
-  );
   const fieldPrefix = idCollisionFieldPrefix(
     collision.entityType,
     collision.exportId,
   );
 
-  if (!active) {
-    return null;
-  }
-
-  const confirmed = status?.values.strategy === 'generateReplacement';
-  const hasError = Boolean(status?.invalid);
-
   return (
-    <div
-      className={`id-collision${confirmed ? ' id-collision--resolved' : ''}${
-        hasError ? ' id-collision--invalid' : ''
-      }`}
+    <Field
+      name={`${fieldPrefix}.strategy`}
+      subscription={{ value: true, error: true, touched: true }}
     >
-      <div className="id-collision__body">
-        <div className="id-collision__title">
-          {isOccupiedIssue(collision) ? (
-            <>
-              The exported {entityTypeLabel(collision.entityType)} ID{' '}
-              <code>{collision.exportId}</code> is already used.
-            </>
-          ) : (
-            <>
-              The exported {entityTypeLabel(collision.entityType)} ID{' '}
-              <code>{collision.exportId}</code> is a legacy ID.
-            </>
-          )}
-        </div>
-        <div className="id-collision__text">
-          {isOccupiedIssue(collision) ? (
-            <>
-              It is used by <strong>{describeProjectTarget(collision)}</strong>.
-            </>
-          ) : (
-            <>
-              Legacy IDs cannot be used to import with consistent IDs. This
-              entity will need a new random ID.
-            </>
-          )}
-        </div>
-      </div>
-      <Field name={`${fieldPrefix}.strategy`}>
-        {({ input }) => (
-          <Button
-            type="button"
-            buttonSize="s"
-            buttonType={confirmed ? 'muted' : 'primary'}
-            onClick={() => input.onChange('generateReplacement')}
-          >
-            {confirmed ? 'Replacement ID confirmed' : 'Generate replacement ID'}
-          </Button>
-        )}
-      </Field>
-    </div>
+      {({ input, meta }) => (
+        <FieldWrapper
+          hint={describeIssue(collision)}
+          error={meta.touched ? meta.error : undefined}
+        >
+          <SwitchInput
+            label={switchLabel(collision)}
+            value={input.value === 'generateReplacement'}
+            onChange={(on) => input.onChange(on ? 'generateReplacement' : null)}
+            onBlur={() => input.onBlur()}
+          />
+        </FieldWrapper>
+      )}
+    </Field>
   );
 }

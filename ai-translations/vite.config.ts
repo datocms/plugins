@@ -7,5 +7,7 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     dedupe: ['react', 'react-dom'],
+    // The `@/` alias of tsconfig.app.json
+    tsconfigPaths: true,
   },
 });

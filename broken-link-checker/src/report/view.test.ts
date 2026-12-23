@@ -16,14 +16,13 @@ import {
   hasFragment,
   isDefaultFilters,
   needsAttention,
-  nextSort,
   pageCount,
   pageSlice,
-  paginationWindow,
   recordsOf,
   reportDimensions,
   scanFraction,
   scanProgress,
+  shownStatus,
   sortGroups,
 } from './view';
 
@@ -33,7 +32,6 @@ function occurrence(
   return {
     id: `${overrides.url}:${overrides.recordId ?? 'record-page'}:${overrides.locale ?? 'en'}`,
     recordId: 'record-page',
-    recordTitle: 'page record',
     modelId: 'page',
     modelName: 'page',
     fieldPath: 'body.en',
@@ -70,7 +68,6 @@ function group(
       occurrence({
         url,
         recordId: `record-${modelId}`,
-        recordTitle: `${modelId} record`,
         modelId,
         modelName: modelId,
         fieldPath: `body.${locale}`,
@@ -89,26 +86,49 @@ function filters(overrides: Partial<Filters>): Filters {
 const urls = (groups: LinkGroup[]) => groups.map((entry) => entry.key);
 
 describe('attention', () => {
-  it('includes stale reachable groups alongside failing statuses', () => {
-    const staleReachable = group('reachable', 'page', 'en', { stale: true });
-    expect(needsAttention(staleReachable)).toBe(true);
-    expect(needsAttention(group('reachable'))).toBe(false);
-    expect(needsAttention(group('skipped'))).toBe(false);
-    for (const status of [
-      'broken',
-      'invalid',
-      'unverified',
-      'cancelled',
-    ] as const)
+  it('keeps only the links with a known problem', () => {
+    for (const status of ['broken', 'invalid', 'unverified'] as const)
       expect(needsAttention(group(status))).toBe(true);
+    for (const status of ['reachable', 'skipped', 'cancelled'] as const)
+      expect(needsAttention(group(status))).toBe(false);
+  });
+
+  it('reads a changed record by its result, not by the change', () => {
+    const staleReachable = group('reachable', 'post', 'en', { stale: true });
+    const staleBroken = group('broken', 'news', 'en', { stale: true });
+    expect(needsAttention(staleReachable)).toBe(false);
+    const groups = [group('reachable'), staleReachable, staleBroken];
+    expect(urls(filterGroups(groups, DEFAULT_FILTERS))).toEqual([
+      staleBroken.key,
+    ]);
     expect(
-      urls(
-        filterGroups(
-          [group('reachable'), staleReachable, group('queued')],
-          DEFAULT_FILTERS,
-        ),
-      ),
-    ).toEqual([staleReachable.key]);
+      urls(filterGroups(groups, filters({ status: 'reachable' }))),
+    ).toEqual([groups[0].key, staleReachable.key]);
+  });
+
+  it('keeps a canceled link in its own view, outside of the attention view', () => {
+    const groups = [group('cancelled'), group('broken')];
+    expect(countStatuses(groups)).toMatchObject({ attention: 1, cancelled: 1 });
+    expect(
+      urls(filterGroups(groups, filters({ status: 'cancelled' }))),
+    ).toEqual([groups[0].key]);
+  });
+
+  it('shows a refused check as not checked, outside of the attention view', () => {
+    const refused = group('unverified');
+    refused.result = { ...refused.result, reason: 'proxy-refused' };
+    expect(shownStatus(refused.result)).toBe('cancelled');
+    expect(needsAttention(refused)).toBe(false);
+    const groups = [refused, group('invalid')];
+    expect(countStatuses(groups)).toMatchObject({
+      attention: 1,
+      cancelled: 1,
+      unverified: 0,
+      invalid: 1,
+    });
+    expect(
+      urls(filterGroups(groups, filters({ status: 'cancelled' }))),
+    ).toEqual([refused.key]);
   });
 });
 
@@ -202,15 +222,6 @@ describe('filterGroups', () => {
 });
 
 describe('sorting', () => {
-  it('cycles none, ascending, descending, none', () => {
-    const asc = nextSort(null, 'status');
-    expect(asc).toEqual({ key: 'status', direction: 'asc' });
-    const desc = nextSort(asc, 'status');
-    expect(desc).toEqual({ key: 'status', direction: 'desc' });
-    expect(nextSort(desc, 'status')).toBeNull();
-    expect(nextSort(desc, 'url')).toEqual({ key: 'url', direction: 'asc' });
-  });
-
   it('sorts statuses by severity and keeps discovery order without a sort', () => {
     const groups = [
       group('reachable'),
@@ -289,7 +300,7 @@ describe('counts and dimensions', () => {
     expect(counts.reachable).toBe(1);
     expect(counts.skipped).toBe(1);
     expect(counts.invalid).toBe(0);
-    expect(counts.attention).toBe(3);
+    expect(counts.attention).toBe(2);
     expect(counts.all).toBe(4);
   });
 
@@ -360,19 +371,14 @@ describe('record usage', () => {
     const entry: LinkGroup = {
       ...group('broken'),
       occurrences: [
-        occurrence({ url, recordId: 'r2', recordTitle: 'Second' }),
-        occurrence({ url, recordId: 'r1', recordTitle: 'First' }),
-        occurrence({
-          url,
-          recordId: 'r2',
-          recordTitle: 'Second',
-          locale: 'it',
-        }),
+        occurrence({ url, recordId: 'r2' }),
+        occurrence({ url, recordId: 'r1' }),
+        occurrence({ url, recordId: 'r2', locale: 'it' }),
       ],
     };
     const records = recordsOf(entry);
     expect(records.map((record) => record.recordId)).toEqual(['r2', 'r1']);
-    expect(records[0].title).toBe('Second');
+    expect(records[0].modelId).toBe('page');
     expect(records[0].occurrences).toHaveLength(2);
     expect(records[1].occurrences).toHaveLength(1);
     expect(groupFacts(entry).recordCount).toBe(2);
@@ -489,22 +495,6 @@ describe('pagination', () => {
     const items = Array.from({ length: 60 }, (_, index) => index + 1);
     expect(pageSlice(items, 2, 50)).toEqual(items.slice(50));
     expect(pageSlice(items, 5, 50)).toEqual(items.slice(50));
-  });
-
-  it('centers the page window and clamps it at both edges', () => {
-    expect(paginationWindow(1, 20, 10)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
-    ]);
-    expect(paginationWindow(10, 20, 10)).toEqual([
-      5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
-    ]);
-    expect(paginationWindow(20, 20, 10)).toEqual([
-      11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
-    ]);
-    expect(paginationWindow(2, 3, 10)).toEqual([1, 2, 3]);
-    expect(paginationWindow(1, 1, 3)).toEqual([1]);
-    expect(paginationWindow(5, 9, 3)).toEqual([4, 5, 6]);
-    expect(paginationWindow(9, 9, 3)).toEqual([7, 8, 9]);
   });
 });
 

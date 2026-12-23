@@ -175,6 +175,54 @@ describe('alt text providers', () => {
     expect(body.reasoning).toEqual({ effort });
   });
 
+  it('retries with a reasoning effort the model lists when OpenAI rejects the guessed one', async () => {
+    const completed = () =>
+      jsonResponse({
+        status: 'completed',
+        output: [
+          {
+            type: 'message',
+            status: 'completed',
+            content: [{ type: 'output_text', text: 'A red kite' }],
+          },
+        ],
+      });
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            error: {
+              message:
+                "Unsupported value: 'none' is not supported with the 'gpt-9.9-test' model. Supported values are: 'low', 'medium', 'high', 'xhigh', and 'max'.",
+              type: 'invalid_request_error',
+              param: 'reasoning.effort',
+              code: 'unsupported_value',
+            },
+          },
+          400,
+        ),
+      )
+      .mockImplementation(async () => completed());
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = createAltTextProvider({
+      provider: 'openai',
+      apiKey: 'openai-secret',
+      model: 'gpt-9.9-test',
+    });
+
+    await expect(provider.generate(input)).resolves.toBe('A red kite');
+    await expect(provider.generate(input)).resolves.toBe('A red kite');
+
+    const efforts = fetchMock.mock.calls.map(
+      ([, init]) =>
+        (JSON.parse(String(init?.body)) as { reasoning: { effort: string } })
+          .reasoning.effort,
+    );
+    expect(efforts).toEqual(['none', 'low', 'low']);
+  });
+
   it('calls Anthropic Messages with a URL image block and browser header', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       jsonResponse({
@@ -328,6 +376,63 @@ describe('alt text providers', () => {
       status: 401,
     });
     await expect(request).rejects.not.toThrow('do-not-expose-this');
+  });
+
+  it('reports an expired OpenAI key when the browser blocks the generation response', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (url) => {
+      if (String(url).endsWith('/responses')) {
+        throw new TypeError('Failed to fetch');
+      }
+      return jsonResponse(
+        {
+          error: {
+            message:
+              'Your API key has expired. Create a new API key to continue.',
+          },
+        },
+        401,
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = createAltTextProvider({
+      provider: 'openai',
+      apiKey: 'expired-key',
+      model: 'gpt-5.4-mini',
+    });
+
+    await expect(provider.generate(input)).rejects.toMatchObject({
+      provider: 'openai',
+      code: 'auth',
+      status: 401,
+      message: expect.stringContaining('Your API key has expired'),
+    });
+    expect(String(fetchMock.mock.calls[1]?.[0])).toBe(
+      'https://api.openai.com/v1/models',
+    );
+  });
+
+  it('keeps the network error when the OpenAI key still works', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (url) => {
+        if (String(url).endsWith('/responses')) {
+          throw new TypeError('Failed to fetch');
+        }
+        return jsonResponse({ data: [{ id: 'gpt-5.4-mini' }] });
+      }),
+    );
+
+    const provider = createAltTextProvider({
+      provider: 'openai',
+      apiKey: 'working-key',
+      model: 'gpt-5.4-mini',
+    });
+
+    await expect(provider.generate(input)).rejects.toMatchObject({
+      provider: 'openai',
+      code: 'network',
+    });
   });
 
   it('rejects successful responses that contain no alt text', async () => {

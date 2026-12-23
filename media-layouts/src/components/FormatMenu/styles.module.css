@@ -1,0 +1,16 @@
+/* The name of a format, then its crop and size in the subtle ink */
+.option {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--spacing-s);
+}
+
+.size {
+  color: var(--color--ink-subtle);
+}
+
+/* The format of an image in a read-only field */
+.value {
+  color: var(--color--ink-subtle);
+  white-space: nowrap;
+}

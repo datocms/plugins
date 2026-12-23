@@ -7,8 +7,8 @@
   - `ZonedDateTimeEditor.tsx` is the interactive MUI editor (date-time picker + timezone autocomplete).
   - `DebugModal.tsx` / `FieldParseError.tsx` are `<Canvas>`-wrapped helper screens.
 - `src/ui/` is presentation glue: `theme.ts` (DatoCMS → MUI theme mapping), `timePicker.ts` (clock view renderers), `timeZoneAutocomplete.tsx` (option renderer + search filter).
-- `src/utils/` holds framework-agnostic logic: `datetime.ts` (`buildDatoOutput`, `parseStoredFieldValue`, zone/offset helpers), `timezones.ts`, `zoneOptions.ts`, `flags.ts`, `search.ts`, and `render.tsx` (the React root).
-- `src/i18n/` holds localization: `uiLabels.ts` (`getUiLabels`, English fallback), `parseZones.ts`, and the IANA `zone.tab` data.
+- `src/utils/` holds framework-agnostic logic: `datetime.ts` (`buildDatoOutput`, `parseStoredFieldValue`, zone/offset helpers), `timezones.ts`, `zoneOptions.ts`, `search.ts`, and `render.tsx` (the React root).
+- `src/i18n/` holds localization: `uiLabels.ts` (`getUiLabels`, English fallback).
 - `docs/` stores marketing assets; `public/` holds static files; `dist/` is the build output and is gitignored.
 
 ## Build, Test, and Development Commands
@@ -35,7 +35,7 @@ This plugin renders its own MUI surface, so `<Canvas>` alone is not enough for d
 - `index.html` carries an inline `color-scheme: light dark` + transparent root to avoid a white first-paint flash before the SDK's async handshake applies the host scheme.
 
 ## Behavior & Data Notes
-- The field stores a JSON **string**; `buildDatoOutput` derives every output field (IXDTF, ISO 8601, zone, offset, epoch, …). Only user-driven handlers call `setFieldValue` — never on mount — to avoid marking the form dirty or overwriting an unparseable value.
+- The field stores a JSON **string**; `buildDatoOutput` derives every output field (IXDTF, ISO 8601, zone, offset, epoch, …). Only user-driven handlers call `setFieldValue` — never on mount — to avoid marking the form dirty or overwriting an unparseable value. A date and time entered before any zone is picked is saved with the shown zone (the project's).
 - The editor keeps local wall-clock time (no offset) in state; Luxon re-derives the offset on save so DST is preserved.
 - Both poppers use `disablePortal` so they stay inside the iframe; height is managed manually via `startAutoResizer`/`stopAutoResizer`/`setHeight` around open/close.
 

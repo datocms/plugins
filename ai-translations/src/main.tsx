@@ -6,6 +6,10 @@
  * the translation logic when actions are invoked.
  */
 
+// The kit stylesheet loads first, thus the CSS modules of the plugin come
+// after it and win at the same specificity
+import 'datocms-react-ui/styles.css';
+import './frame.css';
 import type {
   DropdownAction,
   DropdownActionGroup,
@@ -23,63 +27,36 @@ import type {
   SettingsAreaSidebarItemGroupsCtx,
 } from 'datocms-plugin-sdk';
 import { connect } from 'datocms-plugin-sdk';
-
-import { Button, Canvas } from 'datocms-react-ui';
-
-import 'datocms-react-ui/styles.css';
-import './kit-fixes.css';
-import './dl-recipes.css';
-import AITranslationsPickerModal, {
-  type AITranslationsPickerModalParams,
-  type AITranslationsPickerModalResult,
+import type {
+  AITranslationsPickerModalParams,
+  AITranslationsPickerModalResult,
 } from './components/AITranslationsPickerModal';
 import {
-  confirmTranslationTitle,
   PICKER_MODAL_TITLE,
   PROGRESS_MODAL_TITLE,
   reportTranslationOutcome,
 } from './components/BulkTranslations/bulkCopy';
-import ErrorBoundary from './components/ErrorBoundary';
-import TranslationConfirmModal, {
-  type TranslationConfirmModalParams,
-  isTranslationConfirmModalParams,
-} from './components/TranslationConfirmModal';
-import TranslationProgressModal from './components/TranslationProgressModal';
-import ConfigScreen, {
-  type ctxParamsType,
-  isValidCtxParams,
-} from './entrypoints/Config/ConfigScreen';
 import {
   modularContentVariations,
   translateFieldTypes,
 } from './entrypoints/Config/configConstants';
-import AIBulkTranslationsPage from './entrypoints/CustomPage/AIBulkTranslationsPage';
-import LoadingAddon from './entrypoints/LoadingAddon';
-import TranslateSidebar from './entrypoints/Sidebar/TranslateSidebar';
+import {
+  type ctxParamsType,
+  isValidCtxParams,
+} from './entrypoints/Config/ctxParams';
 import { defaultPrompt } from './prompts/DefaultPrompt';
 import {
   buildLocaleSettingsPath,
   buildPluginSettingsPath,
 } from './utils/dashboardPaths';
+import { formatList, formatLocaleLabel } from './utils/localeLabels';
 import { createLogger } from './utils/logging/Logger';
-import { formatLocaleWithCode } from './utils/localeUtils';
-import { render } from './utils/render';
-// Import refactored utility functions and types
-import {
-  formatErrorForUser,
-  handleUIError,
-  normalizeProviderError,
-} from './utils/translation/ProviderErrors';
-import {
-  getProvider,
-  isProviderConfigured,
-} from './utils/translation/ProviderFactory';
+import { mount } from './utils/mount';
+import { isProviderConfigured } from './utils/translation/providerCredentials';
 import {
   isFieldExcluded,
   isFieldTranslatable,
 } from './utils/translation/SharedFieldUtils';
-import TranslateField from './utils/translation/TranslateField';
-import { startTranslationProgressToasts } from './utils/translation/TranslationProgressToasts';
 import { isEmptyStructuredText } from './utils/translation/utils';
 
 /**
@@ -99,25 +76,117 @@ interface TranslationProgressModalParams {
 }
 
 /**
- * Type guard for TranslationProgressModalParams.
- * Validates that modal parameters contain all required fields.
- *
- * @param params - The parameters to validate.
- * @returns True if params has all required TranslationProgressModalParams fields.
+ * The end of a success toast: which locales DeepL wrote in another variant.
+ * A field action has no screen before it runs, so the toast says it.
  */
-function isTranslationProgressModalParams(
-  params: unknown,
-): params is TranslationProgressModalParams {
-  if (!params || typeof params !== 'object') return false;
-  const p = params as Record<string, unknown>;
-  return (
-    typeof p.totalRecords === 'number' &&
-    typeof p.fromLocale === 'string' &&
-    Array.isArray(p.toLocales) &&
-    typeof p.accessToken === 'string' &&
-    p.pluginParams !== undefined &&
-    Array.isArray(p.itemIds)
-  );
+async function targetNoteSuffix(
+  locales: string[],
+  pluginParams: ctxParamsType,
+): Promise<string> {
+  if (pluginParams.vendor !== 'deepl') return '';
+  const { deepLTargetNote } = await import('./utils/translation/DeepLMap');
+  const note = deepLTargetNote(locales, pluginParams);
+  return note ? ` ${note.message}` : '';
+}
+
+/** The translation code, which carries the vendor SDKs, loads on first use. */
+async function loadTranslateField() {
+  return (await import('./utils/translation/TranslateField')).default;
+}
+
+/** A locale of "Translate into → All other locales" that failed, and why. */
+type LocaleFailure = { locale: string; message: string };
+
+/**
+ * The fields that "Translate into → All other locales" is translating, by
+ * record and field path.
+ */
+const fieldsTranslatingIntoAll = new Set<string>();
+
+/**
+ * Runs "Translate into → All other locales" on the field of `ctx`, one run
+ * at a time per field. The locales are translated one after the other, out
+ * of view, so a short notice says that the run started. A second click while
+ * it runs gets the notice again and starts nothing: a second run would pay
+ * the vendor twice and race the writes of the first one.
+ *
+ * @param ctx - The ctx of the field dropdown action.
+ * @param run - Translates the field and reports how it went.
+ */
+async function translateIntoAllOnce(
+  ctx: ExecuteFieldDropdownActionCtx,
+  run: () => Promise<void>,
+): Promise<void> {
+  void ctx.customToast({
+    type: 'notice',
+    message: `Translating “${ctx.field.attributes.label}” into all other locales…`,
+    dismissAfterTimeout: 3000,
+    dismissOnPageChange: true,
+  });
+  const runKey = `${ctx.item?.id ?? 'new'}/${ctx.fieldPath}`;
+  if (fieldsTranslatingIntoAll.has(runKey)) return;
+  fieldsTranslatingIntoAll.add(runKey);
+  try {
+    await run();
+  } finally {
+    fieldsTranslatingIntoAll.delete(runKey);
+  }
+}
+
+/**
+ * The text of a translation error for the user (the vendor in plain words).
+ *
+ * @param error - The caught error.
+ * @param pluginParams - The plugin settings, for the vendor.
+ */
+async function errorText(
+  error: unknown,
+  pluginParams: ctxParamsType,
+): Promise<string> {
+  const [{ getProvider }, { formatErrorForUser, normalizeProviderError }] =
+    await Promise.all([
+      import('./utils/translation/ProviderFactory'),
+      import('./utils/translation/ProviderErrors'),
+    ]);
+  const provider = getProvider(pluginParams);
+  return formatErrorForUser(normalizeProviderError(error, provider.vendor));
+}
+
+/**
+ * The one toast at the end of "Translate into → All other locales": a notice
+ * when every locale was translated, else one alert that says how many were,
+ * which failed and why, and what to do with the others.
+ *
+ * @param ctx - The ctx of the field dropdown action.
+ * @param failures - The locales that failed, with their causes.
+ * @param targetLocales - The number of locales that the action translated to.
+ * @param localeNote - What DeepL did with the translated locales, if anything.
+ */
+function reportAllLocales(
+  ctx: ExecuteFieldDropdownActionCtx,
+  failures: LocaleFailure[],
+  targetLocales: number,
+  localeNote: string,
+) {
+  const label = ctx.field.attributes.label;
+  if (failures.length === 0) {
+    ctx.notice(
+      `Translated “${label}” into all other locales.${localeNote} Review them, then save the record.`,
+    );
+    return;
+  }
+  const translated = targetLocales - failures.length;
+  const lead =
+    translated > 0
+      ? `Translated “${label}” into ${translated} of ${targetLocales} locales.${localeNote}`
+      : `Couldn't translate “${label}”.`;
+  const failed = `${formatList(failures.map((failure) => formatLocaleLabel(failure.locale)))} failed.`;
+  const causes = [...new Set(failures.map((failure) => failure.message))];
+  const next =
+    translated > 0
+      ? ['Review the other translations, then save the record.']
+      : [];
+  ctx.alert([lead, failed, ...causes, ...next].join(' '));
 }
 
 /**
@@ -145,10 +214,17 @@ function getPluginParams(ctx: {
 }
 
 /**
+ * What a role that can't open the plugin settings reads when no vendor is
+ * set up: the vendor is a setting it never sees, so only who to ask.
+ */
+const EDITOR_NOT_SET_UP_MESSAGE =
+  "Translation isn't set up yet. Ask an admin to set it up.";
+
+/**
  * Checks, before the records picker opens, the problems the picker can't fix:
- * no AI vendor set up, or an environment with a single locale. Each shows a
+ * no AI provider set up, or a project with a single locale. Each shows a
  * non-blocking warning toast (with a way forward when the user has the
- * permission for it) and returns false.
+ * permission for it, else who to ask) and returns false.
  *
  * @param ctx - Items dropdown action context.
  * @param pluginParams - Plugin configuration parameters.
@@ -164,10 +240,12 @@ function preflightItemsTranslation(
     void ctx
       .customToast({
         type: 'warning',
-        message: "Couldn't translate the records, as no AI vendor is set up!",
+        message: permissions.can_edit_schema
+          ? 'No AI provider is set up yet.'
+          : EDITOR_NOT_SET_UP_MESSAGE,
         dismissOnPageChange: true,
         ...(permissions.can_edit_schema
-          ? { cta: { label: 'Go to plugin settings', value: 'settings' } }
+          ? { cta: { label: 'Open plugin settings', value: 'settings' } }
           : {}),
       })
       .then((choice) => {
@@ -182,8 +260,9 @@ function preflightItemsTranslation(
     void ctx
       .customToast({
         type: 'warning',
-        message:
-          "Couldn't translate the records, as this environment has only one locale!",
+        message: permissions.can_edit_environment
+          ? "This project has only one locale, so there's nothing to translate into."
+          : "This project has only one locale, so there's nothing to translate into. Ask an admin to add another one.",
         dismissOnPageChange: true,
         ...(permissions.can_edit_environment
           ? { cta: { label: 'Go to locale settings', value: 'locales' } }
@@ -199,7 +278,6 @@ function preflightItemsTranslation(
 
   return true;
 }
-
 
 /**
  * Helper function to get nested values by dot/bracket notation
@@ -335,15 +413,10 @@ connect({
     if (Object.keys(defaults).length > 0) {
       ctx.updatePluginParameters({ ...pluginParams, ...defaults });
     }
-
   },
 
   renderConfigScreen(ctx) {
-    return render(
-      <ErrorBoundary>
-        <ConfigScreen ctx={ctx} />
-      </ErrorBoundary>,
-    );
+    mount(import('./frames/ConfigFrame'), (m) => m.default(ctx));
   },
 
   // New hook to add a custom section in the Settings area
@@ -359,7 +432,7 @@ connect({
         items: [
           {
             label: 'Bulk translations',
-            icon: 'language',
+            icon: 'languages',
             pointsTo: {
               pageId: 'ai-bulk-translations',
             },
@@ -373,15 +446,9 @@ connect({
   renderPage(pageId: string, ctx: RenderPageCtx) {
     switch (pageId) {
       case 'ai-bulk-translations':
-        return render(
-          <ErrorBoundary
-            onNavigateToSettings={() =>
-              ctx.navigateTo(buildPluginSettingsPath(ctx))
-            }
-          >
-            <AIBulkTranslationsPage ctx={ctx} />
-          </ErrorBoundary>,
-        );
+        // A full-height page: the frame keeps the size the host gives it
+        mount(import('./frames/BulkPageFrame'), (m) => m.default(ctx));
+        return;
       default:
         return null;
     }
@@ -418,8 +485,8 @@ connect({
     return [
       {
         id: 'aiTranslationsPicker',
-        label: 'AI Translate these records',
-        icon: 'language',
+        label: 'Translate with AI',
+        icon: 'languages',
       },
     ];
   },
@@ -431,9 +498,26 @@ connect({
   ) {
     if (actionId !== 'aiTranslationsPicker') return;
     if (!ctx.currentUserAccessToken) {
-      ctx.alert(
-        "Couldn't translate the records, as the plugin can't access your API token!",
-      );
+      // The access to the token is a setting of the plugin: a role that can
+      // open the settings gets the way there, the others who to ask.
+      const canOpenSettings =
+        ctx.currentRole.meta.final_permissions.can_edit_schema;
+      void ctx
+        .customToast({
+          type: 'alert',
+          message: canOpenSettings
+            ? "The plugin can't access your API token."
+            : "The plugin can't access your API token. Ask an admin to allow it in the plugin settings.",
+          dismissOnPageChange: true,
+          ...(canOpenSettings
+            ? { cta: { label: 'Open plugin settings', value: 'settings' } }
+            : {}),
+        })
+        .then((choice) => {
+          if (choice === 'settings') {
+            void ctx.navigateTo(buildPluginSettingsPath(ctx));
+          }
+        });
       return;
     }
     const accessToken = ctx.currentUserAccessToken;
@@ -451,6 +535,7 @@ connect({
       ),
     );
 
+    const modelIdOf = (item: Item) => item.relationships?.item_type?.data?.id;
     const models: AITranslationsPickerModalParams['models'] =
       uniqueItemTypeIds.map((id) => {
         const itemType = ctx.itemTypes[id];
@@ -458,11 +543,16 @@ connect({
           value: id,
           label: itemType?.attributes?.name ?? `Model ${id}`,
           code: itemType?.attributes?.api_key ?? id,
+          recordCount: new Set(
+            items
+              .filter((item) => modelIdOf(item) === id)
+              .map((item) => item.id),
+          ).size,
         };
       });
 
     if (models.length === 0) {
-      ctx.alert("Couldn't find the models of the selected records!");
+      ctx.alert("Couldn't find the models of the selected records.");
       return;
     }
 
@@ -472,6 +562,22 @@ connect({
 
     try {
       const itemIds = [...new Set(items.map((item) => item.id))];
+      // The records of the models excluded in the settings are skipped: the
+      // picker says so, and the run leaves them out.
+      const excludedModelIds = new Set(
+        models
+          .filter((model) =>
+            pluginParams.modelsToBeExcludedFromThisPlugin?.includes(model.code),
+          )
+          .map((model) => model.value),
+      );
+      const runItemIds = [
+        ...new Set(
+          items
+            .filter((item) => !excludedModelIds.has(modelIdOf(item) ?? ''))
+            .map((item) => item.id),
+        ),
+      ];
       const pickerParams: AITranslationsPickerModalParams = {
         itemIds,
         models,
@@ -479,51 +585,38 @@ connect({
         accessToken,
       };
 
+      // The picker ends with a footer (Cancel at the left), so the host
+      // draws no cross (`closeDisabled`): its Cancel, and the Escape it
+      // registers, dismiss it.
       const result = (await ctx.openModal({
         id: 'aiTranslationsPickerModal',
         title: PICKER_MODAL_TITLE,
         width: 'm',
         initialHeight: 480,
+        closeDisabled: true,
         parameters: pickerParams as unknown as Record<string, unknown>,
       })) as AITranslationsPickerModalResult | undefined;
 
       // The picker resolves with `config` only when the user clicked
-      // "Translate"; anything else (dismissed/cancelled) bails out here.
+      // "Translate"; a dismissal resolves without it and bails out here.
+      // Its submit is the commitment: it says what the run does to the
+      // records, so no second dialog asks again.
       if (!result?.config) return;
 
-      const {
-        fromLocale,
-        toLocales,
-        selectedFieldsByModel,
-        models: modelsBreakdown,
-      } = result.config;
+      const { fromLocale, toLocales, selectedFieldsByModel } = result.config;
 
-      // Styled confirm modal (record count + locale chips + per-model field
-      // breakdown) instead of the native text-only openConfirm. Opened here in
-      // the dropdown handler's non-modal context — NOT inside the picker modal,
-      // which would nest modal-on-modal and hang behind the current modal.
-      const confirmParams: TranslationConfirmModalParams = {
-        recordCount: itemIds.length,
-        fromLocale,
-        toLocales,
-        models: modelsBreakdown,
-      };
-      const confirmed = await ctx.openModal({
-        id: 'translationConfirmModal',
-        title: confirmTranslationTitle(itemIds.length),
-        width: 'm',
-        parameters: confirmParams as unknown as Record<string, unknown>,
-      });
-
-      if (confirmed !== true) return;
-
+      // Opened here in the dropdown handler's non-modal context, NOT inside
+      // the picker modal, which would nest modal-on-modal and hang behind the
+      // current modal. It draws a footer, so the host draws no cross
+      // (`closeDisabled`): a cross would close it mid-run and abort the job
+      // without its summary.
       const progressParams: TranslationProgressModalParams = {
-        totalRecords: itemIds.length,
+        totalRecords: runItemIds.length,
         fromLocale,
         toLocales,
         accessToken,
         pluginParams,
-        itemIds,
+        itemIds: runItemIds,
         selectedFieldsByModel,
       };
 
@@ -531,11 +624,20 @@ connect({
         id: 'translationProgressModal',
         title: PROGRESS_MODAL_TITLE,
         width: 'l',
+        closeDisabled: true,
         parameters: progressParams as unknown as Record<string, unknown>,
       })) as { completed?: boolean; canceled?: boolean } | undefined;
 
-      reportTranslationOutcome(ctx, progressResult, itemIds.length);
+      reportTranslationOutcome(
+        ctx,
+        progressResult,
+        runItemIds.length,
+        ctx.ui.locale,
+      );
     } catch (error) {
+      const { handleUIError } = await import(
+        './utils/translation/ProviderErrors'
+      );
       handleUIError(error, pluginParams.vendor, ctx);
     }
 
@@ -573,55 +675,17 @@ connect({
   },
 
   /**
-   * Render the actual sidebar panel if more than one locale is available.
+   * Renders the sidebar panel. TranslateSidebar shows its own states for a
+   * vendor that isn't set up and for a record with a single locale.
    */
   renderItemFormSidebarPanel(
     sidebarPanelId,
     ctx: RenderItemFormSidebarPanelCtx,
   ) {
-    const pluginParams = getPluginParams(ctx);
-    if (!isProviderConfigured(pluginParams)) {
-      return render(
-        <Canvas ctx={ctx}>
-          <p style={{ marginBottom: 'var(--spacing-m)', textAlign: 'center' }}>
-            Please configure valid credentials in plugin settings.
-          </p>
-          <Button
-            fullWidth
-            onClick={() =>
-              ctx.navigateTo(buildPluginSettingsPath(ctx))
-            }
-          >
-            Open Settings
-          </Button>
-        </Canvas>,
-      );
-    }
     if (sidebarPanelId === 'datoGptTranslateSidebar') {
-      if (
-        Array.isArray(ctx.formValues.internalLocales) &&
-        ctx.formValues.internalLocales.length > 1
-      ) {
-        return render(
-          <ErrorBoundary
-            onNavigateToSettings={() =>
-              ctx.navigateTo(buildPluginSettingsPath(ctx))
-            }
-          >
-            <TranslateSidebar ctx={ctx} />
-          </ErrorBoundary>,
-        );
-      }
-      return render(
-        <Canvas ctx={ctx}>
-          <p>
-            For the translate feature to work, you need to have more than one
-            locale in this record.
-          </p>
-        </Canvas>,
-      );
+      mount(import('./frames/SidebarFrame'), (m) => m.default(ctx));
     }
-    return null;
+    return;
   },
 
   /**
@@ -630,13 +694,16 @@ connect({
   fieldDropdownActions(_field, ctx: FieldDropdownActionsCtx) {
     const pluginParams = getPluginParams(ctx);
 
-    // If plugin is not properly configured, show an error action
+    // If the plugin is not configured, a role that can open its settings
+    // gets the way there; the others read that translation isn't set up.
     if (!isProviderConfigured(pluginParams)) {
       return [
         {
           id: 'not-configured',
-          label: 'Please configure valid AI vendor credentials',
-          icon: 'language',
+          label: ctx.currentRole.meta.final_permissions.can_edit_schema
+            ? 'Set up an AI provider'
+            : "Translation isn't set up",
+          icon: 'languages',
         } as DropdownAction,
       ];
     }
@@ -668,39 +735,44 @@ connect({
     // "Translate to" actions
     if (isLocalized && hasOtherLocales && hasFieldValueInThisLocale) {
       actionsArray.push({
-        label: 'Translate to',
-        icon: 'language',
+        label: 'Translate into',
+        icon: 'languages',
         actions: [
           {
             id: 'translateTo.allLocales',
-            label: 'All locales',
+            label: 'All other locales',
             icon: 'globe',
           },
           ...availableLocales
             .filter((locale) => locale !== ctx.locale)
             .map((locale) => ({
               id: `translateTo.${locale}`,
-              label: formatLocaleWithCode(locale),
+              label: formatLocaleLabel(locale),
               icon: 'globe',
             })),
         ],
       } as DropdownActionGroup);
     }
 
-    // "Translate from" actions
-    if (isLocalized && hasOtherLocales) {
+    // "Translate from" actions: only the other locales that have a value,
+    // since an empty one has nothing to translate from.
+    const sourceLocales =
+      isLocalized && hasOtherLocales
+        ? availableLocales.filter(
+            (locale) =>
+              locale !== ctx.locale &&
+              resolveHasFieldValueInLocale(fieldType, fieldValue, locale),
+          )
+        : [];
+    if (sourceLocales.length > 0) {
       actionsArray.push({
         label: 'Translate from',
-        icon: 'language',
-        actions: [
-          ...availableLocales
-            .filter((locale) => locale !== ctx.locale)
-            .map((locale) => ({
-              id: `translateFrom.${locale}`,
-              label: formatLocaleWithCode(locale),
-              icon: 'globe',
-            })),
-        ],
+        icon: 'languages',
+        actions: sourceLocales.map((locale) => ({
+          id: `translateFrom.${locale}`,
+          label: formatLocaleLabel(locale),
+          icon: 'globe',
+        })),
       } as DropdownActionGroup);
     }
 
@@ -709,12 +781,12 @@ connect({
 
   renderFieldExtension(fieldExtensionId: string, ctx: RenderFieldExtensionCtx) {
     switch (fieldExtensionId) {
+      // A legacy add-on that some fields still carry. Nothing loads there,
+      // so it shows nothing, in a frame with no height.
       case 'loadingAddon':
-        return render(
-          <ErrorBoundary>
-            <LoadingAddon ctx={ctx} />
-          </ErrorBoundary>,
-        );
+        void ctx.setHeight(0);
+        mount(import('./frames/EmptyFrame'), (m) => m.default(ctx));
+        return;
       default:
         // Unknown field extension; return null to let SDK handle gracefully
         return null;
@@ -741,24 +813,21 @@ connect({
       const fieldValueInSourceLocale = (
         fieldValue as Record<string, unknown>
       )?.[locale];
+      const label = ctx.field.attributes.label;
+      // The menu lists only the locales with a value: this guards a value
+      // that was emptied after the menu was built.
       if (!fieldValueInSourceLocale) {
         ctx.alert(
-          `The field on the ${formatLocaleWithCode(locale)} locale is empty`,
+          `“${label}” is empty in ${formatLocaleLabel(locale)}, so there's nothing to translate from.`,
         );
         return;
       }
 
-      const progressMessage = `Translating "${ctx.field.attributes.label}" from ${formatLocaleWithCode(locale)}...`;
-      const stopProgressToasts = startTranslationProgressToasts(
-        (toast) => ctx.customToast(toast),
-        (elapsedSeconds) =>
-          elapsedSeconds === 0
-            ? progressMessage
-            : `${progressMessage} Still working (${elapsedSeconds}s elapsed).`,
-      );
+      // No start toast: the value shows in the field in a moment, and the
+      // toast at the end says how it went.
       let translatedValue: unknown;
       try {
-        translatedValue = await TranslateField(
+        translatedValue = await (await loadTranslateField())(
           fieldValueInSourceLocale,
           ctx,
           pluginParams,
@@ -768,12 +837,10 @@ connect({
           ctx.environment,
         );
       } catch (e) {
-        const provider = getProvider(pluginParams);
-        const normalized = normalizeProviderError(e, provider.vendor);
-        ctx.alert(formatErrorForUser(normalized));
+        ctx.alert(
+          `Couldn't translate “${label}” from ${formatLocaleLabel(locale)}. ${await errorText(e, pluginParams)}`,
+        );
         return;
-      } finally {
-        stopProgressToasts();
       }
 
       // Persist translated value into the current editing locale
@@ -802,7 +869,7 @@ connect({
       });
       await ctx.setFieldValue(fieldPath, translatedValue);
       ctx.notice(
-        `Translated "${ctx.field.attributes.label}" from ${formatLocaleWithCode(locale)}`,
+        `Translated “${label}” from ${formatLocaleLabel(locale)}.${await targetNoteSuffix([ctx.locale], pluginParams)} Review it, then save the record.`,
       );
 
       return;
@@ -812,18 +879,10 @@ connect({
     if (actionId.startsWith('translateTo')) {
       const locale = actionId.split('.')[1];
 
-      // Translate to all locales
+      // Translate to all the other locales
       if (locale === 'allLocales') {
         const targetLocales = locales.filter((loc) => loc !== ctx.locale);
-        let processedLocales = 0;
-        const progressMessage = `Translating "${ctx.field.attributes.label}" to all locales...`;
-        const stopProgressToasts = startTranslationProgressToasts(
-          (toast) => ctx.customToast(toast),
-          (elapsedSeconds) =>
-            elapsedSeconds === 0
-              ? progressMessage
-              : `${progressMessage} ${processedLocales}/${targetLocales.length} locales processed (${elapsedSeconds}s elapsed).`,
-        );
+        const failures: LocaleFailure[] = [];
 
         /**
          * Translates a single locale and writes the result to the form.
@@ -832,7 +891,7 @@ connect({
         const translateToLocale = async (loc: string): Promise<void> => {
           let translatedValue: unknown;
           try {
-            translatedValue = await TranslateField(
+            translatedValue = await (await loadTranslateField())(
               (fieldValue as Record<string, unknown>)?.[ctx.locale],
               ctx,
               pluginParams,
@@ -842,9 +901,11 @@ connect({
               ctx.environment,
             );
           } catch (e) {
-            const provider = getProvider(pluginParams);
-            const normalized = normalizeProviderError(e, provider.vendor);
-            ctx.alert(formatErrorForUser(normalized));
+            // The toast at the end names the failed locales and why.
+            failures.push({
+              locale: loc,
+              message: await errorText(e, pluginParams),
+            });
             return;
           }
 
@@ -874,37 +935,33 @@ connect({
           await ctx.setFieldValue(fieldPath, translatedValue);
         };
 
-        try {
+        await translateIntoAllOnce(ctx, async () => {
           await targetLocales.reduce(
-            (chain, loc) =>
-              chain.then(() =>
-                translateToLocale(loc).finally(() => {
-                  processedLocales += 1;
-                }),
-              ),
+            (chain, loc) => chain.then(() => translateToLocale(loc)),
             Promise.resolve(),
           );
-        } finally {
-          stopProgressToasts();
-        }
-
-        ctx.notice(`Translated "${ctx.field.attributes.label}" to all locales`);
+          reportAllLocales(
+            ctx,
+            failures,
+            targetLocales.length,
+            await targetNoteSuffix(
+              targetLocales.filter(
+                (loc) => !failures.some((failure) => failure.locale === loc),
+              ),
+              pluginParams,
+            ),
+          );
+        });
         return;
       }
 
-      // Translate to a specific locale
-      const progressMessage = `Translating "${ctx.field.attributes.label}" to ${formatLocaleWithCode(locale)}...`;
-      const stopProgressToasts = startTranslationProgressToasts(
-        (toast) => ctx.customToast(toast),
-        (elapsedSeconds) =>
-          elapsedSeconds === 0
-            ? progressMessage
-            : `${progressMessage} Still working (${elapsedSeconds}s elapsed).`,
-      );
+      // Translate to a specific locale. No start toast: the one at the end
+      // follows in a moment.
+      const label = ctx.field.attributes.label;
 
       let translatedValue: unknown;
       try {
-        translatedValue = await TranslateField(
+        translatedValue = await (await loadTranslateField())(
           (fieldValue as Record<string, unknown>)?.[ctx.locale],
           ctx,
           pluginParams,
@@ -914,12 +971,10 @@ connect({
           ctx.environment,
         );
       } catch (e) {
-        const provider = getProvider(pluginParams);
-        const normalized = normalizeProviderError(e, provider.vendor);
-        ctx.alert(formatErrorForUser(normalized));
+        ctx.alert(
+          `Couldn't translate “${label}” into ${formatLocaleLabel(locale)}. ${await errorText(e, pluginParams)}`,
+        );
         return;
-      } finally {
-        stopProgressToasts();
       }
 
       const fieldPath = `${ctx.field.attributes.api_key}.${locale}`;
@@ -947,14 +1002,23 @@ connect({
       });
       await ctx.setFieldValue(fieldPath, translatedValue);
       ctx.notice(
-        `Translated "${ctx.field.attributes.label}" to ${formatLocaleWithCode(locale)}`,
+        `Translated “${label}” into ${formatLocaleLabel(locale)}.${await targetNoteSuffix([locale], pluginParams)} Review it, then save the record.`,
       );
       return;
     }
 
-    // If the plugin is not configured, navigate to its config screen
+    // If the plugin is not configured, a role that can open its settings
+    // goes there; the others are told who to ask.
     if (actionId === 'not-configured') {
-      ctx.navigateTo(buildPluginSettingsPath(ctx));
+      if (ctx.currentRole.meta.final_permissions.can_edit_schema) {
+        ctx.navigateTo(buildPluginSettingsPath(ctx));
+        return;
+      }
+      void ctx.customToast({
+        type: 'warning',
+        message: EDITOR_NOT_SET_UP_MESSAGE,
+        dismissOnPageChange: true,
+      });
     }
   },
 
@@ -962,44 +1026,20 @@ connect({
    * Renders modal components.
    */
   renderModal(modalId: string, ctx: RenderModalCtx) {
+    // The error fallback and the invalid-parameters state close these
+    // dialogs with the value that a dismissal means to their caller. None of
+    // the three has a host cross (`closeDisabled`), so their Close, and the
+    // Escape they register, are the ways out.
     switch (modalId) {
       case 'translationProgressModal':
-        if (!isTranslationProgressModalParams(ctx.parameters)) {
-          return render(
-            <Canvas ctx={ctx}>
-              <p>Invalid modal parameters</p>
-            </Canvas>,
-          );
-        }
-        return render(
-          <ErrorBoundary>
-            <TranslationProgressModal ctx={ctx} parameters={ctx.parameters} />
-          </ErrorBoundary>,
-        );
+        mount(import('./frames/ProgressModalFrame'), (m) => m.default(ctx));
+        return;
       case 'aiTranslationsPickerModal':
-        return render(
-          <ErrorBoundary>
-            <AITranslationsPickerModal
-              ctx={ctx}
-              parameters={
-                ctx.parameters as unknown as AITranslationsPickerModalParams
-              }
-            />
-          </ErrorBoundary>,
-        );
+        mount(import('./frames/PickerModalFrame'), (m) => m.default(ctx));
+        return;
       case 'translationConfirmModal':
-        if (!isTranslationConfirmModalParams(ctx.parameters)) {
-          return render(
-            <Canvas ctx={ctx}>
-              <p>Invalid modal parameters</p>
-            </Canvas>,
-          );
-        }
-        return render(
-          <ErrorBoundary>
-            <TranslationConfirmModal ctx={ctx} parameters={ctx.parameters} />
-          </ErrorBoundary>,
-        );
+        mount(import('./frames/ConfirmModalFrame'), (m) => m.default(ctx));
+        return;
       default:
         return null;
     }

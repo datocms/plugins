@@ -24,7 +24,7 @@ import { openFileDetailsModal } from './fileDetailsModal';
 import { hasSessionLocalFileBytes } from './localFiles';
 import type { AssetMention, LocalFileMention, RecordMention } from './mentions';
 import { fallbackAssetMention, fallbackRecordMention } from './mentions';
-import { projectAdminUrl } from './projectUrl';
+import { environmentPrefix } from './navigation';
 
 type MentionCtx = RenderInspectorCtx | RenderItemFormSidebarCtx;
 
@@ -378,14 +378,8 @@ function modelFields(fields: readonly Field[], locales: readonly string[]) {
 }
 
 function projectUrl(ctx: MentionCtx, path: string) {
-  return projectAdminUrl(
-    {
-      internalDomain: ctx.site.attributes.internal_domain,
-      environment: ctx.environment,
-      isEnvironmentPrimary: ctx.isEnvironmentPrimary,
-    },
-    path,
-  );
+  const domain = ctx.site.attributes.internal_domain;
+  return domain ? `https://${domain}${environmentPrefix(ctx)}${path}` : null;
 }
 
 function createMentionClient(ctx: MentionCtx): Client | null {

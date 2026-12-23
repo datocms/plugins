@@ -1,14 +1,15 @@
+import Anthropic from '@anthropic-ai/sdk';
 import type {
   ContentBlock,
   Message,
   MessageCreateParamsStreaming,
   MessageStreamEvent,
-  StopReason,
   ToolResultBlockParam,
   ToolUseBlock,
 } from '@anthropic-ai/sdk/resources/messages/messages';
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
+import { mockGatewayResponse } from '../test/mockGateway';
 import type {
   AgentAnthropicFileClient,
   AgentAnthropicMessageCreateParamsStreaming,
@@ -22,9 +23,9 @@ import type {
 import {
   ANTHROPIC_FAST_MODE_BETA,
   ANTHROPIC_FILES_API_BETA,
+  CONTEXT_WINDOW_ERROR_MESSAGE,
   createAgentRepairPolicy,
   createAgentRuntime,
-  DEEP_ANTHROPIC_MAX_OUTPUT_TOKENS,
   DEFAULT_ANTHROPIC_MAX_OUTPUT_TOKENS,
   MAX_AGENT_HISTORY_CHARACTERS,
   MAX_AGENT_REQUEST_CHARACTERS,
@@ -38,6 +39,8 @@ import {
   MAX_TOOL_RESULT_CHARACTERS,
   MAX_TOOL_RESULT_CHARACTERS_PER_TURN,
   normalizeAgentHistory,
+  OUTPUT_LIMIT_ERROR_MESSAGE,
+  OUTPUT_LIMIT_RETRY_LABEL,
 } from './agentRuntime';
 import { MAX_CONVERSATION_MESSAGE_CHARACTERS } from './conversations';
 import type {
@@ -378,7 +381,7 @@ function mcpClientWith(
 }
 
 function runtimeWith(
-  anthropicClient: AgentAnthropicMessagesClient,
+  anthropicClient: AgentAnthropicMessagesClient | undefined,
   datoMcpClient: DatoMcpClient,
   overrides: Partial<Parameters<typeof createAgentRuntime>[0]> = {},
 ): AgentRuntimeHandle {
@@ -992,6 +995,14 @@ describe('AnthropicAgentRuntime', () => {
     });
     expect(request.speed).toBeUndefined();
     expect(request.betas).toBeUndefined();
+    // Tools + system are cached for the turn; the top-level marker caches the growing history.
+    expect(request.cache_control).toEqual({ type: 'ephemeral' });
+    expect(request.system).toEqual([
+      expect.objectContaining({
+        type: 'text',
+        cache_control: { type: 'ephemeral' },
+      }),
+    ]);
     expect(JSON.stringify(request.system)).toContain(
       'models:\\n- article | Article | title:string',
     );
@@ -1195,8 +1206,10 @@ describe('AnthropicAgentRuntime', () => {
     expect(toolNames).toContain('upsert_and_execute_safe_script');
     expect(toolNames).not.toContain('upsert_and_execute_unsafe_script');
     expect(toolNames).not.toContain('create_dato_asset');
-    expect(firstRequest?.system).toContain('READ ONLY MODE');
-    expect(firstRequest?.system).not.toContain('create_dato_asset');
+    expect(JSON.stringify(firstRequest?.system)).toContain('READ ONLY MODE');
+    expect(JSON.stringify(firstRequest?.system)).not.toContain(
+      'create_dato_asset',
+    );
     expect(createDatoAsset).not.toHaveBeenCalled();
     expect(mcp.callTool).toHaveBeenCalledOnce();
     expect(mcp.callTool).toHaveBeenCalledWith(
@@ -1294,8 +1307,8 @@ describe('AnthropicAgentRuntime', () => {
     expect(JSON.stringify(request?.messages)).toContain(
       'Writing tools are unavailable because Read Only is enabled.',
     );
-    expect(request?.system).toContain('WRITABLE MODE');
-    expect(request?.system).toContain(
+    expect(JSON.stringify(request?.system)).toContain('WRITABLE MODE');
+    expect(JSON.stringify(request?.system)).toContain(
       "Plugin restrictions, OAuth access, and the account's project role all apply",
     );
     expect((request?.tools ?? []).map((tool) => tool.name)).toContain(
@@ -1485,27 +1498,27 @@ describe('AnthropicAgentRuntime', () => {
     {
       effort: 'low',
       discoveredMaximum: 128_000,
-      expectedMaximum: DEFAULT_ANTHROPIC_MAX_OUTPUT_TOKENS,
+      expectedMaximum: 128_000,
     },
     {
       effort: 'medium',
       discoveredMaximum: 128_000,
-      expectedMaximum: DEFAULT_ANTHROPIC_MAX_OUTPUT_TOKENS,
+      expectedMaximum: 128_000,
     },
     {
       effort: 'high',
       discoveredMaximum: 128_000,
-      expectedMaximum: DEFAULT_ANTHROPIC_MAX_OUTPUT_TOKENS,
+      expectedMaximum: 128_000,
     },
     {
       effort: 'xhigh',
       discoveredMaximum: 128_000,
-      expectedMaximum: DEEP_ANTHROPIC_MAX_OUTPUT_TOKENS,
+      expectedMaximum: 128_000,
     },
     {
       effort: 'max',
       discoveredMaximum: 128_000,
-      expectedMaximum: DEEP_ANTHROPIC_MAX_OUTPUT_TOKENS,
+      expectedMaximum: 128_000,
     },
     {
       effort: 'xhigh',
@@ -1523,7 +1536,7 @@ describe('AnthropicAgentRuntime', () => {
       expectedMaximum: 8_000,
     },
   ] as const)(
-    'maps $effort effort to a model-safe $expectedMaximum token budget',
+    'requests the model maximum ($expectedMaximum) at $effort effort',
     async ({ discoveredMaximum, effort, expectedMaximum }) => {
       const anthropic = new QueueAnthropicClient([
         message(`msg-effort-${effort}-${expectedMaximum}`, [
@@ -3702,7 +3715,7 @@ describe('AnthropicAgentRuntime', () => {
       error: {
         code: 'api_error',
         retryable: true,
-        message: expect.stringContaining('server-side provider proxy'),
+        message: expect.stringContaining('check the plugin settings'),
       },
     });
     expect(failed.result.error?.code).not.toBe('unsafe_outcome_unknown');
@@ -3710,35 +3723,108 @@ describe('AnthropicAgentRuntime', () => {
     expect(mcp.close).toHaveBeenCalledOnce();
   });
 
-  it.each([
-    ['max_tokens', 'output limit'],
-    ['model_context_window_exceeded', 'context window'],
-  ] satisfies Array<[StopReason, string]>)(
-    'maps %s to a retryable incomplete turn',
-    async (stopReason, messagePart) => {
-      const anthropic = new QueueAnthropicClient([
-        message('msg-incomplete', [textBlock('Partial answer.')], stopReason),
-      ]);
-      const mcp = mcpClientWith();
-      const runtime = runtimeWith(anthropic, mcp.client);
+  it('maps model_context_window_exceeded to a retryable incomplete turn', async () => {
+    const anthropic = new QueueAnthropicClient([
+      message(
+        'msg-incomplete',
+        [textBlock('Partial answer.')],
+        'model_context_window_exceeded',
+      ),
+    ]);
+    const mcp = mcpClientWith();
+    const runtime = runtimeWith(anthropic, mcp.client);
 
-      const { result } = await drain(
-        runtime.streamTurn({ message: 'Describe this project.' }),
-      );
+    const { result } = await drain(
+      runtime.streamTurn({ message: 'Describe this project.' }),
+    );
 
-      expect(result).toMatchObject({
-        status: 'incomplete',
-        responseId: 'msg-incomplete',
-        text: 'Partial answer.',
-        error: {
-          code: 'incomplete',
-          retryable: true,
-          message: expect.stringContaining(messagePart),
-        },
-      });
-      expect(mcp.close).toHaveBeenCalledOnce();
-    },
-  );
+    expect(result).toMatchObject({
+      status: 'incomplete',
+      responseId: 'msg-incomplete',
+      text: 'Partial answer.',
+      error: {
+        code: 'incomplete',
+        retryable: true,
+        message: CONTEXT_WINDOW_ERROR_MESSAGE,
+      },
+    });
+    expect(anthropic.requests).toHaveLength(1);
+    expect(mcp.close).toHaveBeenCalledOnce();
+  });
+
+  it('discards a response cut off at the output limit and retries once in smaller steps', async () => {
+    const anthropic = new QueueAnthropicClient([
+      message(
+        'msg-truncated',
+        [
+          textBlock('Creating all sections now.'),
+          toolUse('toolu-truncated', 'upsert_and_execute_script', {}),
+        ],
+        'max_tokens',
+      ),
+      message('msg-recovered', [textBlock('Done in smaller steps.')]),
+    ]);
+    const mcp = mcpClientWith();
+    const runtime = runtimeWith(anthropic, mcp.client);
+
+    const { events, result } = await drain(
+      runtime.streamTurn({ message: 'Build the landing page.' }),
+    );
+
+    expect(result).toMatchObject({
+      status: 'completed',
+      responseId: 'msg-recovered',
+      text: 'Creating all sections now.\n\nDone in smaller steps.',
+    });
+    expect(mcp.callTool).not.toHaveBeenCalled();
+    expect(events.some((event) => event.type === 'approval_required')).toBe(
+      false,
+    );
+    expect(anthropic.requests).toHaveLength(2);
+    const retryMessages = anthropic.requests[1]?.messages ?? [];
+    expect(retryMessages.some((entry) => entry.role === 'assistant')).toBe(
+      false,
+    );
+    expect(JSON.stringify(retryMessages.at(-1))).toContain(
+      'reached the output limit',
+    );
+    // The editor learns why smaller approvals follow.
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'activity',
+        activity: expect.objectContaining({
+          kind: 'continuation',
+          label: OUTPUT_LIMIT_RETRY_LABEL,
+        }),
+      }),
+    );
+  });
+
+  it('stops with a retryable incomplete turn when the retry also reaches the output limit', async () => {
+    const anthropic = new QueueAnthropicClient([
+      message('msg-truncated-1', [textBlock('First.')], 'max_tokens'),
+      message('msg-truncated-2', [textBlock('Second.')], 'max_tokens'),
+    ]);
+    const mcp = mcpClientWith();
+    const runtime = runtimeWith(anthropic, mcp.client);
+
+    const { result } = await drain(
+      runtime.streamTurn({ message: 'Build the landing page.' }),
+    );
+
+    expect(result).toMatchObject({
+      status: 'incomplete',
+      responseId: 'msg-truncated-2',
+      text: 'First.\n\nSecond.',
+      error: {
+        code: 'incomplete',
+        retryable: true,
+        message: OUTPUT_LIMIT_ERROR_MESSAGE,
+      },
+    });
+    expect(anthropic.requests).toHaveLength(2);
+    expect(mcp.close).toHaveBeenCalledOnce();
+  });
 
   it('surfaces an Anthropic refusal explanation as a non-retryable provider error', async () => {
     const refusedMessage: Message = {
@@ -3821,7 +3907,7 @@ describe('AnthropicAgentRuntime', () => {
         code: 'api_error',
         retryable: true,
         message:
-          'Anthropic could not be reached from this browser. ZDR organizations require a server-side provider proxy.',
+          'Anthropic couldn’t be reached from this browser: ask a project admin to check the plugin settings.',
       },
     });
     expect(mcp.close).toHaveBeenCalledOnce();
@@ -3833,56 +3919,56 @@ describe('AnthropicAgentRuntime', () => {
       'Invalid API key.',
       'api_error',
       false,
-      'Anthropic rejected the configured API key. Update it in plugin settings.',
+      'Anthropic didn’t accept the API key: ask a project admin to update it in the plugin settings.',
     ],
     [
       403,
       'The key cannot access this model.',
       'api_error',
       false,
-      'Anthropic denied access. Check the API key and model access in plugin settings.',
+      'Anthropic refused access to this model: ask a project admin to check the plugin settings.',
     ],
     [
       400,
       'Invalid request body.',
       'invalid_request',
       false,
-      'Anthropic rejected this request. Invalid request body.',
+      'Anthropic rejected this request with an error: Invalid request body.',
     ],
     [
       422,
       'The request could not be processed.',
       'invalid_request',
       false,
-      'Anthropic rejected this request. The request could not be processed.',
+      'Anthropic rejected this request with an error: The request could not be processed.',
     ],
     [
       408,
       'Request timed out.',
       'api_error',
       true,
-      'Anthropic timed out. Try again.',
+      'Anthropic didn’t answer in time.',
     ],
     [
       409,
       'Temporary conflict.',
       'api_error',
       true,
-      'Anthropic reported a temporary conflict. Try again.',
+      'Anthropic had a temporary problem.',
     ],
     [
       429,
       'Rate limit reached.',
       'api_error',
       true,
-      'Anthropic is temporarily rate limited. Try again shortly.',
+      'Anthropic is busy right now.',
     ],
     [
       529,
       'Overloaded.',
       'api_error',
       true,
-      'Anthropic is temporarily unavailable. Try again shortly.',
+      'Anthropic had a temporary problem.',
     ],
   ] satisfies Array<[number, string, string, boolean, string]>)(
     'classifies Anthropic HTTP %i failures before offering a retry',
@@ -3907,6 +3993,40 @@ describe('AnthropicAgentRuntime', () => {
 
   it.each([
     [
+      400,
+      {
+        type: 'error',
+        error: {
+          type: 'invalid_request_error',
+          message: 'Your credit balance is too low.',
+        },
+        request_id: 'req_1',
+      },
+      undefined,
+      'Anthropic rejected this request with an error: Your credit balance is too low.',
+    ],
+    [
+      413,
+      undefined,
+      '<html><body>Request too large</body></html>',
+      'Anthropic rejected this request.',
+    ],
+  ])(
+    'shows no raw HTTP %i response body from the SDK',
+    async (status, body, text, message) => {
+      const runtime = runtimeWith(
+        new QueueAnthropicClient([
+          Anthropic.APIError.generate(status, body, text, new Headers()),
+        ]),
+        mcpClientWith().client,
+      );
+      const result = await runtime.runTurn({ message: 'Hello' });
+      expect(result.error).toMatchObject({ message, retryable: false });
+    },
+  );
+
+  it.each([
+    [
       providerError(
         undefined,
         'The API key was revoked.',
@@ -3916,7 +4036,7 @@ describe('AnthropicAgentRuntime', () => {
         code: 'api_error',
         retryable: false,
         message:
-          'Anthropic rejected the configured API key. Update it in plugin settings.',
+          'Anthropic didn’t accept the API key: ask a project admin to update it in the plugin settings.',
       },
     ],
     [
@@ -3925,7 +4045,7 @@ describe('AnthropicAgentRuntime', () => {
         code: 'api_error',
         retryable: false,
         message:
-          'Anthropic denied access. Check the API key and model access in plugin settings.',
+          'Anthropic refused access to this model: ask a project admin to check the plugin settings.',
       },
     ],
     [
@@ -3933,7 +4053,9 @@ describe('AnthropicAgentRuntime', () => {
       {
         code: 'invalid_request',
         retryable: false,
-        message: 'Anthropic rejected this request. Invalid request.',
+        message:
+          'Anthropic rejected this request with an error: Invalid request.',
+        providerDetail: 'Invalid request.',
       },
     ],
     [
@@ -3941,7 +4063,7 @@ describe('AnthropicAgentRuntime', () => {
       {
         code: 'api_error',
         retryable: true,
-        message: 'Anthropic is temporarily unavailable. Try again shortly.',
+        message: 'Anthropic is busy right now.',
       },
     ],
   ])('classifies Anthropic provider codes', async (cause, expectedError) => {
@@ -3973,7 +4095,7 @@ describe('AnthropicAgentRuntime', () => {
       error: {
         code: 'incomplete',
         retryable: true,
-        message: 'Anthropic response was interrupted. Try again.',
+        message: 'Anthropic’s answer was interrupted.',
       },
     });
     expect(mcp.close).toHaveBeenCalledOnce();
@@ -4531,5 +4653,192 @@ describe('Anthropic MCP authentication and access', () => {
     });
     await runtime.submitApprovals(args);
     expect(sdk.callTool).toHaveBeenCalledOnce();
+  });
+});
+
+describe('custom Anthropic-compatible endpoint', () => {
+  const endpoint = {
+    baseUrl: 'https://llm.example.com/anthropic',
+    authHeader: 'bearer' as const,
+    useCorsProxy: false,
+    capabilities: {
+      maxOutputTokens: 16_000,
+      reasoning: false,
+      promptCaching: false,
+    },
+  };
+
+  it('refuses to start without a tested endpoint', () => {
+    expect(() =>
+      createAgentRuntime({
+        provider: 'anthropic-compatible',
+        apiKey: 'gateway-key',
+        mcpAccessToken: 'mcp-token',
+      } as Parameters<typeof createAgentRuntime>[0]),
+    ).toThrow('has not passed its test');
+  });
+
+  it.each([
+    [
+      JSON.stringify({
+        type: 'error',
+        error: { type: 'billing_error', message: 'Add credits.' },
+        metadata: { reason: 'budget' },
+      }),
+      'The custom endpoint rejected this request with an error: Add credits.',
+    ],
+    [
+      '<html><body>Payment required</body></html>',
+      'The custom endpoint rejected this request.',
+    ],
+  ])('shows no raw response body in a failed chat', async (body, message) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(body, { status: 402 })),
+    );
+    try {
+      const runtime = runtimeWith(undefined, mcpClientWith().client, {
+        provider: 'anthropic-compatible',
+        apiKey: 'gateway-key',
+        endpoint,
+        model: 'vendor/model',
+        modelMaxOutputTokens: 16_000,
+      });
+      const result = await runtime.runTurn({ message: 'Hello' });
+      expect(result.error).toMatchObject({ message, retryable: false });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('calls a gateway as a tested endpoint, and names it in errors', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({ error: { message: 'Unknown model' } }, { status: 400 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const runtime = runtimeWith(undefined, mcpClientWith().client, {
+        provider: 'openrouter',
+        apiKey: 'gateway-key',
+        endpoint: {
+          ...endpoint,
+          baseUrl: 'https://openrouter.ai/api',
+          authHeader: 'bearer',
+          useCorsProxy: false,
+        },
+        model: 'vendor/model',
+        modelMaxOutputTokens: 16_000,
+      });
+      const result = await runtime.runTurn({ message: 'Hello' });
+      expect(result.error?.message).toBe(
+        'OpenRouter rejected this request with an error: Unknown model',
+      );
+      expect(fetchMock.mock.calls[0]?.[0]).toBe(
+        'https://openrouter.ai/api/v1/messages',
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('hides the key when the endpoint repeats it, whatever its shape', async () => {
+    const apiKey = 'sk-abcdefghijklmnop.gateway/part';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json(
+          { error: { message: `No budget for ${apiKey}` } },
+          { status: 402 },
+        ),
+      ),
+    );
+    try {
+      const runtime = runtimeWith(undefined, mcpClientWith().client, {
+        provider: 'anthropic-compatible',
+        apiKey,
+        endpoint,
+        model: 'vendor/model',
+        modelMaxOutputTokens: 16_000,
+      });
+      const result = await runtime.runTurn({ message: 'Hello' });
+      expect(result.error?.providerDetail).toBe('No budget for [redacted]');
+      expect(JSON.stringify(result)).not.toContain('gateway/part');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([
+    [
+      { authHeader: 'x-api-key' as const, useCorsProxy: false },
+      'https://llm.example.com/anthropic/v1/messages',
+      ['anthropic-version', 'content-type', 'x-api-key'],
+    ],
+    [
+      { authHeader: 'x-api-key' as const, useCorsProxy: true },
+      'https://cors-proxy.datocms.com/?url=https%3A%2F%2Fllm.example.com%2Fanthropic%2Fv1%2Fmessages',
+      ['authorization', 'content-type'],
+    ],
+  ])('chats with %o', async (connection, expectedUrl, expectedHeaders) => {
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) =>
+      mockGatewayResponse(
+        new Headers(init.headers),
+        JSON.parse(String(init.body)),
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const runtime = runtimeWith(undefined, mcpClientWith().client, {
+        provider: 'anthropic-compatible',
+        apiKey: 'gateway-key',
+        endpoint: { ...endpoint, ...connection },
+        model: 'vendor/model',
+        modelMaxOutputTokens: 16_000,
+      });
+      const result = await runtime.runTurn({ message: 'Hello' });
+      expect(result).toMatchObject({ status: 'completed', text: 'OK' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe(expectedUrl);
+    expect([...new Headers(init?.headers).keys()].sort()).toEqual(
+      expectedHeaders,
+    );
+  });
+
+  it('calls only the endpoint, without the DatoCMS token or rejected fields', async () => {
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) =>
+      mockGatewayResponse(
+        new Headers(init.headers),
+        JSON.parse(String(init.body)),
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const runtime = runtimeWith(undefined, mcpClientWith().client, {
+        provider: 'anthropic-compatible',
+        apiKey: 'gateway-key',
+        endpoint,
+        model: 'vendor/model',
+        modelMaxOutputTokens: 16_000,
+      });
+      const result = await runtime.runTurn({ message: 'Hello' });
+      expect(result.error).toBeUndefined();
+      expect(result).toMatchObject({ status: 'completed', text: 'OK' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    const body = JSON.parse(String(init?.body));
+    expect(url).toBe('https://llm.example.com/anthropic/v1/messages');
+    expect(body).toMatchObject({ model: 'vendor/model', max_tokens: 16_000 });
+    expect(typeof body.system).toBe('string');
+    for (const field of ['thinking', 'output_config', 'cache_control']) {
+      expect(body).not.toHaveProperty(field);
+    }
+    expect(JSON.stringify(init)).not.toContain('mcp-token');
   });
 });

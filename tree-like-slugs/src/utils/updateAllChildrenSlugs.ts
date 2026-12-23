@@ -54,52 +54,114 @@ function isEmpty(slug: SlugValue): boolean {
     : slug === null;
 }
 
-async function updateChildren(
-  client: Client,
-  modelId: string,
-  parentId: string,
-  slugFieldKey: string,
-  parentSlug: SlugValue,
-  visited: Set<string>,
-) {
-  // Collect every page of direct children before changing any of them
-  const children = [];
-  for await (const child of client.items.listPagedIterator({
-    filter: { type: modelId, fields: { parent: { eq: parentId } } },
-    version: 'current',
-  })) {
-    children.push(child);
+/**
+ * A big tree takes one request per record to list its children and one to
+ * save its slug, and the editor's save waits for all of them. A few requests
+ * at a time keep that wait short and stay far from the API rate limit.
+ */
+const MAX_CONCURRENT_REQUESTS = 4;
+
+type Run = {
+  client: Client;
+  modelId: string;
+  slugFieldKey: string;
+  /** Every record reached so far: reaching one twice means a cycle */
+  visited: Set<string>;
+  /** Sends a request as soon as one of the slots is free */
+  request: <T>(send: () => Promise<T>) => Promise<T>;
+};
+
+/**
+ * Gives out a fixed number of request slots. After `stop`, requests that are
+ * still waiting are refused: once a request fails the save is blocked, so the
+ * rest of the tree is left as it is, as when records were updated one by one.
+ */
+function createRequestQueue(maxConcurrent: number) {
+  let active = 0;
+  let stopped = false;
+  const waiting: Array<() => void> = [];
+
+  async function request<T>(send: () => Promise<T>): Promise<T> {
+    if (active < maxConcurrent) {
+      active += 1;
+    } else {
+      // The slot is handed over by the request that finishes
+      await new Promise<void>((resolve) => {
+        waiting.push(resolve);
+      });
+    }
+
+    try {
+      if (stopped) {
+        throw new Error('The update of the child slugs was interrupted.');
+      }
+      return await send();
+    } finally {
+      const next = waiting.shift();
+      if (next) {
+        next();
+      } else {
+        active -= 1;
+      }
+    }
   }
+
+  return {
+    request,
+    stop() {
+      stopped = true;
+    },
+  };
+}
+
+async function updateChildren(
+  run: Run,
+  parentId: string,
+  parentSlug: SlugValue,
+): Promise<void> {
+  const { client, modelId, slugFieldKey, visited } = run;
+
+  // Collect every page of direct children before changing any of them
+  const children = await run.request(async () => {
+    const page = [];
+    for await (const child of client.items.listPagedIterator({
+      filter: { type: modelId, fields: { parent: { eq: parentId } } },
+      version: 'current',
+    })) {
+      page.push(child);
+    }
+    return page;
+  });
 
   for (const child of children) {
     if (visited.has(child.id)) {
       throw new Error('A cycle was detected in the tree.');
     }
     visited.add(child.id);
-
-    const current = child[slugFieldKey];
-    const childSlug = inheritSlug(current, parentSlug);
-    const update = slugUpdate(current, childSlug);
-
-    if (update !== undefined) {
-      // biome-ignore lint/performance/noAwaitInLoops: children are updated one at a time
-      await client.items.update(child.id, {
-        [slugFieldKey]: update,
-        meta: { current_version: child.meta.current_version },
-      });
-    }
-
-    if (!isEmpty(childSlug)) {
-      await updateChildren(
-        client,
-        modelId,
-        child.id,
-        slugFieldKey,
-        childSlug,
-        visited,
-      );
-    }
   }
+
+  // Each branch still saves a record before it moves on to that record's
+  // children; only separate branches run side by side.
+  await Promise.all(
+    children.map(async (child) => {
+      const current = child[slugFieldKey];
+      const childSlug = inheritSlug(current, parentSlug);
+      const update = slugUpdate(current, childSlug);
+
+      if (update !== undefined) {
+        await run.request(() =>
+          client.items.update(child.id, {
+            [slugFieldKey]: update,
+            meta: { current_version: child.meta.current_version },
+          }),
+        );
+      }
+
+      if (!isEmpty(childSlug)) {
+        await updateChildren(run, child.id, childSlug);
+      }
+    }),
+  );
 }
 
 /**
@@ -113,12 +175,22 @@ export default async function updateAllChildrenSlugs(
   slugFieldKey: string,
   updatedSlug: SlugValue,
 ) {
-  await updateChildren(
-    client,
-    modelId,
-    parentId,
-    slugFieldKey,
-    updatedSlug,
-    new Set([parentId]),
-  );
+  const queue = createRequestQueue(MAX_CONCURRENT_REQUESTS);
+
+  try {
+    await updateChildren(
+      {
+        client,
+        modelId,
+        slugFieldKey,
+        visited: new Set([parentId]),
+        request: queue.request,
+      },
+      parentId,
+      updatedSlug,
+    );
+  } catch (error) {
+    queue.stop();
+    throw error;
+  }
 }

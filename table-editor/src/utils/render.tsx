@@ -1,10 +1,23 @@
+import { LucideProvider } from 'lucide-react';
 import type React from 'react';
 import { StrictMode } from 'react';
-import ReactDOM from 'react-dom';
+import { createRoot } from 'react-dom/client';
+
+const container = document.getElementById('root');
+if (!container) {
+  throw new Error('Root element not found');
+}
+const root = createRoot(container);
+
+// Lucide draws its icons at 24px; the kit's icons are 1em, the size of the
+// text around them. The provider's type takes only a number, but the size goes
+// straight to the width and height of the svg.
+const ICON_SIZE = '1em' as unknown as number;
 
 export function render(component: React.ReactNode): void {
-  ReactDOM.render(
-    <StrictMode>{component}</StrictMode>,
-    document.getElementById('root'),
+  root.render(
+    <StrictMode>
+      <LucideProvider size={ICON_SIZE}>{component}</LucideProvider>
+    </StrictMode>,
   );
 }

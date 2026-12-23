@@ -13,7 +13,7 @@
  *   links, focus). The UI never computes counts, inclusion, previews or
  *   disabled states itself: everything it shows is in the snapshot.
  *
- * Copy lives in the UI (`src/findReplace/ui/copy.ts`). The controller returns
+ * Copy lives in the UI (`src/findReplace/ui/copy.tsx`). The controller returns
  * codes and numbers, never user-facing sentences.
  *
  * Conventions
@@ -223,10 +223,12 @@ export type ReplacementProblem =
 export type ReplacementWarning =
   /** Regex mode: `$3` (or `$<name>`) refers to a group the pattern doesn't have; it is inserted literally. */
   | { code: 'group_out_of_range'; token: string; groupCount: number }
-  /** Literal mode only: the replacement text itself matches the find settings (Acme → Acme Inc). */
-  | { code: 'self_match' }
+  /** Literal mode only: the replacement text itself matches the find settings (Acme → Acme Inc). The copy quotes both texts. */
+  | { code: 'self_match'; pattern: string; replacement: string }
   /** Included slug matches whose new text has characters outside [a-z0-9_-]; they will probably fail validation. */
-  | { code: 'slug_format'; count: number };
+  | { code: 'slug_format'; count: number }
+  /** Included number matches whose new text isn't a number (a whole number for integer fields); they fail. */
+  | { code: 'number_format'; count: number };
 
 export type ReplacementCheck = {
   problem: ReplacementProblem | null;
@@ -313,7 +315,15 @@ export type FailReason =
 /** Validation details when the server gives them. `fieldLabel` comes from the schema by field id. */
 export type FailDetail = {
   fieldLabel: string | null;
-  code: 'length' | 'format' | 'unique' | 'required' | 'other';
+  code:
+    | 'length'
+    | 'format'
+    | 'unique'
+    | 'required'
+    /** A number field got text that isn't a number, or an integer field a fraction. */
+    | 'number'
+    | 'whole_number'
+    | 'other';
 };
 
 export type RecordRunStatus =
@@ -334,12 +344,6 @@ export type RecordView = {
   recordId: string;
   modelId: string;
   modelName: string;
-  /**
-   * presentation_title_field → title_field → heuristics, in the first site
-   * locale with a value; refreshed from the server after a successful write.
-   * null → the UI shows "Record #{recordId}".
-   */
-  title: string | null;
   /** Every match found in this record (independent of inclusion). */
   matchCount: number;
   /** Tri-state for the record checkbox, over all its matches (including ones behind "Show more"). */
@@ -676,8 +680,8 @@ export type PlanFacts = {
   verb: ReplaceVerb;
   matchCount: number;
   recordCount: number;
-  /** When `recordCount === 1`: that record's title (null → "Record #{id}") and id. */
-  singleRecord: { id: string; title: string | null } | null;
+  /** When `recordCount === 1`: the ID of that record. */
+  singleRecord: { id: string } | null;
   /** Records in models with `draft_mode_active: false` (the write goes live). */
   liveRecordCount: number;
   /** Changing matches in slug fields. */
@@ -690,8 +694,12 @@ export type PlanFacts = {
 };
 
 export type RecordLink =
-  /** `https://{internal_domain}{/environments/x}/editor/item_types/{model}/items/{record}/edit`: open in a new tab. */
-  | { kind: 'href'; href: string }
+  /**
+   * `https://{internal_domain}{/environments/x}/editor/item_types/{model}/items/{record}/edit`:
+   * open in a new tab. `path` is the same page without the domain, for a
+   * link that the host's router builds the `href` of.
+   */
+  | { kind: 'href'; href: string; path: string }
   /** `internal_domain` unknown: same path for `ctx.navigateTo` (leaves the page; the UI disables it while running). */
   | { kind: 'path'; path: string };
 
@@ -950,6 +958,8 @@ export type CreateFindReplaceControllerOptions = {
    * unknown. Above `limits.enterToSearchAbove`, searches start on Enter.
    */
   recordCount?: number | null;
+  /** Searches leave out records in draft status. Defaults to false. */
+  excludeUnpublished?: boolean;
   /**
    * Whether the role may publish records of this model. Defaults to never:
    * without it the page doesn't offer publishing.
@@ -981,4 +991,6 @@ export type BootView =
 export type FindReplaceAppProps = {
   ctx: RenderPageCtx;
   boot: BootView;
+  /** The copy says unpublished records aren't searched. Defaults to false. */
+  excludeUnpublished?: boolean;
 };

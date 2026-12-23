@@ -1,13 +1,23 @@
 import type { RenderPageCtx } from 'datocms-plugin-sdk';
-import { Canvas } from 'datocms-react-ui';
+import { useRegisterActions } from 'datocms-react-ui/Actions';
+import Canvas from 'datocms-react-ui/Canvas';
+import {
+  useIsPhone,
+  useMediaQuery,
+} from 'datocms-react-ui/hooks/useMediaQuery';
+import ListArea from 'datocms-react-ui/ListArea';
+import Main from 'datocms-react-ui/Main';
+import Pane from 'datocms-react-ui/Pane';
 import {
   type KeyboardEvent,
   type RefObject,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
 } from 'react';
 import type {
   BootView,
@@ -17,19 +27,29 @@ import type {
   FindReplaceSnapshot,
   FindRowView,
   MetaView,
+  RecordView,
   ReplaceInput,
 } from '../contract';
 import { useFindReplaceEvent, useFindReplaceSnapshot } from '../useFindReplace';
-import { Body, BodySpinner } from './Body';
-import { buildConfirmOptions, buildPublishConfirmOptions } from './confirm';
-import { type CalloutAction, type Copy, createCopy, STRINGS } from './copy';
-import { FindBar, type FindBarHandlers } from './FindBar';
+import { Body, metaLine, shownFieldProblems } from './Body';
+import {
+  buildConfirmOptions,
+  buildPublishConfirmOptions,
+  singleRecordTitle,
+} from './confirm';
+import { type Copy, createCopy, STRINGS } from './copy';
+import { type FieldProblemIds, FindBar, type FindBarHandlers } from './FindBar';
+import styles from './FindReplaceApp.module.css';
 import { LiveRegion, useAnnouncer } from './LiveRegion';
-import { PaneState } from './PaneState';
-import { PrimarySlot } from './PrimarySlot';
+import { LoadingState, PageState } from './PaneState';
+import {
+  PrimarySlot,
+  REPLACE_ACTION_ID,
+  type SlotRetries,
+} from './PrimarySlot';
 import { isProgressVisible, ProgressRow } from './ProgressRow';
 import { ResultsEnv, type ResultsEnvValue } from './ResultsEnv';
-import { TitleBar } from './TitleBar';
+import { NARROW_FRAME_QUERY, TitleBar } from './TitleBar';
 import {
   publishToast,
   type RunEndedEvent,
@@ -73,18 +93,18 @@ type NotReady = Exclude<BootView, { status: 'ready' }>;
 function BootBody({ boot, copy }: { boot: NotReady; copy: Copy }) {
   switch (boot.status) {
     case 'booting':
-      return <BodySpinner label={STRINGS.loading} />;
+      return <LoadingState title={STRINGS.loading} />;
     case 'unavailable':
       return (
-        <PaneState
-          pane={{ kind: 'unavailable', cause: boot.cause }}
+        <PageState
+          state={{ kind: 'unavailable', cause: boot.cause }}
           copy={copy}
         />
       );
     case 'failed':
       return (
-        <PaneState
-          pane={{ kind: 'bootFailed', cause: boot.cause }}
+        <PageState
+          state={{ kind: 'bootFailed', cause: boot.cause }}
           copy={copy}
           onRetry={boot.retry}
         />
@@ -92,29 +112,40 @@ function BootBody({ boot, copy }: { boot: NotReady; copy: Copy }) {
   }
 }
 
-/** S1 (the tool's shape, every control disabled), S22 and S23 (title only). */
+/**
+ * S1 (the tool's shape, every control disabled, while the models load), S22
+ * and S23 (the title and the state only: no find form, no "⋮", no button).
+ */
 function BootPage({ boot, copy }: { boot: NotReady; copy: Copy }) {
-  const findInputRef = useRef<HTMLInputElement>(null);
+  const findInputId = useId();
 
   return (
-    <div className="dl-pane dl-pane--last">
-      <TitleBar />
-      {boot.status === 'booting' && (
-        <FindBar
-          find={BOOT_FIND}
-          replace={BOOT_REPLACE}
-          findRow={BOOT_FIND_ROW}
-          invalid={false}
-          modelFilter={null}
-          copy={copy}
-          findInputRef={findInputRef}
-          handlers={BOOT_HANDLERS}
-        />
-      )}
-      <div className="dl-pane__body">
-        <BootBody boot={boot} copy={copy} />
-      </div>
-    </div>
+    <Main className={styles.page}>
+      <Pane
+        ariaLabel={STRINGS.paneLabel}
+        header={
+          <>
+            <TitleBar />
+            {boot.status === 'booting' && (
+              <FindBar
+                findInputId={findInputId}
+                find={BOOT_FIND}
+                replace={BOOT_REPLACE}
+                findRow={BOOT_FIND_ROW}
+                modelFilter={null}
+                copy={copy}
+                handlers={BOOT_HANDLERS}
+                booting
+              />
+            )}
+          </>
+        }
+      >
+        <ListArea>
+          <BootBody boot={boot} copy={copy} />
+        </ListArea>
+      </Pane>
+    </Main>
   );
 }
 
@@ -194,12 +225,16 @@ function useReplaceFlow(
         requestFocus('slot');
       }
     };
-    Promise.resolve(
-      ctxRef.current.openConfirm(buildConfirmOptions(plan, copy)),
-    ).then(
-      (answer) => settle(answer === true),
-      () => settle(false),
-    );
+    singleRecordTitle(plan, ctxRef.current)
+      .then((recordTitle) =>
+        ctxRef.current.openConfirm(
+          buildConfirmOptions(plan, copy, recordTitle),
+        ),
+      )
+      .then(
+        (answer) => settle(answer === true),
+        () => settle(false),
+      );
   }, [controller, ctxRef, copy, requestFocus]);
 }
 
@@ -234,10 +269,16 @@ function usePublishFlow(
   }, [controller, ctxRef, copy, requestFocus]);
 }
 
-function isModEnter(event: KeyboardEvent<HTMLInputElement>): boolean {
-  return event.key === 'Enter' && (event.metaKey || event.ctrlKey);
+/** Cmd or Ctrl + Enter, on every system: the fields' replace keys. */
+function withModifier(event: KeyboardEvent<HTMLInputElement>): boolean {
+  return event.metaKey || event.ctrlKey;
 }
 
+/**
+ * The fields' own keys: Enter, Cmd/Ctrl + Enter and Esc. The fields handle
+ * Cmd/Ctrl + Enter themselves, so Ctrl + Enter also works on a Mac; the
+ * page's replace action takes the keys elsewhere on the page.
+ */
 function useFindBarHandlers(
   controller: FindReplaceController,
   requestReplace: () => void,
@@ -252,7 +293,7 @@ function useFindBarHandlers(
         }
         if (event.key === 'Enter') {
           event.preventDefault();
-          if (isModEnter(event)) {
+          if (withModifier(event)) {
             requestReplace();
           } else {
             controller.searchNow();
@@ -275,7 +316,7 @@ function useFindBarHandlers(
         if (event.key === 'Enter') {
           // Enter never writes: only the primary (through the confirm) does.
           event.preventDefault();
-          if (isModEnter(event)) {
+          if (withModifier(event)) {
             requestReplace();
           }
         } else if (event.key === 'Escape') {
@@ -290,6 +331,56 @@ function useFindBarHandlers(
   );
 }
 
+/** The failed records that can be tried again: those DatoCMS didn't answer. */
+function retryableRecords(records: ReadonlyArray<RecordView>): number {
+  let count = 0;
+  for (const { status } of records) {
+    if (status.kind === 'failed' && status.retryable) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * The retries that apply to the results on screen, as buttons of the title
+ * bar: the failed records that can be tried again (counted, as only those
+ * are), and the models that couldn't be searched. Not while a pass runs
+ * (the find form is then disabled).
+ */
+function retriesOf(
+  snapshot: FindReplaceSnapshot,
+): Pick<SlotRetries, 'records' | 'modelNames'> {
+  const shown =
+    snapshot.findRow.enabled &&
+    (snapshot.body === 'results' || snapshot.body === 'noResults');
+  let records = 0;
+  let modelNames: ReadonlyArray<string> | null = null;
+  for (const callout of shown ? snapshot.callouts : []) {
+    if (callout.kind === 'recordsFailed' && callout.retryable) {
+      records = retryableRecords(snapshot.records);
+    } else if (callout.kind === 'modelsFailed' && callout.retryable) {
+      modelNames = callout.modelNames;
+    }
+  }
+  return { records, modelNames };
+}
+
+/** The element that scrolls the content of the Pane: the nearest scrolling ancestor of the marker. */
+function scrollContainerOf(marker: HTMLElement): HTMLElement | null {
+  for (let node = marker.parentElement; node; node = node.parentElement) {
+    const { overflowY } = window.getComputedStyle(node);
+    if (
+      overflowY === 'auto' ||
+      overflowY === 'scroll' ||
+      overflowY === 'overlay'
+    ) {
+      return node;
+    }
+  }
+  return marker.parentElement;
+}
+
 type ReadyPageProps = {
   ctx: RenderPageCtx;
   controller: FindReplaceController;
@@ -300,31 +391,41 @@ function ReadyPage({ ctx, controller, copy }: ReadyPageProps) {
   const snapshot = useFindReplaceSnapshot(controller);
   const ctxRef = useLatest(ctx);
   const snapshotRef = useLatest(snapshot);
-  const findRef = useRef<HTMLInputElement>(null);
-  const slotRef = useRef<HTMLSpanElement>(null);
-  const progressRef = useRef<HTMLDivElement>(null);
-  const bodyRef = useRef<HTMLDivElement>(null);
+  const findInputId = useId();
+  const patternProblemId = useId();
+  const replacementProblemId = useId();
+  const slotRef = useRef<HTMLElement>(null);
+  const stopRef = useRef<HTMLElement>(null);
+  const topRef = useRef<HTMLDivElement>(null);
   const [announcement, announce] = useAnnouncer();
   const { requestFocus, onFocus } = useFocusManager({
-    find: findRef,
+    findId: findInputId,
     slot: slotRef,
-    progress: progressRef,
+    stop: stopRef,
     snapshot: snapshotRef,
   });
   const requestReplace = useReplaceFlow(controller, ctxRef, copy, requestFocus);
   const requestPublish = usePublishFlow(controller, ctxRef, copy, requestFocus);
   const handlers = useFindBarHandlers(controller, requestReplace, requestFocus);
+  const isPhone = useIsPhone();
+  const narrow = useMediaQuery(NARROW_FRAME_QUERY).matches;
+  // Each invalid pattern remounts its danger callout, so its alert is read
+  // again, also when the same problem comes back (Enter on the same "(").
+  const [invalidCount, setInvalidCount] = useState(0);
 
+  // The Pane keeps its scroll container to itself: scroll the one around
+  // the marker at the top of the content.
   const scrollToTop = useCallback(() => {
-    if (bodyRef.current) {
-      bodyRef.current.scrollTop = 0;
+    const container = topRef.current && scrollContainerOf(topRef.current);
+    if (container) {
+      container.scrollTop = 0;
     }
   }, []);
 
   // Ready: the caret goes to Find.
   useEffect(() => {
-    findRef.current?.focus();
-  }, []);
+    document.getElementById(findInputId)?.focus();
+  }, [findInputId]);
 
   // A new result set starts at the top.
   const resultsId = snapshot.search.resultsId;
@@ -336,34 +437,16 @@ function ReadyPage({ ctx, controller, copy }: ReadyPageProps) {
     }
   }, [resultsId, scrollToTop]);
 
-  const onToastCta = useCallback(
-    (cta: 'searchAgain' | 'retry' | null) => {
-      const current = controller.getSnapshot();
-      const sessionOpen =
-        current.run.phase === 'finished' || current.run.phase === 'stopped';
-      if (!cta || !sessionOpen) {
-        return;
-      }
-      if (cta === 'searchAgain') {
-        controller.searchAgain();
-      } else if (
-        current.callouts.some(
-          (callout) => callout.kind === 'recordsFailed' && callout.retryable,
-        )
-      ) {
-        controller.retryFailedRecords();
-      }
-    },
-    [controller],
-  );
-
   useFindReplaceEvent(controller, (event) => {
     switch (event.type) {
       case 'searchSettled':
         announce(copy.announceSettled(event));
         return;
       case 'patternInvalid':
-        announce(copy.patternProblem(event.problem));
+        // The pattern problem is a danger callout, an alert of its own: the
+        // live region doesn't read it a second time. A new key remounts it,
+        // so the alert speaks for every event.
+        setInvalidCount((count) => count + 1);
         return;
       case 'runStarted':
         requestFocus('stop', isRunActive);
@@ -379,7 +462,7 @@ function ReadyPage({ ctx, controller, copy }: ReadyPageProps) {
         announce(
           runEndedAnnouncement(controller.getSnapshot().meta, event, copy),
         );
-        showRunToast(ctxRef.current, runToast(event, copy)).then(onToastCta);
+        void showRunToast(ctxRef.current, runToast(event, copy));
         return;
       case 'publishStarted':
         requestFocus('stop', isPublishActive);
@@ -393,76 +476,109 @@ function ReadyPage({ ctx, controller, copy }: ReadyPageProps) {
   });
 
   const env = useMemo<ResultsEnvValue>(
-    () => ({
-      controller,
-      copy,
-      navigateTo: (path) => {
-        ctxRef.current.navigateTo(path);
-      },
-    }),
-    [controller, copy, ctxRef],
+    () => ({ controller, copy }),
+    [controller, copy],
   );
 
-  const onCalloutAction = useCallback(
-    (action: CalloutAction) => {
-      if (action === 'retryRecords') {
-        controller.retryFailedRecords();
-      } else {
-        controller.retryFailedModels();
-      }
+  const retries: SlotRetries = {
+    ...retriesOf(snapshot),
+    onRetryRecords: () => controller.retryFailedRecords(),
+    onRetryModels: () => controller.retryFailedModels(),
+  };
+  const { primary } = snapshot;
+  const replaceEnabled = primary.kind === 'replace' && primary.enabled;
+  const replaceVerb = primary.kind === 'replace' ? primary.verb : 'replace';
+
+  // Cmd/Ctrl + Enter, an action of the page: the replace confirm, while the
+  // primary is enabled. The primary shows its name and keys.
+  useRegisterActions([
+    {
+      id: REPLACE_ACTION_ID,
+      name: copy.replaceActionName(replaceVerb),
+      shortcut: { key: 'enter', mod: true, runWithInputFocus: true },
+      applicable: () => replaceEnabled,
+      run: requestReplace,
     },
-    [controller],
-  );
+  ]);
+
+  // Each problem of the find form shows once, above the results, and its
+  // field points to it while it shows.
+  const problemIds: FieldProblemIds = {
+    pattern: patternProblemId,
+    replacement: replacementProblemId,
+  };
+  const shownProblems = shownFieldProblems(snapshot);
+  const fieldProblemIds: FieldProblemIds = {
+    pattern: shownProblems.pattern ? patternProblemId : undefined,
+    replacement: shownProblems.replacement ? replacementProblemId : undefined,
+  };
 
   return (
     <ResultsEnv.Provider value={env}>
-      <div className="dl-pane dl-pane--last" onFocus={onFocus}>
-        <TitleBar meta={copy.meta(snapshot.meta)}>
-          <PrimarySlot
-            primary={snapshot.primary}
-            copy={copy}
-            onReplace={requestReplace}
-            onSearchAgain={() => {
-              controller.searchAgain();
-              requestFocus('find');
-            }}
-            onPublish={requestPublish}
-            slotRef={slotRef}
-          />
-        </TitleBar>
-        <FindBar
-          find={snapshot.find}
-          replace={snapshot.replace}
-          findRow={snapshot.findRow}
-          invalid={snapshot.search.phase === 'invalid'}
-          modelFilter={snapshot.modelFilter}
-          copy={copy}
-          findInputRef={findRef}
-          handlers={handlers}
-        />
-        {isProgressVisible(snapshot.search, snapshot.run, snapshot.publish) && (
-          <ProgressRow
-            search={snapshot.search}
-            run={snapshot.run}
-            publish={snapshot.publish}
-            copy={copy}
-            onStopSearch={() => controller.stopSearch()}
-            onStopReplace={() => controller.stopReplace()}
-            onStopPublish={() => controller.stopPublish()}
-            containerRef={progressRef}
-          />
-        )}
-        <div className="dl-pane__body" ref={bodyRef}>
+      <Main className={styles.page} onFocus={onFocus}>
+        <Pane
+          ariaLabel={STRINGS.paneLabel}
+          header={
+            <>
+              <TitleBar meta={metaLine(snapshot, copy)} narrow={narrow}>
+                <PrimarySlot
+                  primary={primary}
+                  copy={copy}
+                  onReplace={requestReplace}
+                  onSearchAgain={() => {
+                    controller.searchAgain();
+                    requestFocus('find');
+                  }}
+                  onPublish={requestPublish}
+                  slotRef={slotRef}
+                  isPhone={isPhone}
+                  retries={retries}
+                />
+              </TitleBar>
+              <FindBar
+                findInputId={findInputId}
+                find={snapshot.find}
+                replace={snapshot.replace}
+                findRow={snapshot.findRow}
+                problemIds={fieldProblemIds}
+                modelFilter={snapshot.modelFilter}
+                copy={copy}
+                handlers={handlers}
+              />
+              {isProgressVisible(
+                snapshot.search,
+                snapshot.run,
+                snapshot.publish,
+              ) && (
+                <ProgressRow
+                  search={snapshot.search}
+                  run={snapshot.run}
+                  publish={snapshot.publish}
+                  copy={copy}
+                  onStopSearch={() => controller.stopSearch()}
+                  onStopReplace={() => controller.stopReplace()}
+                  onStopPublish={() => controller.stopPublish()}
+                  stopRef={stopRef}
+                  narrow={narrow}
+                />
+              )}
+            </>
+          }
+        >
+          <div ref={topRef} />
           <Body
             snapshot={snapshot}
             copy={copy}
+            narrow={narrow}
+            patternAlertKey={invalidCount}
+            problemIds={problemIds}
             onRetrySearch={() => controller.retrySearch()}
-            onCalloutAction={onCalloutAction}
             onSelectAll={(included) => controller.setAllIncluded(included)}
+            onShowAllModels={() => controller.setModelFilter(null)}
           />
-        </div>
-      </div>
-      <LiveRegion announcement={announcement} />
+        </Pane>
+        <LiveRegion announcement={announcement} />
+      </Main>
     </ResultsEnv.Provider>
   );
 }
@@ -487,23 +603,28 @@ function controllerKey(controller: FindReplaceController): number {
  * The Find and replace page: a pure renderer of the controller snapshot,
  * plus the ctx wiring (confirm, toasts, links) and focus management.
  */
-export function FindReplaceApp({ ctx, boot }: FindReplaceAppProps) {
-  const copy = useMemo(() => createCopy(ctx.ui.locale), [ctx.ui.locale]);
+export function FindReplaceApp({
+  ctx,
+  boot,
+  excludeUnpublished = false,
+}: FindReplaceAppProps) {
+  const copy = useMemo(
+    () => createCopy(ctx.ui.locale, excludeUnpublished),
+    [ctx.ui.locale, excludeUnpublished],
+  );
 
   return (
     <Canvas ctx={ctx} noAutoResizer>
-      <div className="fr-app">
-        {boot.status === 'ready' ? (
-          <ReadyPage
-            key={controllerKey(boot.controller)}
-            ctx={ctx}
-            controller={boot.controller}
-            copy={copy}
-          />
-        ) : (
-          <BootPage boot={boot} copy={copy} />
-        )}
-      </div>
+      {boot.status === 'ready' ? (
+        <ReadyPage
+          key={controllerKey(boot.controller)}
+          ctx={ctx}
+          controller={boot.controller}
+          copy={copy}
+        />
+      ) : (
+        <BootPage boot={boot} copy={copy} />
+      )}
     </Canvas>
   );
 }

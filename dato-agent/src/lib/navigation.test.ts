@@ -1,14 +1,9 @@
-import { buildClient } from '@datocms/cma-client-browser';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createInspectorNavigator, createSidebarNavigator } from './navigation';
-
-const findItem = vi.hoisted(() => vi.fn());
-
-vi.mock('@datocms/cma-client-browser', () => ({
-  buildClient: vi.fn(() => ({
-    items: { find: findItem },
-  })),
-}));
+import { describe, expect, it, vi } from 'vitest';
+import {
+  createInspectorNavigator,
+  createSidebarNavigator,
+  pluginSettingsPath,
+} from './navigation';
 
 describe('createInspectorNavigator', () => {
   it('uses the native record list and editor', async () => {
@@ -17,7 +12,7 @@ describe('createInspectorNavigator', () => {
       setInspectorItemListData: vi.fn().mockResolvedValue(undefined),
       setInspectorMode: vi.fn().mockResolvedValue(undefined),
     };
-    const navigator = createInspectorNavigator(ctx as never);
+    const navigator = createInspectorNavigator(() => ctx as never);
     expect(navigator.supportsRecordList).toBe(true);
 
     await navigator.showRecords({
@@ -42,6 +37,56 @@ describe('createInspectorNavigator', () => {
     expect(ctx.editUpload).toHaveBeenCalledWith('upload-a');
   });
 
+  it('fills the record list when it opens a record, so Back never lands on an empty list', async () => {
+    const ctx = {
+      editUpload: vi.fn(),
+      setInspectorItemListData: vi.fn().mockResolvedValue(undefined),
+      setInspectorMode: vi.fn().mockResolvedValue(undefined),
+    };
+    const navigator = createInspectorNavigator(() => ctx as never);
+
+    await navigator.openRecord({ itemId: 'a' });
+    expect(ctx.setInspectorItemListData).toHaveBeenLastCalledWith({
+      title: 'Records opened from the chat',
+      itemIds: ['a'],
+    });
+
+    await navigator.openRecord({ itemId: 'b' });
+    expect(ctx.setInspectorItemListData).toHaveBeenLastCalledWith({
+      title: 'Records opened from the chat',
+      itemIds: ['b', 'a'],
+    });
+    // The list is filled before the editor opens.
+    expect(
+      ctx.setInspectorItemListData.mock.invocationCallOrder.at(-1),
+    ).toBeLessThan(ctx.setInspectorMode.mock.invocationCallOrder.at(-1) ?? 0);
+  });
+
+  it('sends the record list on every open, to the latest ctx', async () => {
+    const makeCtx = () => ({
+      editUpload: vi.fn(),
+      setInspectorItemListData: vi.fn().mockResolvedValue(undefined),
+      setInspectorMode: vi.fn().mockResolvedValue(undefined),
+    });
+    let ctx = makeCtx();
+    const navigator = createInspectorNavigator(() => ctx as never);
+
+    await navigator.openRecord({ itemId: 'a' });
+    ctx = makeCtx();
+    await navigator.openRecord({ itemId: 'a' });
+    expect(ctx.setInspectorItemListData).toHaveBeenCalledWith({
+      title: 'Records opened from the chat',
+      itemIds: ['a'],
+    });
+    expect(ctx.setInspectorMode).toHaveBeenCalledOnce();
+
+    await navigator.openRecord({ itemId: 'b' });
+    expect(ctx.setInspectorItemListData).toHaveBeenCalledWith({
+      title: 'Records opened from the chat',
+      itemIds: ['b', 'a'],
+    });
+  });
+
   it('reports when the native asset editor deletes an upload', async () => {
     const ctx = {
       editUpload: vi.fn().mockResolvedValue({ deleted: true }),
@@ -50,7 +95,7 @@ describe('createInspectorNavigator', () => {
     };
 
     await expect(
-      createInspectorNavigator(ctx as never).openAsset({
+      createInspectorNavigator(() => ctx as never).openAsset({
         uploadId: 'upload-a',
       }),
     ).resolves.toEqual({ deleted: true });
@@ -453,116 +498,22 @@ describe('createSidebarNavigator', () => {
   });
 });
 
-describe('openRecordInFullEditor', () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-    findItem.mockReset();
-  });
-
-  function editorContext() {
-    return {
-      cmaBaseUrl: 'https://site-api.datocms.com',
-      currentUserAccessToken: 'token',
-      environment: 'staging',
-      isEnvironmentPrimary: false,
-      site: { attributes: { internal_domain: 'example.admin.datocms.com' } },
-      editUpload: vi.fn(),
-      setInspectorItemListData: vi.fn(),
-      setInspectorMode: vi.fn(),
-    };
-  }
-
-  it('opens the standard editor for a known model without a record lookup', async () => {
-    const popup = {
-      opener: window,
-      location: { replace: vi.fn() },
-      close: vi.fn(),
-    };
-    vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
-    const ctx = editorContext();
-
-    await expect(
-      createInspectorNavigator(ctx as never).openRecordInFullEditor({
-        itemId: 'item-1',
-        itemTypeId: 'post',
-      }),
-    ).resolves.toEqual({
-      opened: true,
-      url: 'https://example.admin.datocms.com/environments/staging/editor/item_types/post/items/item-1/edit',
-    });
-
-    expect(window.open).toHaveBeenCalledWith('about:blank', '_blank');
-    expect(popup.opener).toBeNull();
-    expect(popup.location.replace).toHaveBeenCalledWith(
-      'https://example.admin.datocms.com/environments/staging/editor/item_types/post/items/item-1/edit',
-    );
-    expect(buildClient).not.toHaveBeenCalled();
-  });
-
-  it('looks up the model when the record link does not include it', async () => {
-    const popup = {
-      opener: window,
-      location: { replace: vi.fn() },
-      close: vi.fn(),
-    };
-    vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
-    findItem.mockResolvedValue({
-      item_type: { id: 'page', type: 'item_type' },
-    });
-    const ctx = {
-      ...editorContext(),
-      isEnvironmentPrimary: true,
-    };
-
-    await expect(
-      createSidebarNavigator(ctx as never).openRecordInFullEditor({
-        itemId: 'item-2',
-      }),
-    ).resolves.toEqual({
-      opened: true,
-      url: 'https://example.admin.datocms.com/editor/item_types/page/items/item-2/edit',
-    });
-    expect(buildClient).toHaveBeenCalledWith({
-      apiToken: 'token',
-      environment: 'staging',
-      baseUrl: 'https://site-api.datocms.com',
-    });
-    expect(findItem).toHaveBeenCalledWith('item-2');
-  });
-
-  it('returns the URL when the browser blocks the new tab', async () => {
-    vi.spyOn(window, 'open').mockReturnValue(null);
-
-    await expect(
-      createInspectorNavigator(editorContext() as never).openRecordInFullEditor(
-        {
-          itemId: 'item-1',
-          itemTypeId: 'post',
-        },
+describe('pluginSettingsPath', () => {
+  it('needs no prefix on the primary environment', () => {
+    expect(
+      pluginSettingsPath(
+        { environment: 'main', isEnvironmentPrimary: true },
+        'plugin-1',
       ),
-    ).resolves.toEqual({
-      opened: false,
-      url: 'https://example.admin.datocms.com/environments/staging/editor/item_types/post/items/item-1/edit',
-    });
+    ).toBe('/configuration/plugins/plugin-1/edit');
   });
 
-  it('closes the placeholder tab when the record cannot be resolved', async () => {
-    const popup = {
-      opener: null,
-      location: { replace: vi.fn() },
-      close: vi.fn(),
-    };
-    vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
-    findItem.mockRejectedValue(new Error('Not found'));
-
-    await expect(
-      createInspectorNavigator(editorContext() as never).openRecordInFullEditor(
-        {
-          itemId: 'missing',
-        },
+  it('prefixes sandbox environments', () => {
+    expect(
+      pluginSettingsPath(
+        { environment: 'sandbox', isEnvironmentPrimary: false },
+        'plugin-1',
       ),
-    ).rejects.toThrow('Not found');
-    expect(popup.close).toHaveBeenCalledOnce();
-    expect(popup.location.replace).not.toHaveBeenCalled();
+    ).toBe('/environments/sandbox/configuration/plugins/plugin-1/edit');
   });
 });

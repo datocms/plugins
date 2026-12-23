@@ -1,3 +1,0 @@
-.wrapper :global(.block-picker) span > div {
-  box-shadow: 0 0 0 1px var(--color--border) inset;
-}

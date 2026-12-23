@@ -37,13 +37,6 @@ export function isDefaultFilters(filters: Filters): boolean {
 export type SortKey = 'url' | 'status' | 'usedIn';
 export type Sort = { key: SortKey; direction: 'asc' | 'desc' } | null;
 
-/** Header clicks cycle none → ascending → descending → none. */
-export function nextSort(sort: Sort, key: SortKey): Sort {
-  if (!sort || sort.key !== key) return { key, direction: 'asc' };
-  if (sort.direction === 'asc') return { key, direction: 'desc' };
-  return null;
-}
-
 /** Severity order: menus, the status sort and the record panel list follow it. */
 export const STATUS_RANK: Readonly<Record<CheckStatus, number>> = {
   broken: 0,
@@ -61,33 +54,64 @@ export const STATUS_ORDER: readonly CheckStatus[] = (
   Object.keys(STATUS_RANK) as CheckStatus[]
 ).sort((a, b) => STATUS_RANK[a] - STATUS_RANK[b]);
 
+/** The statuses of a link with a known problem: what "Needs attention" keeps. */
 export const ATTENTION: ReadonlySet<CheckStatus> = new Set<CheckStatus>([
   'broken',
   'invalid',
   'unverified',
-  'cancelled',
 ]);
 
+/**
+ * The status a result shows as. A check the link checking service refused
+ * is a link that wasn't checked ("Not checked"), not one with a problem.
+ */
+export function shownStatus(result: CheckResult): CheckStatus {
+  return result.reason === 'proxy-refused' ? 'cancelled' : result.status;
+}
+
+/**
+ * A known problem. A link that wasn't checked isn't known to have one, and a
+ * refused check is the plugin's problem, not the link's: the report says it
+ * once.
+ */
+export function resultNeedsAttention(result: CheckResult): boolean {
+  return result.reason !== 'proxy-refused' && ATTENTION.has(result.status);
+}
+
+/**
+ * The scan's own result decides, as in the record panel. A link of a record
+ * changed after the scan keeps its result and shows "Content changed".
+ */
 export function needsAttention(group: LinkGroup): boolean {
-  return ATTENTION.has(group.result.status) || group.stale;
+  return resultNeedsAttention(group.result);
 }
 
 /**
  * The statuses whose result message says something the status word doesn't.
- * The others would only repeat it ("Checking this URL.") or the HTTP status,
- * and "Not checked" is explained by the canceled-check callout.
+ * The others would only repeat it ("Checking this link.") or the HTTP status,
+ * and the report's callout says why links weren't checked ("Not checked").
  */
 export const EXPLAINED_STATUSES: ReadonlySet<CheckStatus> =
-  new Set<CheckStatus>(['unverified', 'invalid', 'skipped', 'blocked']);
+  new Set<CheckStatus>([
+    'broken',
+    'unverified',
+    'invalid',
+    'skipped',
+    'blocked',
+  ]);
 
 /** The proxy refused the plugin's address: then no URL could be checked, whatever each row says. */
 export function proxyRefused(groups: readonly LinkGroup[]): boolean {
   return groups.some((group) => group.result.reason === 'proxy-refused');
 }
 
-/** The sentence to show under a result: always when the check found a specific reason ("The link's domain doesn't exist."). */
+/**
+ * The sentence to show under a result: always when the check found a specific
+ * reason ("No website exists at this address."). A refused check is explained
+ * once for the whole report, never under each link.
+ */
 export function resultExplanation(result: CheckResult): string | undefined {
-  if (!result.message) return undefined;
+  if (!result.message || result.reason === 'proxy-refused') return undefined;
   return result.reason || EXPLAINED_STATUSES.has(result.status)
     ? result.message
     : undefined;
@@ -251,11 +275,9 @@ export function groupFacts(group: LinkGroup): GroupFacts {
   return facts;
 }
 
+/** An unsaved record has no ID: only the record panel reads one, so its model tells it apart. */
 function recordKey(occurrence: LinkOccurrence): string {
-  return (
-    occurrence.recordId ??
-    `unsaved:${occurrence.modelId}:${occurrence.recordTitle}`
-  );
+  return occurrence.recordId ?? `unsaved:${occurrence.modelId}`;
 }
 
 export function hasFragment(group: LinkGroup): boolean {
@@ -265,7 +287,7 @@ export function hasFragment(group: LinkGroup): boolean {
 function matchesStatus(group: LinkGroup, status: StatusView): boolean {
   if (status === 'attention') return needsAttention(group);
   if (status === 'all') return true;
-  return group.result.status === status;
+  return shownStatus(group.result) === status;
 }
 
 /** One occurrence has to match the model, the locale and the query together. */
@@ -308,7 +330,7 @@ function compareBy(key: SortKey): (a: LinkGroup, b: LinkGroup) => number {
       return (a, b) => a.prepared.url.localeCompare(b.prepared.url);
     case 'status':
       return (a, b) =>
-        STATUS_RANK[a.result.status] - STATUS_RANK[b.result.status];
+        STATUS_RANK[shownStatus(a.result)] - STATUS_RANK[shownStatus(b.result)];
     case 'usedIn':
       return (a, b) => groupFacts(a).recordCount - groupFacts(b).recordCount;
   }
@@ -345,7 +367,7 @@ export function countStatuses(groups: readonly LinkGroup[]): StatusCounts {
     all: groups.length,
   };
   for (const group of groups) {
-    counts[group.result.status] += 1;
+    counts[shownStatus(group.result)] += 1;
     if (needsAttention(group)) counts.attention += 1;
   }
   return counts;
@@ -448,7 +470,7 @@ export function scanFraction(
 
 export type RecordUsage = {
   recordId?: string;
-  title: string;
+  modelId: string;
   modelName: string;
   occurrences: LinkOccurrence[];
 };
@@ -503,7 +525,7 @@ export function recordUsagePage(
       if (index >= start && index < start + perPage)
         visible.set(key, {
           recordId: occurrence.recordId,
-          title: occurrence.recordTitle,
+          modelId: occurrence.modelId,
           modelName: occurrence.modelName,
           occurrences: [],
           occurrenceCount: 0,
@@ -533,7 +555,7 @@ export function recordsOf(group: LinkGroup): RecordUsage[] {
     else
       byRecord.set(key, {
         recordId: occurrence.recordId,
-        title: occurrence.recordTitle,
+        modelId: occurrence.modelId,
         modelName: occurrence.modelName,
         occurrences: [occurrence],
       });
@@ -554,21 +576,4 @@ export function pageSlice<T>(
 ): T[] {
   const current = Math.min(Math.max(1, page), pageCount(items.length, perPage));
   return items.slice((current - 1) * perPage, current * perPage);
-}
-
-/** The page numbers to show, centered on the current page when possible. */
-export function paginationWindow(
-  page: number,
-  count: number,
-  size: number,
-): number[] {
-  if (count < 1 || size < 1) return [];
-  const start = Math.min(
-    Math.max(page - Math.floor(size / 2), 1),
-    Math.max(1, count - size + 1),
-  );
-  const end = Math.min(count, start + size - 1);
-  const pages: number[] = [];
-  for (let n = start; n <= end; n += 1) pages.push(n);
-  return pages;
 }

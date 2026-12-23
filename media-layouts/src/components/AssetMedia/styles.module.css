@@ -1,0 +1,7 @@
+/* The cards of the assets are UploadCards: the kit draws their preview. */
+
+/* The name of an asset that couldn't load, in its message: a long name
+   breaks anywhere, thus it stays in its column */
+.filename {
+  overflow-wrap: anywhere;
+}

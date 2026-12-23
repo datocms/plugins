@@ -1,17 +1,23 @@
 /**
  * AnthropicConfig.tsx
- * Configuration component for Anthropic Claude vendor settings.
+ * Configuration component for Anthropic Claude vendor settings: the API
+ * key and the model, right under the vendor choice.
  */
 
-import { FieldGroup, TextField } from 'datocms-react-ui';
-import ModelSelectField from './ModelSelectField';
+import FieldWrapper from 'datocms-react-ui/FieldWrapper';
+import PasswordInput from 'datocms-react-ui/PasswordInput';
+import { apiKeyDocs, apiKeyHint } from '../configConstants';
+import ModelSelectField, {
+  type ModelList,
+  modelListKeyError,
+} from './ModelSelectField';
 
 export interface AnthropicConfigProps {
   anthropicApiKey: string;
   setAnthropicApiKey: (value: string) => void;
   anthropicModel: string;
   setAnthropicModel: (value: string) => void;
-  listOfAnthropicModels: string[];
+  modelList: ModelList;
 }
 
 export default function AnthropicConfig({
@@ -19,26 +25,31 @@ export default function AnthropicConfig({
   setAnthropicApiKey,
   anthropicModel,
   setAnthropicModel,
-  listOfAnthropicModels,
+  modelList,
 }: AnthropicConfigProps) {
   return (
-    <FieldGroup>
-      <TextField
+    <>
+      <FieldWrapper
+        label="API key"
         required
-        name="anthropicApiKey"
-        id="anthropicApiKey"
-        label="Anthropic API Key"
-        value={anthropicApiKey}
-        onChange={(v) => setAnthropicApiKey(v)}
-        placeholder="sk-ant-..."
-      />
+        hint={apiKeyHint('anthropic')}
+        docs={apiKeyDocs('anthropic')}
+        error={modelListKeyError(modelList.status, 'Anthropic')}
+      >
+        <PasswordInput
+          name="anthropicApiKey"
+          value={anthropicApiKey}
+          onChange={(value) => setAnthropicApiKey(value ?? '')}
+          placeholder="sk-ant-…"
+          autoComplete="off"
+          spellCheck={false}
+        />
+      </FieldWrapper>
       <ModelSelectField
-        id="anthropicModel"
-        label="Claude Model"
         value={anthropicModel}
         onChange={setAnthropicModel}
-        models={listOfAnthropicModels}
+        modelList={modelList}
       />
-    </FieldGroup>
+    </>
   );
 }

@@ -2,7 +2,7 @@
   "name": "datocms-plugin-tinymce-rich-text",
   "homepage": "https://github.com/datocms/plugins/tree/master/rich-text-tinymce#readme",
   "description": "Custom TinyMCE HTML editor",
-  "version": "2.1.0",
+  "version": "5.1.1",
   "author": "DatoCMS <support@datocms.com>",
   "license": "ISC",
   "keywords": [
@@ -23,10 +23,10 @@
     "@types/qs": "^6.15.0",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
-    "@types/tinymce": "^5.5.0",
-    "datocms-plugin-sdk": "^2.4.1",
-    "datocms-react-ui": "^2.2.4",
+    "datocms-plugin-sdk": "^3.0.0",
+    "datocms-react-ui": "^3.4.0",
     "lodash": "^4.17.23",
+    "lucide-react": "^1.74.0",
     "qs": "^6.15.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
@@ -48,7 +48,7 @@
   },
   "datoCmsPlugin": {
     "title": "TinyMCE Editor",
-    "previewImage": "docs/rich-editor-plugin-preview.png",
+    "previewImage": "docs/preview.mp4",
     "coverImage": "docs/cover.png",
     "entryPoint": "dist/index.html",
     "permissions": [
@@ -56,11 +56,8 @@
     ]
   },
   "type": "module",
-  "overrides": {
-    "datocms-react-ui": {
-      "react-intersection-observer": "^9.16.0",
-      "react": "$react",
-      "react-dom": "$react-dom"
-    }
+  "allowScripts": {
+    "esbuild": true,
+    "fsevents": true
   }
 }

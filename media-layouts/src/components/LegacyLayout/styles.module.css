@@ -1,0 +1,18 @@
+/* Placement only: the note (its own margin keeps it apart), then the
+   images of the slots */
+.layout {
+  display: flex;
+  flex-direction: column;
+}
+
+/* A slot: its name, then its image */
+.slot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  min-width: 0;
+}
+
+.name {
+  color: var(--color--ink-subtle);
+}

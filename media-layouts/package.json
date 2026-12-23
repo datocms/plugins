@@ -1,9 +1,9 @@
 {
   "name": "datocms-plugin-media-layouts",
-  "description": "A DatoCMS plugin that adds a field that allows you to select an asset together with a layout configuration",
+  "description": "A DatoCMS plugin that adds a field to pick images, each with a named format: the crop and the size your website shows it at",
   "homepage": "https://github.com/datocms/plugins/media-layouts",
   "private": false,
-  "version": "0.2.0",
+  "version": "5.1.0",
   "author": "Marcelo Finamor Vieira <marcelofinamorvieira@gmail.com>",
   "type": "module",
   "keywords": [
@@ -30,8 +30,9 @@
   },
   "dependencies": {
     "@datocms/cma-client-browser": "^6.1.0",
-    "datocms-plugin-sdk": "^2.4.1",
-    "datocms-react-ui": "^2.2.4",
+    "datocms-plugin-sdk": "^3.0.0",
+    "datocms-react-ui": "^3.4.0",
+    "lucide-react": "^1.74.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4"
   },
@@ -43,11 +44,8 @@
     "typescript": "^5.9.3",
     "vite": "^7.3.1"
   },
-  "overrides": {
-    "datocms-react-ui": {
-      "react-intersection-observer": "^9.16.0",
-      "react": "$react",
-      "react-dom": "$react-dom"
-    }
+  "allowScripts": {
+    "esbuild": true,
+    "fsevents": true
   }
 }

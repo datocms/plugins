@@ -6,8 +6,11 @@ import {
   ASSET_DOWNLOAD_MAX_ATTEMPTS,
   ASSET_REQUEST_IDLE_TIMEOUT_MS,
   type AssetDownloadOptions,
+  type AssetSource,
+  downloadAsset,
   downloadAssetFile,
   originalFileUrl,
+  streamingCopiesNote,
 } from './assetDownload';
 
 const url = 'https://www.datocms-assets.com/synthetic.bin';
@@ -199,4 +202,99 @@ test('cancel stops an active fetch and never schedules another attempt', async (
   controller.abort();
   await result;
   expect(fetchMock).toHaveBeenCalledOnce();
+});
+
+const video: AssetSource = {
+  url: 'https://www.datocms-assets.com/1/clip.mp4',
+  filename: 'clip.mp4',
+  size: 3,
+  md5: 'f'.repeat(32),
+  mux_playback_id: 'playback',
+  mux_mp4_highest_res: 'high',
+};
+const blocked = () =>
+  new Response('Serving raw videos is disabled by admin', { status: 422 });
+
+test('downloads the streaming copy of a video whose original the project blocks, without comparing it with the upload', async () => {
+  const fetchMock = vi.fn(async (input: string) =>
+    new URL(input).host === 'stream.mux.com'
+      ? new Response(new Uint8Array([9, 9, 9, 9, 9]))
+      : blocked(),
+  );
+  vi.stubGlobal('fetch', fetchMock);
+
+  const { file, streamingCopy } = await downloadAsset(
+    video,
+    workspace.asWorkspace(),
+    'asset',
+  );
+
+  expect(streamingCopy).toBe(true);
+  expect(new Uint8Array(await file.arrayBuffer())).toEqual(
+    new Uint8Array([9, 9, 9, 9, 9]),
+  );
+  expect(fetchMock.mock.calls.map(([input]) => input)).toEqual([
+    originalFileUrl(video.url),
+    'https://stream.mux.com/playback/high.mp4',
+  ]);
+});
+
+test('keeps checking the size and MD5 of an original that is served', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(new Response(new Uint8Array([1, 2, 3]))),
+  );
+  await expect(
+    downloadAsset(video, workspace.asWorkspace(), 'asset'),
+  ).rejects.toThrow('does not match its MD5');
+});
+
+test('names a blocked video that has no streaming copy, and the setting that blocks it', async () => {
+  const fetchMock = vi.fn(async () => blocked());
+  vi.stubGlobal('fetch', fetchMock);
+  await expect(
+    downloadAsset(
+      { ...video, mux_mp4_highest_res: null },
+      workspace.asWorkspace(),
+      'asset',
+    ),
+  ).rejects.toThrow(
+    'The project blocks the original file of the video clip.mp4, and the video has no streaming copy to export instead. Turn off “Block serving URLs for raw video assets” in the project’s Asset CDN settings to export the original',
+  );
+  expect(fetchMock).toHaveBeenCalledOnce();
+});
+
+test('names a blocked video whose streaming copy cannot be downloaded', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) =>
+      new URL(input).host === 'stream.mux.com'
+        ? new Response(null, { status: 404 })
+        : blocked(),
+    ),
+  );
+  await expect(
+    downloadAsset(video, workspace.asWorkspace(), 'asset'),
+  ).rejects.toThrow(
+    'The project blocks the original file of the video clip.mp4, and its streaming copy could not be downloaded (HTTP 404 while downloading asset).',
+  );
+});
+
+test('another refusal of the original is reported as it is', async () => {
+  const fetchMock = vi.fn(async () => new Response(null, { status: 404 }));
+  vi.stubGlobal('fetch', fetchMock);
+  await expect(
+    downloadAsset(video, workspace.asWorkspace(), 'asset'),
+  ).rejects.toThrow('HTTP 404 while downloading asset');
+  expect(fetchMock).toHaveBeenCalledOnce();
+});
+
+test('the notice counts the videos exported as their streaming copy', () => {
+  expect(streamingCopiesNote(0)).toBe('');
+  expect(streamingCopiesNote(1)).toBe(
+    ' 1 video was exported as its streaming copy, because the project blocks original video files.',
+  );
+  expect(streamingCopiesNote(3)).toBe(
+    ' 3 videos were exported as their streaming copy, because the project blocks original video files.',
+  );
 });

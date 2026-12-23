@@ -9,6 +9,7 @@ import {
   type AgentRecordResultViewModel,
   AgentSurface,
   type AgentTranscriptEntry,
+  type CopyDiagnosticsResult,
   type UnsafeApprovalViewModel,
 } from '../components/AgentSurface';
 import {
@@ -37,6 +38,7 @@ import {
   repairPolicyViolation,
 } from '../lib/agentRuntime';
 import {
+  OTHER_SCOPE_REASONS,
   READ_ONLY_REJECTION_MESSAGE,
   validateApprovalScope,
 } from '../lib/approval';
@@ -49,10 +51,12 @@ import {
   type AgentConfig,
   type AgentProvider,
   activeApiKey,
+  activeEndpoint,
   activeFastMode,
   activeModel,
   activeModelMaxOutputTokens,
   activeReasoningEffort,
+  diagnosticConfiguration,
   providerLabel,
 } from '../lib/config';
 import {
@@ -71,6 +75,7 @@ import {
   type CredentialScope,
   createCredentialStore,
   createOAuthCredentials,
+  diagnosticOAuthCredentials,
   invalidateOAuthToken,
   isOAuthClientRegistrationReusable,
   type OAuthCredentials,
@@ -124,6 +129,7 @@ import {
   revokeToken,
   waitForOAuthCallback,
 } from '../lib/oauth';
+import { findSecretCandidates, redactValues } from '../lib/secretCandidates';
 import { type AgentSurfaceKind, buildSystemPrompt } from '../lib/systemPrompt';
 import {
   createUnsafeDispatchJournalStore,
@@ -147,6 +153,8 @@ export type AgentFrameProps = {
   environment: string;
   isEnvironmentPrimary: boolean;
   currentUserId: string;
+  /** Opens the plugin settings. Pass it only when the current user can edit them. */
+  onOpenPluginSettings?: () => void;
   /**
    * The DatoCMS host surface. A record sidebar can exist before its record has
    * a saved ID, so this must not be inferred only from `currentRecord`.
@@ -194,6 +202,8 @@ export type AgentFrameProps = {
     approval: UnsafeApprovalViewModel,
   ) => Promise<ApprovalDetailsDecision | null>;
   onConfirmEnableAutoApprove: () => Promise<boolean>;
+  /** Tells the user, in a toast, about an action that just failed */
+  onAlert?: (message: string) => void;
 };
 
 export type AgentHostContextSnapshot = {
@@ -220,6 +230,8 @@ type ActiveTurn = {
   conversationBefore: Conversation;
   userEntryId: string;
   assistantEntryId: string;
+  /** The model response that wrote the last text of the answer */
+  lastTextResponseId?: string;
   activityEntryId: string;
   autoApprovalBundleCount: number;
   userStopped: boolean;
@@ -519,7 +531,7 @@ function settleReadOnlyCancellationEntry(
     return {
       ...entry,
       ...(!entry.content.trim()
-        ? { content: READ_ONLY_REJECTION_MESSAGE }
+        ? { content: blockedChangeMessage(READ_ONLY_REJECTION_MESSAGE) }
         : {}),
       streaming: false,
       interrupted: false,
@@ -553,14 +565,12 @@ function withoutApprovalRecovery(
 }
 
 const DURABLE_UNSAFE_OUTCOME_NOTICES = {
-  unknown:
-    'Outcome needs checking. The change may have run. Check DatoCMS before trying again.',
+  unknown: 'The change may have run: check the content before you ask again.',
   failedAfterExecution:
-    'Change may be incomplete. Some project content may have changed. Check DatoCMS before trying again.',
-  failedBeforeExecution:
-    'This operation didn’t run. It made no project content changes.',
-  successfulInterruption:
-    'The approved DatoCMS operation completed, but the agent’s final reply was interrupted.',
+    'The change may be incomplete: check the content before you ask again.',
+  // About this change only: another change of the same answer may have run
+  failedBeforeExecution: 'The change didn’t run, so it changed nothing.',
+  successfulInterruption: 'The change ran, but the answer was cut off.',
 } as const;
 
 function durableUnsafeOutcomeNotice(
@@ -811,6 +821,101 @@ function assetResultChangesReceipt(
   return Boolean(result?.deleted || result?.uploadId || result?.title);
 }
 
+/**
+ * Why a change can't run, in the words of the editor: the reason of the
+ * validation is written for the agent
+ */
+function blockedChangeMessage(reason: string): string {
+  if (reason === READ_ONLY_REJECTION_MESSAGE) {
+    return 'Read-only mode is on, so nothing was changed.';
+  }
+  if (reason === OTHER_SCOPE_REASONS.project) {
+    return 'This change is for another project, so nothing was changed: ask the agent to make it in this project.';
+  }
+  if (
+    reason === OTHER_SCOPE_REASONS.environment ||
+    reason === OTHER_SCOPE_REASONS.primaryEnvironment
+  ) {
+    return 'This change is for another environment, so nothing was changed: ask the agent to make it in this environment.';
+  }
+  return 'The agent asked for a change it can’t make here, so nothing was changed: ask it to try again.';
+}
+
+/** Why DatoCMS can't disconnect now, in the words of the locked chat */
+function disconnectBlockedReason(approvalPending: boolean): string {
+  return approvalPending
+    ? 'Approve or deny the proposed change first.'
+    : 'Wait for the agent to finish.';
+}
+
+/**
+ * Why connecting DatoCMS failed, in one plain sentence: the errors of the
+ * sign-in are written for developers. `popup` is missing when the browser
+ * blocked it.
+ */
+function connectionErrorMessage(
+  error: unknown,
+  popup: Window | undefined,
+  popupClosed: boolean,
+): string {
+  if (!popup) {
+    return 'Your browser blocked the sign-in window: allow pop-ups, then connect again.';
+  }
+  if (error instanceof RemoteMcpOAuthError && error.code === 'access_denied') {
+    return 'Access wasn’t allowed in DatoCMS.';
+  }
+  if (error instanceof RemoteMcpOAuthError && error.code === 'invalid_grant') {
+    return 'This sign-in expired.';
+  }
+  if (
+    popupClosed ||
+    (error instanceof RemoteMcpOAuthError && error.code === 'popup_closed')
+  ) {
+    return 'The sign-in window was closed before DatoCMS finished connecting.';
+  }
+  return 'Couldn’t connect to DatoCMS.';
+}
+
+/**
+ * Whether a failed turn can be sent again, and the error that replaces the
+ * one it shows. A retryable error says "Try again", but sending the turn
+ * again after a change started could repeat the change: then the error says
+ * what to do instead. A turn that the user stopped keeps its error.
+ */
+function terminalFailureRetry(
+  turn: Pick<ActiveTurn, 'userStopped' | 'unsafeOperationDispatched'>,
+  source: 'turn' | 'runtime_exception' | 'approval_exception',
+  result: AgentTurnResult | undefined,
+): { retryable: boolean; error?: string } {
+  const requestRetryable =
+    source === 'turn' &&
+    (result?.status === 'failed' || result?.status === 'incomplete') &&
+    result.error?.retryable === true;
+
+  if (!requestRetryable) return { retryable: false };
+  if (turn.unsafeOperationDispatched) {
+    return {
+      retryable: false,
+      error:
+        'The agent stopped after a change started: check the content before you ask again.',
+    };
+  }
+  return { retryable: !turn.userStopped };
+}
+
+/**
+ * The name of a saved script as the editor reads it:
+ * "script://dato-agent/…/fix-titles.ts" is "Fix titles"
+ */
+function scriptTitle(name: string): string {
+  const title = (name.split('/').at(-1) ?? '')
+    .replace(/\.ts$/, '')
+    .replace(/[-_]+/g, ' ')
+    .trim();
+
+  return title ? `${title.charAt(0).toUpperCase()}${title.slice(1)}` : name;
+}
+
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: Approval details deliberately normalize several optional MCP argument shapes in one review model.
 function approvalViewModel(
   pending: PendingApproval,
@@ -847,16 +952,18 @@ function approvalViewModel(
 
   return {
     id: pending.request.approvalRequestId,
-    title: 'Review this change',
-    description: validation.allowed
-      ? typeof parsed.name === 'string'
-        ? `Run “${parsed.name}” in ${scope.siteName ?? 'this project'}.`
-        : `Run this operation in ${scope.siteName ?? 'this project'}.`
-      : validation.reason,
+    title: validation.allowed ? 'Review this change' : 'This change can’t run',
+    // What the change is. Why a change can't run is its error, said once.
+    description:
+      typeof parsed.name === 'string'
+        ? `${scriptTitle(parsed.name)} in ${scope.siteName ?? 'this project'}.`
+        : `A change in ${scope.siteName ?? 'this project'}.`,
     actionLabel: 'Approve',
     status,
     automatic: pending.automatic,
-    ...(validation.allowed ? {} : { error: validation.reason }),
+    ...(validation.allowed
+      ? {}
+      : { error: blockedChangeMessage(validation.reason) }),
     ...(typeof body.content === 'string'
       ? {
           script: {
@@ -866,16 +973,22 @@ function approvalViewModel(
         }
       : {}),
     details: [
-      { label: 'Project', value: String(parsed.site_id ?? 'Not provided') },
+      {
+        label: 'Project',
+        // A change that can run targets the open project: its name
+        value:
+          validation.allowed && scope.siteName
+            ? scope.siteName
+            : String(parsed.site_id ?? 'Not provided'),
+      },
       {
         label: 'Environment',
         value: scope.isEnvironmentPrimary
           ? 'Primary'
           : String(parsed.environment ?? 'Not provided'),
       },
-      { label: 'Operation', value: pending.request.name },
       ...(typeof parsed.name === 'string'
-        ? [{ label: 'Saved script', value: parsed.name }]
+        ? [{ label: 'Change', value: scriptTitle(parsed.name) }]
         : []),
     ],
   };
@@ -1754,13 +1867,13 @@ function unsafeDispatchRecoveryMessage(journal: UnsafeDispatchJournal): string {
     (operation) => operation.state === 'confirmed',
   );
   if (hasUnknownOutcome) {
-    return 'An approved DatoCMS change may already have run, but the chat closed before its result was confirmed. Check the affected content before trying the same change again.';
+    return 'The page closed while an approved change was running, so it may be incomplete: check the content before you ask again.';
   }
   if (hasConfirmedOutcome) {
-    return 'The approved DatoCMS operation returned a result, but the chat closed before that result could be safely restored. Check DatoCMS before trying it again.';
+    return 'The approved change ran, but the page closed before the answer: check the content before you ask again.';
   }
 
-  return 'The chat closed before this approved DatoCMS change was sent. No change was made.';
+  return 'The page closed before the approved change was sent, so nothing was changed.';
 }
 
 function recoverUnsafeDispatchJournal(
@@ -1901,14 +2014,22 @@ export default function AgentFrame(props: AgentFrameProps) {
     }),
     [props.currentUserId, props.siteId],
   );
+  const autoApprovalEndpoint = activeEndpoint(props.config)?.baseUrl;
   const autoApprovalScope: AutoApprovalScope = useMemo(
     () => ({
       pluginId: props.pluginId,
       siteId: props.siteId,
       environment: props.environment,
       currentUserId: props.currentUserId,
+      ...(autoApprovalEndpoint ? { endpoint: autoApprovalEndpoint } : {}),
     }),
-    [props.currentUserId, props.environment, props.pluginId, props.siteId],
+    [
+      autoApprovalEndpoint,
+      props.currentUserId,
+      props.environment,
+      props.pluginId,
+      props.siteId,
+    ],
   );
   const oauthStore = useMemo(
     () => createCredentialStore(credentialScope),
@@ -1986,6 +2107,8 @@ export default function AgentFrame(props: AgentFrameProps) {
   const forceFreshRegistrationRef = useRef(false);
   const oauthFlowGenerationRef = useRef(0);
   const [accessChecking, setAccessChecking] = useState(false);
+  /** The token whose first access check has finished, so "unknown" means unverified, not "not checked yet". */
+  const [accessCheckedToken, setAccessCheckedToken] = useState('');
   const accessLevel =
     accessState.token === oauthCredentials?.token?.accessToken
       ? accessState.snapshot.level
@@ -1995,7 +2118,17 @@ export default function AgentFrame(props: AgentFrameProps) {
     accessLevel,
   );
   const [oauthConnecting, setOauthConnecting] = useState(false);
-  const [oauthError, setOauthError] = useState<string>();
+  const [oauthError, setOauthErrorMessage] = useState<string>();
+  // Whether a new OAuth client can fix oauthError, so setup offers a restart.
+  const [isOauthErrorRestartable, setIsOauthErrorRestartable] = useState(false);
+  /** Sets the DatoCMS connection error and whether a restart can fix it. */
+  const setOauthError = (
+    message: string | undefined,
+    isRestartable = false,
+  ) => {
+    setOauthErrorMessage(message);
+    setIsOauthErrorRestartable(isRestartable);
+  };
   const [autoApproveEnabled, setAutoApproveEnabled] = useState(() => {
     try {
       if (props.config.readOnly) {
@@ -2007,8 +2140,22 @@ export default function AgentFrame(props: AgentFrameProps) {
       return false;
     }
   });
+  const [autoApprovedStore, setAutoApprovedStore] = useState(autoApprovalStore);
+  if (autoApprovedStore !== autoApprovalStore) {
+    // Another endpoint, environment or user: consent given for the previous
+    // one ends here. This never turns auto-approve on in an open chat.
+    setAutoApprovedStore(autoApprovalStore);
+    setAutoApproveEnabled((enabled) => {
+      try {
+        return enabled && autoApprovalStore.isEnabled();
+      } catch {
+        return false;
+      }
+    });
+  }
+  const autoApprovalStoreRef = useRef(autoApprovalStore);
+  autoApprovalStoreRef.current = autoApprovalStore;
   const [autoApproveChanging, setAutoApproveChanging] = useState(false);
-  const [autoApproveError, setAutoApproveError] = useState<string>();
   const [conversationPersistenceError, setConversationPersistenceError] =
     useState<string>();
   const [running, setRunning] = useState(false);
@@ -2130,7 +2277,6 @@ export default function AgentFrame(props: AgentFrameProps) {
       }
       autoApproveEnabledRef.current = enabled;
       setAutoApproveEnabled(enabled);
-      setAutoApproveError(undefined);
     };
 
     window.addEventListener('storage', synchronizeAutoApproval);
@@ -2464,7 +2610,6 @@ export default function AgentFrame(props: AgentFrameProps) {
 
     autoApproveEnabledRef.current = false;
     setAutoApproveEnabled(false);
-    setAutoApproveError(undefined);
     try {
       autoApprovalStore.setEnabled(false);
     } catch {
@@ -2618,7 +2763,7 @@ export default function AgentFrame(props: AgentFrameProps) {
     } catch {
       if (updateState && mountedRef.current) {
         setConversationPersistenceError(
-          'This chat could not be saved in this browser.',
+          'This chat can’t be saved in this browser, so it will be lost when you leave.',
         );
       }
     }
@@ -2643,7 +2788,7 @@ export default function AgentFrame(props: AgentFrameProps) {
     } catch {
       if (mountedRef.current) {
         setConversationPersistenceError(
-          'This chat could not be saved in this browser.',
+          'This chat can’t be saved in this browser, so it will be lost when you leave.',
         );
       }
     }
@@ -2769,7 +2914,8 @@ export default function AgentFrame(props: AgentFrameProps) {
     setOauthCredentials(next);
     accessPolicyGenerationRef.current += 1;
     setMcpAuthRequired(true);
-    setOauthError(new DatoMcpAuthenticationError().message);
+    // "Sign-in expired" in the row of the connection says it: no error
+    setOauthError(undefined);
     accessSession.setToken('');
     accessRef.current = { token: '', snapshot: accessSession.snapshot };
     setAccessState(accessRef.current);
@@ -2815,7 +2961,7 @@ export default function AgentFrame(props: AgentFrameProps) {
                   ...entry.approval,
                   status: 'rejected' as const,
                   error:
-                    'DatoCMS access changed. Start a new request with the current access level.',
+                    'Your DatoCMS access changed, so nothing was changed: ask the agent again.',
                 },
               }
             : entry,
@@ -2898,7 +3044,7 @@ export default function AgentFrame(props: AgentFrameProps) {
       accessNarrowed(levelBefore, snapshot.level)
     )
       throw new Error(
-        'DatoCMS access changed. Start a new request before making changes.',
+        'Your DatoCMS access changed, so nothing was changed: ask the agent again.',
       );
   }
 
@@ -2919,7 +3065,9 @@ export default function AgentFrame(props: AgentFrameProps) {
       .current(controller.signal)
       .catch(() => undefined)
       .finally(() => {
-        if (!controller.signal.aborted) setAccessChecking(false);
+        if (controller.signal.aborted) return;
+        setAccessChecking(false);
+        setAccessCheckedToken(token);
       });
     return () => controller.abort();
   }, [accessSession, oauthCredentials?.token?.accessToken]);
@@ -2968,9 +3116,7 @@ export default function AgentFrame(props: AgentFrameProps) {
     setMcpAuthRequired(lostAuthentication);
     oauthCredentialsRef.current = nextCredentials;
     setOauthCredentials(nextCredentials);
-    setOauthError(
-      lostAuthentication ? new DatoMcpAuthenticationError().message : undefined,
-    );
+    setOauthError(undefined);
   }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: OAuth storage identity is the sole external trigger; recovery invalidation uses the current ref-backed helper.
@@ -3169,12 +3315,10 @@ export default function AgentFrame(props: AgentFrameProps) {
     },
   ): void => {
     const failureId = turn.assistantEntryId;
-    const retryable = Boolean(
-      source === 'turn' &&
-        (result?.status === 'failed' || result?.status === 'incomplete') &&
-        result.error?.retryable === true &&
-        !turn.userStopped &&
-        !turn.unsafeOperationDispatched,
+    const { retryable, error: retryError } = terminalFailureRetry(
+      turn,
+      source,
+      result,
     );
     const message =
       result?.error?.message ||
@@ -3187,9 +3331,12 @@ export default function AgentFrame(props: AgentFrameProps) {
           ? {
               ...entry,
               error:
-                typeof entry.error === 'string' && entry.error.trim()
+                retryError ??
+                (typeof entry.error === 'string' && entry.error.trim()
                   ? entry.error
-                  : message,
+                  : message),
+              errorProviderDetail:
+                result?.error?.providerDetail ?? entry.errorProviderDetail,
               failure: { id: failureId, retryable },
             }
           : entry,
@@ -3200,90 +3347,110 @@ export default function AgentFrame(props: AgentFrameProps) {
     const systemContext = runtimeSystemContext();
     failureDiagnosticsRef.current.set(
       failureId,
-      serializeDiagnostics({
-        schemaVersion: DIAGNOSTICS_SCHEMA_VERSION,
-        capturedAt,
-        plugin: {
-          name: 'Dato Agent (Beta)',
-          package: 'datocms-plugin-dato-agent',
-          version: '0.1.0',
-          url: window.location.href,
+      serializeDiagnostics(
+        {
+          schemaVersion: DIAGNOSTICS_SCHEMA_VERSION,
+          capturedAt,
+          plugin: {
+            name: 'Dato Agent (Beta)',
+            package: 'datocms-plugin-dato-agent',
+            version: '0.1.0',
+            url: window.location.href,
+          },
+          browser: {
+            userAgent: navigator.userAgent,
+            language: navigator.language,
+            online: navigator.onLine,
+          },
+          project: {
+            pluginId: props.pluginId,
+            siteId: props.siteId,
+            siteName: props.siteName,
+            environment: props.environment,
+            isEnvironmentPrimary: props.isEnvironmentPrimary,
+            currentUserId: props.currentUserId,
+            scope: stableScope,
+            currentRecord: props.currentRecord,
+            editorHasUnsavedChanges: editorDirtyRef.current,
+          },
+          configuration: {
+            ...diagnosticConfiguration(props.config),
+            activeModel: activeModel(props.config),
+            activeModelMaxOutputTokens: activeModelMaxOutputTokens(
+              props.config,
+            ),
+            activeReasoningEffort: activeReasoningEffort(props.config),
+            autoApproveEnabled: autoApproveEnabledRef.current,
+          },
+          oauthCredentials: diagnosticOAuthCredentials(oauthCredentials),
+          conversation: {
+            beforeTurn: turn.conversationBefore,
+            current: conversationRef.current,
+            providerHistory: turn.history,
+          },
+          turn: {
+            id: turn.id,
+            source,
+            message: turn.message,
+            userEntryId: turn.userEntryId,
+            assistantEntryId: turn.assistantEntryId,
+            activityEntryId: turn.activityEntryId,
+            provider: turn.provider,
+            model: turn.model,
+            startedAt: turn.startedAt,
+            finishedAt: capturedAt,
+            durationMs: Math.max(
+              0,
+              Date.parse(capturedAt) - Date.parse(turn.startedAt),
+            ),
+            previousResponseId: turn.previousResponseId,
+            injectHostContext: turn.injectHostContext,
+            textDeltaCount: turn.textDeltaCount,
+            textDeltaCharacters: turn.textDeltaCharacters,
+            diagnosticEventOutputCharacters:
+              turn.diagnosticEventOutputCharacters,
+            diagnosticEventsDropped: turn.diagnosticEventsDropped,
+            hostContexts: turn.hostContexts,
+            userStopped: turn.userStopped,
+            unsafeOperationDispatched: turn.unsafeOperationDispatched,
+            dispatchedApprovalIds: turn.dispatchedApprovalIds,
+            cancelledBeforeDispatchApprovalIds:
+              turn.cancelledBeforeDispatchApprovalIds,
+            cancelledBeforeDispatchReason: turn.cancelledBeforeDispatchReason,
+            autoApprovalBundleCount: turn.autoApprovalBundleCount,
+            approvalSubmissions: turn.approvalSubmissions,
+            approvalOutcomes: turn.approvalOutcomes,
+            confirmedApprovalIds: turn.confirmedApprovalIds,
+            completionResult: result,
+            events: turn.events,
+            thrownError,
+            systemPrompt: buildSystemPrompt(systemContext, {
+              additionalInstructions: props.config.additionalInstructions,
+              readOnly: props.config.readOnly,
+              mcpAccessLevel: accessRef.current.snapshot.level,
+            }),
+          },
+          transcript: entriesRef.current,
+          pendingApprovals: [...pendingApprovalsRef.current.values()],
+          pendingNavigation: pendingNavigationRef.current,
         },
-        browser: {
-          userAgent: navigator.userAgent,
-          language: navigator.language,
-          online: navigator.onLine,
+        {
+          // Every live secret this frame holds; masked wherever it appears in the payload. This
+          // closure can predate a token rotation, so read the live ref and the tokens the turn used.
+          secrets: [
+            props.config.openAiApiKey,
+            props.config.anthropicApiKey,
+            props.config.customEndpointApiKey,
+            ...Object.values(props.config.gateways).map(
+              (gateway) => gateway.apiKey,
+            ),
+            oauthCredentials?.token?.accessToken,
+            oauthCredentialsRef.current?.token?.accessToken,
+            turn.mcpAccessToken,
+            turn.repairOauthAccessToken,
+          ],
         },
-        project: {
-          pluginId: props.pluginId,
-          siteId: props.siteId,
-          siteName: props.siteName,
-          environment: props.environment,
-          isEnvironmentPrimary: props.isEnvironmentPrimary,
-          currentUserId: props.currentUserId,
-          scope: stableScope,
-          currentRecord: props.currentRecord,
-          editorHasUnsavedChanges: editorDirtyRef.current,
-        },
-        configuration: {
-          ...props.config,
-          activeApiKey: activeApiKey(props.config),
-          activeModel: activeModel(props.config),
-          activeModelMaxOutputTokens: activeModelMaxOutputTokens(props.config),
-          activeReasoningEffort: activeReasoningEffort(props.config),
-          autoApproveEnabled: autoApproveEnabledRef.current,
-        },
-        oauthCredentials,
-        conversation: {
-          beforeTurn: turn.conversationBefore,
-          current: conversationRef.current,
-          providerHistory: turn.history,
-        },
-        turn: {
-          id: turn.id,
-          source,
-          message: turn.message,
-          userEntryId: turn.userEntryId,
-          assistantEntryId: turn.assistantEntryId,
-          activityEntryId: turn.activityEntryId,
-          provider: turn.provider,
-          model: turn.model,
-          startedAt: turn.startedAt,
-          finishedAt: capturedAt,
-          durationMs: Math.max(
-            0,
-            Date.parse(capturedAt) - Date.parse(turn.startedAt),
-          ),
-          previousResponseId: turn.previousResponseId,
-          injectHostContext: turn.injectHostContext,
-          textDeltaCount: turn.textDeltaCount,
-          textDeltaCharacters: turn.textDeltaCharacters,
-          diagnosticEventOutputCharacters: turn.diagnosticEventOutputCharacters,
-          diagnosticEventsDropped: turn.diagnosticEventsDropped,
-          hostContexts: turn.hostContexts,
-          userStopped: turn.userStopped,
-          unsafeOperationDispatched: turn.unsafeOperationDispatched,
-          dispatchedApprovalIds: turn.dispatchedApprovalIds,
-          cancelledBeforeDispatchApprovalIds:
-            turn.cancelledBeforeDispatchApprovalIds,
-          cancelledBeforeDispatchReason: turn.cancelledBeforeDispatchReason,
-          autoApprovalBundleCount: turn.autoApprovalBundleCount,
-          approvalSubmissions: turn.approvalSubmissions,
-          approvalOutcomes: turn.approvalOutcomes,
-          confirmedApprovalIds: turn.confirmedApprovalIds,
-          completionResult: result,
-          events: turn.events,
-          thrownError,
-          systemPrompt: buildSystemPrompt(systemContext, {
-            additionalInstructions: props.config.additionalInstructions,
-            readOnly: props.config.readOnly,
-            mcpAccessLevel: accessRef.current.snapshot.level,
-          }),
-        },
-        transcript: entriesRef.current,
-        pendingApprovals: [...pendingApprovalsRef.current.values()],
-        pendingNavigation: pendingNavigationRef.current,
-      }),
+      ),
     );
 
     retryCandidateRef.current = retryable
@@ -3574,6 +3741,7 @@ export default function AgentFrame(props: AgentFrameProps) {
       modelMaxOutputTokens: activeModelMaxOutputTokens(props.config),
       reasoningEffort: activeReasoningEffort(props.config),
       fastMode: activeFastMode(props.config),
+      endpoint: activeEndpoint(props.config),
       readOnly: props.config.readOnly,
       additionalInstructions: props.config.additionalInstructions,
       hostContext,
@@ -3594,18 +3762,6 @@ export default function AgentFrame(props: AgentFrameProps) {
           const target = { itemId, itemTypeId, fieldPath };
           await appendRecordResults('Record found', [target]);
           return queuePendingNavigation({ type: 'openRecord', target });
-        },
-        openRecordInFullEditor: async ({ itemId, itemTypeId }) => {
-          const target = { itemId, itemTypeId };
-          const result = await props.navigator.openRecordInFullEditor(target);
-          await appendRecordResults('Record found', [target]);
-          return {
-            opened: result.opened,
-            url: result.url,
-            message: result.opened
-              ? 'The full record editor was opened in a new browser tab, including the standard sidebar.'
-              : `The browser blocked the new tab. Share this URL so the editor can open it: ${result.url}`,
-          };
         },
         showRecords: async ({ title, records }) => {
           await appendRecordResults(title, records);
@@ -3805,15 +3961,31 @@ export default function AgentFrame(props: AgentFrameProps) {
     }
 
     switch (event.type) {
-      case 'text_delta':
+      case 'text_delta': {
+        // Each step of the turn (before and after a tool call or an approval)
+        // is its own response: its text starts a new paragraph of the answer
+        const newResponse =
+          turn.lastTextResponseId !== undefined &&
+          turn.lastTextResponseId !== event.responseId;
+        turn.lastTextResponseId = event.responseId;
         updateEntries((current) =>
           current.map((entry) =>
             entry.id === turn.assistantEntryId && entry.kind === 'message'
-              ? { ...entry, content: `${entry.content}${event.delta}` }
+              ? {
+                  ...entry,
+                  content: `${entry.content}${
+                    newResponse &&
+                    /\S$/.test(entry.content) &&
+                    /^\S/.test(event.delta)
+                      ? '\n\n'
+                      : ''
+                  }${event.delta}`,
+                }
               : entry,
           ),
         );
         break;
+      }
       case 'activity':
         if (
           turn.unsafeOperationDispatched &&
@@ -3870,6 +4042,7 @@ export default function AgentFrame(props: AgentFrameProps) {
               ? {
                   ...entry,
                   error: event.error.message,
+                  errorProviderDetail: event.error.providerDetail,
                 }
               : entry,
           ),
@@ -4175,7 +4348,7 @@ export default function AgentFrame(props: AgentFrameProps) {
         turn.mcpPolicyGeneration !== accessPolicyGenerationRef.current
       )
         throw new Error(
-          'DatoCMS access changed. Start a new request before preparing a fix.',
+          'Your DatoCMS access changed, so the fix wasn’t prepared: ask the agent again.',
         );
       turn.mcpPolicyGeneration = accessPolicyGenerationRef.current;
       const hostContext = props.loadHostContext
@@ -4190,7 +4363,7 @@ export default function AgentFrame(props: AgentFrameProps) {
           );
       const injectHostContext = Boolean(
         hostContext &&
-          (turn.provider === 'anthropic' ||
+          (turn.provider !== 'openai' ||
             !previousResponseId ||
             conversationRef.current.hostContextFingerprint !==
               hostContext.fingerprint),
@@ -4448,13 +4621,23 @@ export default function AgentFrame(props: AgentFrameProps) {
     await submit(candidate.submission, candidate);
   };
 
-  const copyFailureDiagnostics = async (failureId: string): Promise<void> => {
+  const copyFailureDiagnostics = async (
+    failureId: string,
+    redact?: readonly string[],
+  ): Promise<CopyDiagnosticsResult> => {
     const diagnostics = failureDiagnosticsRef.current.get(failureId);
     if (!diagnostics) {
       throw new Error('Diagnostics are no longer available.');
     }
 
-    await copyTextToClipboard(diagnostics);
+    // Known secrets are already masked; ask about anything else that looks like one.
+    if (redact === undefined) {
+      const candidates = findSecretCandidates(diagnostics);
+      if (candidates.length > 0) return { status: 'review', candidates };
+    }
+
+    await copyTextToClipboard(redactValues(diagnostics, redact ?? []));
+    return { status: 'copied' };
   };
 
   const stopActiveTurn = (): void => {
@@ -4639,7 +4822,7 @@ export default function AgentFrame(props: AgentFrameProps) {
                   ...entry.approval,
                   status: 'error',
                   error:
-                    'This approval has expired. Start a new request to try again.',
+                    'This change expired, so nothing was changed: ask the agent again.',
                 },
               }
             : entry,
@@ -4828,7 +5011,7 @@ export default function AgentFrame(props: AgentFrameProps) {
                         turn,
                         unsafeJournalId,
                         dispatchedApprovalIds,
-                        'The change was not sent because the editor state changed. Close the open dialog and save or discard any unsaved changes before reviewing it again.',
+                        'This change wasn’t sent because something changed while it waited: close any open dialog and save or discard unsaved changes first.',
                       );
                     }
                     unsafeDispatchJournalStore.markDispatched(
@@ -4952,8 +5135,8 @@ export default function AgentFrame(props: AgentFrameProps) {
     ) {
       const cancellationNotice =
         turn.cancelledBeforeDispatchReason === 'prior_outcome_uncertain'
-          ? 'A later approved operation was not sent because an earlier change may be incomplete. Check DatoCMS before trying again.'
-          : 'A later approved change was not sent because the editor state changed.';
+          ? 'A later change wasn’t sent because an earlier change may be incomplete. Check the content before you try again.'
+          : 'A later change wasn’t sent because something changed while it waited. Ask the agent to try again.';
       updateEntries((current) =>
         current.map((entry) =>
           entry.id === turn.assistantEntryId &&
@@ -5035,8 +5218,8 @@ export default function AgentFrame(props: AgentFrameProps) {
               status: 'error' as const,
               error:
                 turn.cancelledBeforeDispatchReason === 'prior_outcome_uncertain'
-                  ? 'This operation was not sent because an earlier change may be incomplete.'
-                  : 'This operation was not sent because the editor state changed.',
+                  ? 'This change wasn’t sent because an earlier change may be incomplete: check the content first.'
+                  : 'This change wasn’t sent because something changed while it waited: ask the agent to try again.',
             },
           };
         }
@@ -5166,7 +5349,7 @@ export default function AgentFrame(props: AgentFrameProps) {
     if (editorDirtyRef.current) {
       pauseAutomaticApproval(
         responseId,
-        'Auto-approve paused. Save or discard the unsaved record changes first.',
+        'Auto-approve didn’t run this change: save or discard your record changes first.',
       );
       return;
     }
@@ -5174,7 +5357,7 @@ export default function AgentFrame(props: AgentFrameProps) {
     if (hostActionPendingRef.current) {
       pauseAutomaticApproval(
         responseId,
-        'Auto-approve paused. Close the open DatoCMS dialog before continuing.',
+        'Auto-approve didn’t run this change: close the open DatoCMS dialog first.',
       );
       return;
     }
@@ -5190,7 +5373,10 @@ export default function AgentFrame(props: AgentFrameProps) {
         { readOnly: readOnlyRef.current },
       );
       if (!validation.allowed) {
-        pauseAutomaticApproval(responseId, validation.reason);
+        pauseAutomaticApproval(
+          responseId,
+          blockedChangeMessage(validation.reason),
+        );
         return;
       }
     }
@@ -5203,7 +5389,7 @@ export default function AgentFrame(props: AgentFrameProps) {
     ) {
       pauseAutomaticApproval(
         responseId,
-        'Auto-approve paused. Review this operation to continue.',
+        'Auto-approve didn’t run this change: approve or deny it.',
       );
       return;
     }
@@ -5306,8 +5492,9 @@ export default function AgentFrame(props: AgentFrameProps) {
                 ...entry,
                 approval: {
                   ...entry.approval,
+                  title: 'This change can’t run',
                   status: 'error',
-                  error: validation.reason,
+                  error: blockedChangeMessage(validation.reason),
                 },
               }
             : entry,
@@ -5372,13 +5559,12 @@ export default function AgentFrame(props: AgentFrameProps) {
     if (!nextEnabled) {
       autoApproveEnabledRef.current = false;
       setAutoApproveEnabled(false);
-      setAutoApproveError(undefined);
       try {
         autoApprovalStore.setEnabled(false);
         return true;
       } catch {
-        setAutoApproveError(
-          'Auto-approve is off here, but this browser session could not be updated.',
+        props.onAlert?.(
+          'Auto-approve is off here, but this browser couldn’t save the change.',
         );
         return false;
       }
@@ -5399,12 +5585,14 @@ export default function AgentFrame(props: AgentFrameProps) {
 
     autoApproveChangeRef.current = true;
     setAutoApproveChanging(true);
-    setAutoApproveError(undefined);
+    // The user confirmed: a failure after it is the browser's storage
+    let confirmed = false;
     try {
-      const confirmed = await props.onConfirmEnableAutoApprove();
+      confirmed = await props.onConfirmEnableAutoApprove();
       if (
         !mountedRef.current ||
         !confirmed ||
+        autoApprovalStoreRef.current !== autoApprovalStore ||
         activeTurnRef.current ||
         pendingApprovalsRef.current.size > 0 ||
         approvalDispatchRef.current.size > 0
@@ -5417,7 +5605,11 @@ export default function AgentFrame(props: AgentFrameProps) {
       setAutoApproveEnabled(true);
       return true;
     } catch {
-      setAutoApproveError('Auto-approve could not be turned on.');
+      props.onAlert?.(
+        confirmed
+          ? 'Auto-approve couldn’t be turned on, because this browser doesn’t let the agent save the setting.'
+          : 'Auto-approve couldn’t be turned on. Try again.',
+      );
       return false;
     } finally {
       autoApproveChangeRef.current = false;
@@ -5428,8 +5620,13 @@ export default function AgentFrame(props: AgentFrameProps) {
     }
   }
 
+  /**
+   * Signs in to DatoCMS MCP. `forceNew` registers a new OAuth client.
+   * `isReconnect` keeps the working token in place until
+   * the new one arrives, so a cancelled or denied consent doesn't disconnect.
+   */
   // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: The popup, DCR, PKCE, persistence, and cleanup steps are kept together to guarantee one authorization lifecycle.
-  const connectDatoCms = async (forceNew = false) => {
+  const connectDatoCms = async (forceNew = false, isReconnect = false) => {
     if (oauthConnecting || running) return;
     const flowGeneration = ++oauthFlowGenerationRef.current;
     setOauthConnecting(true);
@@ -5445,8 +5642,8 @@ export default function AgentFrame(props: AgentFrameProps) {
           ? undefined
           : oauthCredentialsRef.current?.client;
       for (let attempt = 0; attempt < 2; attempt += 1) {
+        let client = existingClient;
         try {
-          let client = existingClient;
           if (
             !client ||
             !isOAuthClientRegistrationReusable(client, redirectUri)
@@ -5459,10 +5656,12 @@ export default function AgentFrame(props: AgentFrameProps) {
             oauthFlowGenerationRef.current !== flowGeneration
           )
             return;
-          const registered = createOAuthCredentials(client);
-          oauthStore.save(registered, { remember: true });
-          oauthCredentialsRef.current = registered;
-          setOauthCredentials(registered);
+          if (!isReconnect) {
+            const registered = createOAuthCredentials(client);
+            oauthStore.save(registered, { remember: true });
+            oauthCredentialsRef.current = registered;
+            setOauthCredentials(registered);
+          }
           existingClient = client;
           const authorization = await createAuthorizationRequest({
             scope: credentialScope,
@@ -5502,7 +5701,8 @@ export default function AgentFrame(props: AgentFrameProps) {
           retireUnsafeRepairCandidate();
           void runtimeRef.current?.dispose?.();
           runtimeRef.current = undefined;
-          await refreshMcpAccess();
+          // Signed in already: a failed check shows "not verified" and its retry.
+          await refreshMcpAccess().catch(() => undefined);
           if (!popup.closed) popup.close();
           return;
         } catch (error) {
@@ -5514,11 +5714,14 @@ export default function AgentFrame(props: AgentFrameProps) {
             error.code === 'invalid_client' &&
             oauthFlowGenerationRef.current === flowGeneration
           ) {
-            oauthStore.clear();
-            oauthCredentialsRef.current = null;
-            setOauthCredentials(null);
+            // Reconnect never stored the new client, and the old one still works.
+            if (!isReconnect) {
+              oauthStore.clear();
+              oauthCredentialsRef.current = null;
+              setOauthCredentials(null);
+            }
             existingClient = undefined;
-            forceFreshRegistrationRef.current = true;
+            if (!isReconnect) forceFreshRegistrationRef.current = true;
             if (attempt === 0 && !popup.closed) continue;
           }
           throw error;
@@ -5527,17 +5730,22 @@ export default function AgentFrame(props: AgentFrameProps) {
     } catch (error) {
       if (pendingState)
         discardPendingAuthorization(credentialScope, pendingState);
+      // Read before this flow closes the window itself
+      const popupClosed = popup?.closed === true;
       if (popup && !popup.closed) popup.close();
       if (
         mountedRef.current &&
         oauthFlowGenerationRef.current === flowGeneration
       ) {
+        const message = connectionErrorMessage(error, popup, popupClosed);
+        // Only a rejected client is fixed by a new one. DatoCMS can show that on
+        // its own error page, which the editor then closes.
         setOauthError(
-          error instanceof RemoteMcpOAuthError && error.code === 'invalid_grant'
-            ? 'This sign-in code is no longer valid. Start sign-in again to get a new code.'
-            : error instanceof Error
-              ? error.message
-              : 'Could not connect to DatoCMS.',
+          isReconnect
+            ? `${message} Your current connection is unchanged.`
+            : message,
+          error instanceof RemoteMcpOAuthError &&
+            ['popup_closed', 'invalid_client'].includes(error.code ?? ''),
         );
       }
     } finally {
@@ -5548,7 +5756,13 @@ export default function AgentFrame(props: AgentFrameProps) {
     }
   };
 
-  const disconnectDatoCms = async () => {
+  /**
+   * Signs in again with a fresh OAuth client, so DatoCMS shows the consent
+   * screen and its access choices, then revokes the previous token. The access
+   * level belongs to each client, so this is how an editor changes it. Connect
+   * opens the popup before any await, so browsers don't block it.
+   */
+  const reconnectDatoCms = async () => {
     if (
       running ||
       activeTurnRef.current ||
@@ -5556,7 +5770,35 @@ export default function AgentFrame(props: AgentFrameProps) {
       approvalDispatchRef.current.size > 0
     ) {
       setOauthError(
-        'Finish or deny the pending operation before disconnecting.',
+        disconnectBlockedReason(pendingApprovalsRef.current.size > 0),
+      );
+      return;
+    }
+    const previous = oauthCredentialsRef.current;
+    await connectDatoCms(true, true);
+    const previousToken = previous?.token?.accessToken;
+    if (
+      previous &&
+      previousToken &&
+      oauthCredentialsRef.current?.token?.accessToken !== previousToken
+    ) {
+      await revokeToken({
+        accessToken: previousToken,
+        clientId: previous.client.clientId,
+      }).catch(() => undefined);
+    }
+  };
+
+  const disconnectDatoCms = async () => {
+    if (
+      oauthConnecting ||
+      running ||
+      activeTurnRef.current ||
+      pendingApprovalsRef.current.size > 0 ||
+      approvalDispatchRef.current.size > 0
+    ) {
+      setOauthError(
+        disconnectBlockedReason(pendingApprovalsRef.current.size > 0),
       );
       return;
     }
@@ -5895,14 +6137,12 @@ export default function AgentFrame(props: AgentFrameProps) {
       }
       try {
         if (unsafeDispatchJournalStore.read()) {
-          showGuardMessage(
-            'Check the previous change outcome before preparing another change.',
-          );
+          showGuardMessage('Check the content of the earlier change first.');
           return;
         }
       } catch {
         showGuardMessage(
-          'The previous change outcome could not be verified. Check DatoCMS before preparing another change.',
+          'Couldn’t check how the earlier change ended: look at the content first.',
         );
         return;
       }
@@ -5921,12 +6161,12 @@ export default function AgentFrame(props: AgentFrameProps) {
         !activeModel(props.config).trim()
       ) {
         showGuardMessage(
-          'Configure the AI provider before preparing this fix.',
+          'Ask a project admin to set up the model provider first.',
         );
         return;
       }
       if (!oauthCredentialsRef.current?.token?.accessToken || oauthConnecting) {
-        showGuardMessage('Reconnect DatoCMS before preparing this fix.');
+        showGuardMessage('Connect DatoCMS again first.');
         return;
       }
 
@@ -5969,8 +6209,7 @@ export default function AgentFrame(props: AgentFrameProps) {
         return;
       }
 
-      const fixWithAuto = autoApproveEnabledRef.current;
-      const visibleMessage = fixWithAuto ? 'Fix with Auto' : 'Fix and review';
+      const visibleMessage = 'Please fix it.';
       const repairContext: AgentRepairContext = {
         failureCode: remoteOutcome.failureCode,
         scriptName: remoteOutcome.scriptName,
@@ -6071,19 +6310,24 @@ export default function AgentFrame(props: AgentFrameProps) {
         oauthAccessLevel: accessLevel,
         pluginReadOnly: props.config.readOnly,
         accessChecking,
+        accessCheckPending:
+          hasDatoCmsConnection &&
+          accessCheckedToken !== oauthCredentials?.token?.accessToken,
         datoCmsAccountLabel: hasDatoCmsConnection ? 'DatoCMS' : undefined,
         datoCmsError: oauthError,
+        projectName: props.siteName,
+        shouldOfferSignInRestart:
+          Boolean(oauthError) && isOauthErrorRestartable,
       }}
       entries={entries}
       mentionHost={mentionHost}
       isRunning={running}
       autoApproveEnabled={autoApproveEnabled}
       autoApproveChanging={autoApproveChanging}
-      autoApproveError={autoApproveError}
       autoApproveDisabledReason={
         effectiveReadOnly
           ? props.config.readOnly
-            ? 'Auto-approve is unavailable in Read Only mode.'
+            ? 'Auto-approve is off while read-only mode is on.'
             : accessRestrictionReason()
           : undefined
       }
@@ -6100,21 +6344,23 @@ export default function AgentFrame(props: AgentFrameProps) {
             ? 'Running the DatoCMS change…'
             : 'Review the proposed change before continuing'
           : surface === 'record'
-            ? 'Ask about this…'
-            : 'Ask about this project…'
+            ? 'Which fields are still empty?'
+            : 'Which records were published this week?'
       }
       onSubmit={(message) => void submit(message)}
       onRetryFailedTurn={retryFailedTurn}
       onCopyFailureDiagnostics={copyFailureDiagnostics}
       onConnectDatoCms={() => void connectDatoCms()}
       onDisconnectDatoCms={() => void disconnectDatoCms()}
+      onReconnectDatoCms={() => void reconnectDatoCms()}
+      onDismissDatoCmsError={() => setOauthError(undefined)}
+      onRestartDatoCmsConnection={() => void connectDatoCms(true)}
       onCheckDatoCmsAccess={() => {
         setAccessChecking(true);
         void refreshMcpAccess()
           .catch(() => undefined)
           .finally(() => setAccessChecking(false));
       }}
-      onRestartDatoCmsConnection={() => void connectDatoCms(true)}
       recentConversations={storedConversations.map((stored) => ({
         id: stored.id,
         title: stored.title,
@@ -6122,17 +6368,11 @@ export default function AgentFrame(props: AgentFrameProps) {
       }))}
       onSelectConversation={selectConversation}
       onStartNewChat={startNewConversation}
+      onOpenPluginSettings={props.onOpenPluginSettings}
       onStop={stopActiveTurn}
       onOpenAsset={openAsset}
       onOpenField={props.openCurrentField ? openField : undefined}
       onOpenRecord={openRecord}
-      onOpenRecordInFullEditor={async (record) => {
-        await props.navigator.openRecordInFullEditor({
-          itemId: record.itemId,
-          itemTypeId: record.itemTypeId,
-          label: record.title,
-        });
-      }}
       currentRecordId={
         surface === 'project' ? currentInspectorRecordId : undefined
       }

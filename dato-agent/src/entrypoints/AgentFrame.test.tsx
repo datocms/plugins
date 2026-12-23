@@ -130,10 +130,6 @@ function props(overrides: Partial<AgentFrameProps> = {}): AgentFrameProps {
     scope: { type: 'project' },
     navigator: {
       supportsRecordList: true,
-      openRecordInFullEditor: vi.fn().mockResolvedValue({
-        opened: true,
-        url: 'https://example.admin.datocms.com/editor',
-      }),
       openRecord: vi.fn().mockResolvedValue(undefined),
       showRecords: vi.fn().mockResolvedValue(undefined),
       openAsset: vi.fn().mockResolvedValue({ deleted: false }),
@@ -702,11 +698,11 @@ describe('AgentFrame', () => {
         clientId: `registered-${mocks.registerClient.mock.calls.length}`,
         clientIdIssuedAt: 1,
         redirectUri,
-        registrationVersion: 2,
+        registrationVersion: 3,
       }));
     mocks.authorization.mockReset().mockImplementation(async () => ({
       state: `state-${mocks.authorization.mock.calls.length}`,
-      authorizationUrl: 'https://mcp.datocms.com/authorize',
+      authorizationUrl: 'https://oauth.datocms.com/oauth/authorize',
       expiresAt: Date.now() + 300_000,
     }));
     mocks.callback
@@ -765,10 +761,6 @@ describe('AgentFrame', () => {
       surface: 'project',
       navigator: {
         supportsRecordList: true,
-        openRecordInFullEditor: vi.fn().mockResolvedValue({
-          opened: true,
-          url: 'https://example.admin.datocms.com/editor',
-        }),
         openRecord,
         showRecords: vi.fn().mockResolvedValue(undefined),
         openAsset: vi.fn().mockResolvedValue({ deleted: false }),
@@ -1002,7 +994,7 @@ describe('AgentFrame', () => {
 
     await waitFor(() => {
       expect(mocks.surfaceProps?.persistenceWarning).toBe(
-        'This chat could not be saved in this browser.',
+        'This chat can’t be saved in this browser, so it will be lost when you leave.',
       );
     });
   });
@@ -1015,7 +1007,7 @@ describe('AgentFrame', () => {
         scope: { type: 'custom' as const, id: 'new:article' },
       },
       expectedSurface: 'record',
-      expectedPlaceholder: 'Ask about this…',
+      expectedPlaceholder: 'Which fields are still empty?',
     },
     {
       name: 'project surface even when record metadata is present',
@@ -1025,7 +1017,7 @@ describe('AgentFrame', () => {
         scope: { type: 'project' as const },
       },
       expectedSurface: 'project',
-      expectedPlaceholder: 'Ask about this project…',
+      expectedPlaceholder: 'Which records were published this week?',
     },
   ])(
     'propagates the explicit $name',
@@ -1055,6 +1047,50 @@ describe('AgentFrame', () => {
       expect(mocks.runtimeConfig?.context.surface).toBe(expectedSurface);
     },
   );
+
+  it('starts the text of each new response of a turn in a new paragraph', async () => {
+    const result = completedResult({ text: 'Saved.' });
+    mocks.runtime = {
+      runTurn: vi.fn(
+        async (
+          _args: unknown,
+          onEvent?: (event: AgentRuntimeEvent) => void | Promise<void>,
+        ) => {
+          await onEvent?.({
+            type: 'text_delta',
+            responseId: 'resp_before',
+            delta: 'Other locales stay ',
+          });
+          await onEvent?.({
+            type: 'text_delta',
+            responseId: 'resp_before',
+            delta: 'unchanged.',
+          });
+          await onEvent?.({
+            type: 'text_delta',
+            responseId: 'resp_after',
+            delta: 'Saved to the post.',
+          });
+          await onEvent?.({ type: 'turn_completed', result });
+          return result;
+        },
+      ),
+    } as unknown as AgentRuntime;
+
+    render(<AgentFrame {...props()} />);
+    act(() => {
+      mocks.surfaceProps?.onSubmit('Save it');
+    });
+
+    await waitFor(() => {
+      const answer = mocks.surfaceProps?.entries.find(
+        (entry) => entry.kind === 'message' && entry.role === 'assistant',
+      );
+      expect(answer?.kind === 'message' && answer.content).toBe(
+        'Other locales stay unchanged.\n\nSaved to the post.',
+      );
+    });
+  });
 
   it('keeps a recoverable DatoCMS attempt active until the turn completes', async () => {
     let continueTurn: (() => void) | undefined;
@@ -2054,6 +2090,66 @@ describe('AgentFrame', () => {
     });
   });
 
+  it('says to check the content, not to try again, after a change started', async () => {
+    render(<AgentFrame {...props()} />);
+    await startApprovalTurn();
+    const failure = {
+      code: 'api_error' as const,
+      message: 'OpenAI timed out. Try again.',
+      retryable: true,
+    };
+    const failed = completedResult({
+      status: 'failed',
+      responseId: 'resp_failed',
+      error: failure,
+    });
+    if (!mocks.runtime) {
+      throw new Error('Expected a runtime.');
+    }
+    vi.mocked(mocks.runtime.submitApprovals).mockImplementation(
+      async (
+        args: ContinueApprovalsArgs,
+        onEvent?: (event: AgentRuntimeEvent) => void | Promise<void>,
+      ) => {
+        // The change is sent, then the answer fails
+        args.unsafeDispatchCallbacks?.beforeDispatch([
+          unsafeApproval.approvalRequestId,
+        ]);
+        await onEvent?.({
+          type: 'error',
+          responseId: 'resp_failed',
+          error: failure,
+        });
+        await onEvent?.({ type: 'turn_completed', result: failed });
+        return failed;
+      },
+    );
+
+    const approvalEntry = mocks.surfaceProps?.entries.find(
+      (entry) => entry.kind === 'approval',
+    );
+    act(() => {
+      if (approvalEntry?.kind === 'approval') {
+        mocks.surfaceProps?.onApproveUnsafeAction?.(approvalEntry.approval);
+      }
+    });
+
+    // Sending the request again could repeat the change: no Try again
+    await waitFor(() => {
+      const message = mocks.surfaceProps?.entries.find(
+        (entry) =>
+          entry.kind === 'message' &&
+          entry.role === 'assistant' &&
+          entry.failure,
+      );
+      expect(message).toMatchObject({
+        error:
+          'The agent stopped after a change started: check the content before you ask again.',
+        failure: { retryable: false },
+      });
+    });
+  });
+
   it('offers a repairable pre-execution failure and starts a fresh repair turn', async () => {
     const outcome = repairableApprovalOutcome();
     const { runTurn, submitApprovals } = configureApprovalOutcomeRuntime({
@@ -2105,7 +2201,7 @@ describe('AgentFrame', () => {
     await waitFor(() => expect(runTurn).toHaveBeenCalledTimes(2));
     expect(runTurn.mock.calls[1]?.[0]).toEqual(
       expect.objectContaining({
-        message: 'Fix and review',
+        message: 'Please fix it.',
         previousResponseId: undefined,
         repairContext: {
           failureCode: 'script_validation',
@@ -2121,7 +2217,7 @@ describe('AgentFrame', () => {
         (entry) =>
           entry.kind === 'message' &&
           entry.role === 'user' &&
-          entry.content === 'Fix and review',
+          entry.content === 'Please fix it.',
       ),
     ).toBe(true);
   });
@@ -2207,8 +2303,7 @@ describe('AgentFrame', () => {
         ),
       ).toBe(true),
     );
-    const durableNotice =
-      'This operation didn’t run. It made no project content changes.';
+    const durableNotice = 'The change didn’t run, so it changed nothing.';
     expect(
       mocks.surfaceProps?.entries.some(
         (entry) =>
@@ -2381,7 +2476,7 @@ describe('AgentFrame', () => {
         store
           .list()[0]
           ?.messages.some((message) =>
-            message.text.includes('Outcome needs checking.'),
+            message.text.includes('The change may have run'),
           ),
       ).toBe(true);
     },
@@ -2511,7 +2606,7 @@ describe('AgentFrame', () => {
       'error',
     );
     expect(blocked?.kind === 'approval' && blocked.approval.error).toContain(
-      'was not sent because an earlier change may be incomplete',
+      'wasn’t sent because an earlier change may be incomplete',
     );
     expect(
       blocked?.kind === 'approval' && blocked.approval.outcome,
@@ -2521,7 +2616,7 @@ describe('AgentFrame', () => {
         (entry) =>
           entry.kind === 'message' &&
           entry.content.includes(
-            'A later approved operation was not sent because an earlier change may be incomplete.',
+            'A later change wasn’t sent because an earlier change may be incomplete.',
           ),
       ),
     ).toBe(true);
@@ -2568,11 +2663,10 @@ describe('AgentFrame', () => {
       .list()[0]
       ?.messages.find((message) => message.role === 'assistant')?.text;
     expect(assistantText).toContain(
-      'This operation didn’t run. It made no project content changes.',
+      'The change didn’t run, so it changed nothing.',
     );
-    expect(assistantText).not.toContain(
-      'The change didn’t run. No project content was changed.',
-    );
+    // Another change of the answer ran: the notice is about this one only
+    expect(assistantText).not.toContain('nothing was changed');
   });
 
   it('preserves repair context when a transient repair turn is retried', async () => {
@@ -2678,7 +2772,7 @@ describe('AgentFrame', () => {
     ).toBe(false);
   });
 
-  it('keeps session Auto enabled and starts the repair as Fix with Auto', async () => {
+  it('keeps session Auto enabled and starts the repair', async () => {
     const frameProps = props();
     seedDatoConnection(frameProps);
     enableAutoApproval(frameProps);
@@ -2714,7 +2808,7 @@ describe('AgentFrame', () => {
 
     await waitFor(() => expect(runTurn).toHaveBeenCalledTimes(2));
     expect(runTurn.mock.calls[1]?.[0]).toMatchObject({
-      message: 'Fix with Auto',
+      message: 'Please fix it.',
       repairContext: {
         failureCode: 'script_validation',
         scriptName: 'script://dato-agent/site/primary/update-title.ts',
@@ -2816,8 +2910,8 @@ describe('AgentFrame', () => {
           entry.kind === 'approval' &&
           entry.approval.id === failedApproval.approval.id,
       );
-      expect(current?.kind === 'approval' && current.approval.error).toContain(
-        'Save or discard',
+      expect(current?.kind === 'approval' && current.approval.error).toMatch(
+        /save or discard/i,
       );
       expect(
         current?.kind === 'approval' && current.approval.recovery?.status,
@@ -2877,7 +2971,7 @@ describe('AgentFrame', () => {
         (entry) =>
           entry.kind === 'message' &&
           entry.role === 'assistant' &&
-          entry.content.includes('may already have run'),
+          entry.content.includes('while an approved change was running'),
       ),
     ).toBeTruthy();
     expect(replacementRuntime.runTurn).not.toHaveBeenCalled();
@@ -2894,7 +2988,7 @@ describe('AgentFrame', () => {
     expect(store.list()[0]?.previousResponseId).toBeUndefined();
     expect(store.list()[0]?.messages.map((message) => message.text)).toEqual([
       'Update the title',
-      expect.stringContaining('may already have run'),
+      expect.stringContaining('while an approved change was running'),
     ]);
 
     await act(async () => {
@@ -2927,9 +3021,9 @@ describe('AgentFrame', () => {
     const journalStore = createUnsafeDispatchJournalStore(storageContext);
     const createdAt = '2026-08-11T08:00:00.000Z';
     const persistedNotice =
-      'Outcome needs checking. The change may have run. Check DatoCMS before trying again.';
+      'The change may have run: check the content before you ask again.';
     const recoveryNotice =
-      'The approved DatoCMS operation returned a result, but the chat closed before that result could be safely restored. Check DatoCMS before trying it again.';
+      'The approved change ran, but the page closed before the answer: check the content before you ask again.';
     conversationStore.save({
       id: 'conversation-durable-outcome',
       title: 'Update the homepage',
@@ -3083,7 +3177,7 @@ describe('AgentFrame', () => {
         (entry) =>
           entry.kind === 'message' &&
           entry.role === 'assistant' &&
-          entry.content.includes('may already have run'),
+          entry.content.includes('while an approved change was running'),
       ),
     ).toBeTruthy();
     expect(replacementRuntime.runTurn).not.toHaveBeenCalled();
@@ -3409,8 +3503,8 @@ describe('AgentFrame', () => {
       expect(entry?.kind === 'approval' && entry.approval.status).toBe(
         'pending',
       );
-      expect(entry?.kind === 'approval' && entry.approval.error).toContain(
-        'Save or discard',
+      expect(entry?.kind === 'approval' && entry.approval.error).toMatch(
+        /save or discard/i,
       );
     });
     expect(mocks.runtime?.submitApprovals).not.toHaveBeenCalled();
@@ -3529,6 +3623,69 @@ describe('AgentFrame', () => {
     expect(store.isEnabled()).toBe(false);
   });
 
+  describe('when the custom endpoint changes in an open chat', () => {
+    const endpointConfig = (host: string) => ({
+      ...DEFAULT_CONFIG,
+      provider: 'anthropic-compatible' as const,
+      customEndpointUrl: `https://${host}.example.com`,
+      customEndpointApiKey: 'gateway-key',
+      customEndpointModel: 'vendor/model',
+      customEndpointCapabilities: {
+        maxOutputTokens: 16_000,
+        reasoning: true,
+        promptCaching: true,
+      },
+    });
+
+    it('turns auto-approve off', async () => {
+      const frameProps = props({ config: endpointConfig('first') });
+      const { rerender } = render(<AgentFrame {...frameProps} />);
+      await waitFor(() =>
+        expect(mocks.surfaceProps?.onAutoApproveChange).toBeDefined(),
+      );
+      await act(async () => {
+        await mocks.surfaceProps?.onAutoApproveChange?.(true);
+      });
+      expect(mocks.surfaceProps?.autoApproveEnabled).toBe(true);
+
+      rerender(
+        <AgentFrame {...frameProps} config={endpointConfig('second')} />,
+      );
+      expect(mocks.surfaceProps?.autoApproveEnabled).toBe(false);
+    });
+
+    it('drops a confirmation that was open for the previous one', async () => {
+      let confirm: ((confirmed: boolean) => void) | undefined;
+      const frameProps = props({
+        config: endpointConfig('first'),
+        onConfirmEnableAutoApprove: () =>
+          new Promise<boolean>((resolve) => {
+            confirm = resolve;
+          }),
+      });
+      const { rerender } = render(<AgentFrame {...frameProps} />);
+      await waitFor(() =>
+        expect(mocks.surfaceProps?.onAutoApproveChange).toBeDefined(),
+      );
+      let change: Promise<boolean | undefined> | undefined;
+      act(() => {
+        change = Promise.resolve(
+          mocks.surfaceProps?.onAutoApproveChange?.(true) as
+            | Promise<boolean>
+            | undefined,
+        );
+      });
+      rerender(
+        <AgentFrame {...frameProps} config={endpointConfig('second')} />,
+      );
+      await act(async () => {
+        confirm?.(true);
+        await change;
+      });
+      expect(mocks.surfaceProps?.autoApproveEnabled).toBe(false);
+    });
+  });
+
   it('opens only one auto-approve confirmation chain at a time', async () => {
     let resolveConfirmation: ((confirmed: boolean) => void) | undefined;
     const onConfirmEnableAutoApprove = vi.fn(
@@ -3584,16 +3741,73 @@ describe('AgentFrame', () => {
       language: 'typescript',
       source: 'await client.items.update("item", { title: "New" });',
     });
+    // The project by its name, and the change by the name of its script
+    // as an editor reads it, not by its path
     expect(approvalEntry.approval.details).toEqual([
-      { label: 'Project', value: 'site' },
+      { label: 'Project', value: 'Marketing site' },
       { label: 'Environment', value: 'Primary' },
-      { label: 'Operation', value: 'upsert_and_execute_unsafe_script' },
-      {
-        label: 'Saved script',
-        value: 'script://dato-agent/site/primary/update-title.ts',
-      },
+      { label: 'Change', value: 'Update title' },
     ]);
+    expect(approvalEntry.approval.description).toBe(
+      'Update title in Marketing site.',
+    );
   });
+
+  it.each([
+    [
+      'for another project',
+      { site_id: 'other-site' },
+      'This change is for another project, so nothing was changed: ask the agent to make it in this project.',
+    ],
+    [
+      'with a name out of its namespace',
+      { name: 'script://elsewhere/update-title.ts' },
+      'The agent asked for a change it can’t make here, so nothing was changed: ask it to try again.',
+    ],
+  ])(
+    'tells in plain words why a change %s can’t run',
+    async (_case, override, message) => {
+      const blockedApproval = {
+        ...unsafeApproval,
+        arguments: JSON.stringify({
+          ...JSON.parse(unsafeApproval.arguments),
+          ...override,
+        }),
+      };
+      const result = completedResult({
+        status: 'approval_required',
+        responseId: 'resp_blocked_approval',
+        approvals: [blockedApproval],
+      });
+      mocks.runtime = {
+        runTurn: vi.fn(async (_args, onEvent) => {
+          await onEvent?.({
+            type: 'approval_required',
+            responseId: 'resp_blocked_approval',
+            approval: blockedApproval,
+          });
+          await onEvent?.({ type: 'turn_completed', result });
+          return result;
+        }),
+        submitApprovals: vi.fn(),
+      } as unknown as AgentRuntime;
+
+      render(<AgentFrame {...props()} />);
+      await act(async () => {
+        mocks.surfaceProps?.onSubmit('Update the title.');
+      });
+
+      const approvalEntry = mocks.surfaceProps?.entries.find(
+        (entry) => entry.kind === 'approval',
+      );
+      if (approvalEntry?.kind !== 'approval') {
+        throw new Error('Expected an approval entry.');
+      }
+      // The reason of the validation is for the agent, not the editor
+      expect(approvalEntry.approval.status).toBe('error');
+      expect(approvalEntry.approval.error).toBe(message);
+    },
+  );
 
   it('previews the exact raw approval arguments instead of a divergent parsed copy', async () => {
     const rawSource =
@@ -3648,11 +3862,11 @@ describe('AgentFrame', () => {
     expect(approvalEntry.approval.script?.source).toBe(rawSource);
     expect(approvalEntry.approval.details).toContainEqual({
       label: 'Project',
-      value: 'site',
+      value: 'Marketing site',
     });
     expect(approvalEntry.approval.details).toContainEqual({
-      label: 'Saved script',
-      value: 'script://dato-agent/site/primary/raw-request.ts',
+      label: 'Change',
+      value: 'Raw request',
     });
     expect(JSON.stringify(approvalEntry.approval)).not.toContain(
       'record-hidden-from-preview',
@@ -3670,10 +3884,6 @@ describe('AgentFrame', () => {
     const onConfirmEnableAutoApprove = vi.fn().mockResolvedValue(true);
     const navigator = {
       supportsRecordList: false,
-      openRecordInFullEditor: vi.fn().mockResolvedValue({
-        opened: true,
-        url: 'https://example.admin.datocms.com/editor',
-      }),
       openRecord: vi.fn().mockResolvedValue(undefined),
       showRecords: vi.fn().mockResolvedValue(undefined),
       openAsset: vi.fn().mockResolvedValue({ deleted: false }),
@@ -3732,10 +3942,6 @@ describe('AgentFrame', () => {
     const onConfirmEnableAutoApprove = vi.fn().mockResolvedValue(true);
     const navigator = {
       supportsRecordList: false,
-      openRecordInFullEditor: vi.fn().mockResolvedValue({
-        opened: true,
-        url: 'https://example.admin.datocms.com/editor',
-      }),
       openRecord: vi.fn(() => recordModal),
       showRecords: vi.fn().mockResolvedValue(undefined),
       openAsset: vi.fn().mockResolvedValue({ deleted: false }),
@@ -3799,10 +4005,6 @@ describe('AgentFrame', () => {
     const onReviewApprovalDetails = vi.fn().mockResolvedValue(null);
     const navigator = {
       supportsRecordList: false,
-      openRecordInFullEditor: vi.fn().mockResolvedValue({
-        opened: true,
-        url: 'https://example.admin.datocms.com/editor',
-      }),
       openRecord: vi.fn().mockResolvedValue(undefined),
       showRecords: vi.fn().mockResolvedValue(undefined),
       openAsset: vi.fn().mockResolvedValue({ deleted: false }),
@@ -4264,8 +4466,8 @@ describe('AgentFrame', () => {
       expect(entry?.kind === 'approval' && entry.approval.automatic).toBe(
         false,
       );
-      expect(entry?.kind === 'approval' && entry.approval.error).toContain(
-        'Save or discard',
+      expect(entry?.kind === 'approval' && entry.approval.error).toMatch(
+        /save or discard/i,
       );
     });
     expect(submitApprovals).not.toHaveBeenCalled();
@@ -4497,9 +4699,7 @@ describe('AgentFrame', () => {
       store
         .list()[0]
         ?.messages.some((message) =>
-          message.text.includes(
-            'The approved DatoCMS operation completed, but the agent’s final reply was interrupted.',
-          ),
+          message.text.includes('The change ran, but the answer was cut off.'),
         ),
     ).toBe(true);
   });
@@ -4596,7 +4796,7 @@ describe('AgentFrame', () => {
         (entry) =>
           entry.kind === 'message' &&
           entry.role === 'assistant' &&
-          entry.content.includes('returned a result'),
+          entry.content.includes('page closed before the answer'),
       ),
     ).toBeTruthy();
     expect(replacementRuntime.runTurn).not.toHaveBeenCalled();
@@ -4620,10 +4820,6 @@ describe('AgentFrame', () => {
   it('keeps a completed answer when native navigation rejects', async () => {
     const navigator = {
       supportsRecordList: true,
-      openRecordInFullEditor: vi.fn().mockResolvedValue({
-        opened: true,
-        url: 'https://example.admin.datocms.com/editor',
-      }),
       openRecord: vi
         .fn()
         .mockRejectedValue(new Error('Navigation unavailable')),
@@ -4727,10 +4923,6 @@ describe('AgentFrame', () => {
     } satisfies AgentMentionHost;
     const navigator = {
       supportsRecordList: true,
-      openRecordInFullEditor: vi.fn().mockResolvedValue({
-        opened: true,
-        url: 'https://example.admin.datocms.com/editor',
-      }),
       openRecord: vi.fn().mockResolvedValue(undefined),
       showRecords: vi.fn().mockResolvedValue(undefined),
       openAsset: vi.fn().mockResolvedValue({ deleted: false }),
@@ -5321,10 +5513,6 @@ describe('AgentFrame', () => {
     async (provider) => {
       const navigator = {
         supportsRecordList: true,
-        openRecordInFullEditor: vi.fn().mockResolvedValue({
-          opened: true,
-          url: 'https://example.admin.datocms.com/editor',
-        }),
         openRecord: vi.fn().mockResolvedValue(undefined),
         showRecords: vi.fn().mockResolvedValue(undefined),
         openAsset: vi.fn().mockResolvedValue({ deleted: false }),
@@ -5397,10 +5585,6 @@ describe('AgentFrame', () => {
   it('turns show_records into clickable results when the surface has no native list', async () => {
     const navigator = {
       supportsRecordList: false,
-      openRecordInFullEditor: vi.fn().mockResolvedValue({
-        opened: true,
-        url: 'https://example.admin.datocms.com/editor',
-      }),
       openRecord: vi.fn().mockResolvedValue(undefined),
       showRecords: vi.fn().mockResolvedValue(undefined),
       openAsset: vi.fn().mockResolvedValue({ deleted: false }),
@@ -5458,10 +5642,6 @@ describe('AgentFrame', () => {
   it('presents clickable record results without changing the CMS view', async () => {
     const navigator = {
       supportsRecordList: true,
-      openRecordInFullEditor: vi.fn().mockResolvedValue({
-        opened: true,
-        url: 'https://example.admin.datocms.com/editor',
-      }),
       openRecord: vi.fn().mockResolvedValue(undefined),
       showRecords: vi.fn().mockResolvedValue(undefined),
       openAsset: vi.fn().mockResolvedValue({ deleted: false }),
@@ -5574,10 +5754,6 @@ describe('AgentFrame', () => {
     async (provider) => {
       const navigator = {
         supportsRecordList: false,
-        openRecordInFullEditor: vi.fn().mockResolvedValue({
-          opened: true,
-          url: 'https://example.admin.datocms.com/editor',
-        }),
         openRecord: vi.fn().mockResolvedValue(undefined),
         showRecords: vi.fn().mockResolvedValue(undefined),
         openAsset: vi.fn().mockResolvedValue({ deleted: false }),
@@ -5641,10 +5817,6 @@ describe('AgentFrame', () => {
   it('shows record receipt navigation errors without rejecting the click', async () => {
     const navigator = {
       supportsRecordList: false,
-      openRecordInFullEditor: vi.fn().mockResolvedValue({
-        opened: true,
-        url: 'https://example.admin.datocms.com/editor',
-      }),
       openRecord: vi.fn().mockRejectedValue(new Error('Access denied.')),
       showRecords: vi.fn().mockResolvedValue(undefined),
       openAsset: vi.fn().mockResolvedValue({ deleted: false }),
@@ -5707,10 +5879,6 @@ describe('AgentFrame', () => {
   it('presents, opens, and restores verified field and asset receipts', async () => {
     const navigator = {
       supportsRecordList: false,
-      openRecordInFullEditor: vi.fn().mockResolvedValue({
-        opened: true,
-        url: 'https://example.admin.datocms.com/editor',
-      }),
       openRecord: vi.fn().mockResolvedValue(undefined),
       showRecords: vi.fn().mockResolvedValue(undefined),
       openAsset: vi.fn().mockResolvedValue({ deleted: true }),
@@ -5894,10 +6062,6 @@ describe('AgentFrame', () => {
     });
     const navigator = {
       supportsRecordList: false,
-      openRecordInFullEditor: vi.fn().mockResolvedValue({
-        opened: true,
-        url: 'https://example.admin.datocms.com/editor',
-      }),
       openRecord: vi.fn().mockResolvedValue(undefined),
       showRecords: vi.fn().mockResolvedValue(undefined),
       openAsset: vi.fn(() => assetModal),
@@ -5972,10 +6136,6 @@ describe('AgentFrame', () => {
     });
     const navigator = {
       supportsRecordList: false,
-      openRecordInFullEditor: vi.fn().mockResolvedValue({
-        opened: true,
-        url: 'https://example.admin.datocms.com/editor',
-      }),
       openRecord: vi.fn(() => opening),
       showRecords: vi.fn().mockResolvedValue(undefined),
       openAsset: vi.fn().mockResolvedValue({ deleted: false }),
@@ -6768,10 +6928,17 @@ describe('AgentFrame', () => {
 
     expect(writeText).toHaveBeenCalledOnce();
     const diagnostics = JSON.parse(String(writeText.mock.calls[0]?.[0]));
-    expect(diagnostics.configuration.openAiApiKey).toBe('sk-diagnostic-secret');
-    expect(diagnostics.configuration.activeApiKey).toBe('sk-diagnostic-secret');
-    expect(diagnostics.oauthCredentials.token.accessToken).toBe(
+    // Allowlisted payload: keys and tokens are absent, not just masked.
+    expect(diagnostics.configuration.openAiApiKey).toBeUndefined();
+    expect(diagnostics.configuration.activeApiKey).toBeUndefined();
+    expect(diagnostics.configuration.hasOpenAiApiKey).toBe(true);
+    expect(diagnostics.oauthCredentials.token.accessToken).toBeUndefined();
+    expect(diagnostics.oauthCredentials.token.tokenType).toBe('Bearer');
+    expect(String(writeText.mock.calls[0]?.[0])).not.toContain(
       'diagnostic-oauth-secret',
+    );
+    expect(String(writeText.mock.calls[0]?.[0])).not.toContain(
+      'sk-diagnostic-secret',
     );
     expect(diagnostics.turn.message).toBe(
       'Find the private record with all of its content',
@@ -6809,6 +6976,100 @@ describe('AgentFrame', () => {
     expect(diagnostics.project.currentRecord.id).toBe('record-secret');
     expect(diagnostics.turn.completionResult.error.message).toBe(
       'Provider diagnostic failure.',
+    );
+  });
+
+  it('masks the OAuth token a turn actually used, not only the one its render closed over', async () => {
+    const frameProps = props({
+      currentUserId: `diagnostics-rotated-user-${testUser}`,
+    });
+    const credentialStore = createCredentialStore({
+      siteId: frameProps.siteId,
+      currentUserId: frameProps.currentUserId,
+    });
+    const saveToken = (accessToken: string) =>
+      credentialStore.save(
+        createOAuthCredentials(
+          {
+            clientId: 'diagnostic-client',
+            clientIdIssuedAt: 1_700_000_000,
+            redirectUri: 'https://example.test/oauth/callback',
+          },
+          { accessToken, tokenType: 'Bearer', obtainedAt: 1_700_000_000 },
+        ),
+        { remember: true },
+      );
+    saveToken('stale-oauth-secret-value');
+    const failure = {
+      code: 'api_error' as const,
+      message:
+        'MCP rejected Bearer rotated-oauth-secret-value after stale-oauth-secret-value expired.',
+      retryable: true,
+    };
+    mocks.runtime = {
+      runTurn: vi.fn(
+        async (
+          _args: unknown,
+          onEvent?: (event: AgentRuntimeEvent) => void | Promise<void>,
+        ) => {
+          const failed = completedResult({
+            status: 'failed',
+            responseId: 'resp_rotated',
+            error: failure,
+          });
+          await onEvent?.({
+            type: 'error',
+            responseId: 'resp_rotated',
+            error: failure,
+          });
+          await onEvent?.({ type: 'turn_completed', result: failed });
+          return failed;
+        },
+      ),
+    } as unknown as AgentRuntime;
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    render(<AgentFrame {...frameProps} />);
+    // A submit handler from before the token rotation: its render still holds the stale token.
+    const staleSubmit = mocks.surfaceProps?.onSubmit;
+    saveToken('rotated-oauth-secret-value');
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: credentialStore.key,
+          newValue: localStorage.getItem(credentialStore.key),
+          storageArea: localStorage,
+        }),
+      );
+    });
+    act(() => {
+      staleSubmit?.('Describe the project');
+    });
+    await waitFor(() => expect(mocks.surfaceProps?.isRunning).toBe(false));
+
+    const failedEntry = mocks.surfaceProps?.entries.find(
+      (entry) =>
+        entry.kind === 'message' && entry.role === 'assistant' && entry.failure,
+    );
+    if (failedEntry?.kind !== 'message' || !failedEntry.failure) {
+      throw new Error('Expected terminal failure diagnostics.');
+    }
+    await act(async () => {
+      await mocks.surfaceProps?.onCopyFailureDiagnostics?.(
+        failedEntry.failure?.id ?? '',
+      );
+    });
+
+    expect(writeText).toHaveBeenCalledOnce();
+    const serialized = String(writeText.mock.calls[0]?.[0]);
+    expect(serialized).not.toContain('rotated-oauth-secret-value');
+    expect(serialized).not.toContain('stale-oauth-secret-value');
+    expect(serialized).toContain(
+      'MCP rejected Bearer [redacted] after [redacted] expired.',
     );
   });
 
@@ -7442,10 +7703,6 @@ describe('AgentFrame', () => {
     });
     const navigator = {
       supportsRecordList: true,
-      openRecordInFullEditor: vi.fn().mockResolvedValue({
-        opened: true,
-        url: 'https://example.admin.datocms.com/editor',
-      }),
       openRecord: vi.fn(() => recordDialog),
       showRecords: vi.fn().mockResolvedValue(undefined),
       openAsset: vi.fn().mockResolvedValue({ deleted: false }),
@@ -7513,7 +7770,7 @@ describe('AgentFrame', () => {
       );
       expect(
         approvalEntry?.kind === 'approval' && approvalEntry.approval.error,
-      ).toContain('Close the open DatoCMS dialog');
+      ).toContain('close the open DatoCMS dialog');
     });
     expect(submitApprovals).not.toHaveBeenCalled();
 
@@ -7538,10 +7795,6 @@ describe('AgentFrame', () => {
     });
     const navigator = {
       supportsRecordList: true,
-      openRecordInFullEditor: vi.fn().mockResolvedValue({
-        opened: true,
-        url: 'https://example.admin.datocms.com/editor',
-      }),
       openRecord: vi.fn(() => recordDialog),
       showRecords: vi.fn().mockResolvedValue(undefined),
       openAsset: vi.fn().mockResolvedValue({ deleted: false }),
@@ -7609,7 +7862,7 @@ describe('AgentFrame', () => {
       );
       expect(
         approvalEntry?.kind === 'approval' && approvalEntry.approval.error,
-      ).toContain('was not sent');
+      ).toContain('wasn’t sent');
     });
 
     closeRecord?.();
@@ -7625,10 +7878,6 @@ describe('AgentFrame', () => {
     });
     const navigator = {
       supportsRecordList: true,
-      openRecordInFullEditor: vi.fn().mockResolvedValue({
-        opened: true,
-        url: 'https://example.admin.datocms.com/editor',
-      }),
       openRecord: vi.fn().mockResolvedValue(undefined),
       showRecords: vi.fn().mockResolvedValue(undefined),
       openAsset: vi.fn().mockResolvedValue({ deleted: false }),
@@ -7862,7 +8111,7 @@ describe('AgentFrame', () => {
     expect(mocks.surfaceProps?.autoApproveEnabled).toBe(false);
     expect(mocks.surfaceProps?.onAutoApproveChange).toBeUndefined();
     expect(mocks.surfaceProps?.autoApproveDisabledReason).toBe(
-      'Auto-approve is unavailable in Read Only mode.',
+      'Auto-approve is off while read-only mode is on.',
     );
     expect(
       createAutoApprovalStore({
@@ -8090,7 +8339,7 @@ describe('AgentFrame', () => {
         mocks.surfaceProps?.entries.some(
           (entry) =>
             entry.kind === 'message' &&
-            entry.content === READ_ONLY_REJECTION_MESSAGE,
+            entry.content === 'Read-only mode is on, so nothing was changed.',
         ),
       ).toBe(true),
     );
@@ -8289,7 +8538,7 @@ describe('AgentFrame', () => {
       await mocks.surfaceProps?.onConnectDatoCms?.();
     });
     expect(mocks.registerClient).toHaveBeenCalledOnce();
-    expect(store.load()?.credentials.client.registrationVersion).toBe(2);
+    expect(store.load()?.credentials.client.registrationVersion).toBe(3);
     await act(async () => {
       await mocks.surfaceProps?.onConnectDatoCms?.();
     });
@@ -8336,9 +8585,58 @@ describe('AgentFrame', () => {
         currentUserId: frameProps.currentUserId,
       }).load(),
     ).toBeNull();
-    expect(mocks.surfaceProps?.connection.datoCmsError).toContain(
-      'Invalid client',
+    // The error of the sign-in is written for developers: the editor reads
+    // one plain sentence
+    expect(mocks.surfaceProps?.connection.datoCmsError).toBe(
+      'Couldn’t connect to DatoCMS.',
     );
+  });
+
+  it.each([
+    [
+      'the browser blocks the sign-in window',
+      () => {
+        mocks.openPopup.mockImplementationOnce(() => {
+          throw new RemoteMcpOAuthError('The sign-in popup was blocked.');
+        });
+      },
+      'Your browser blocked the sign-in window: allow pop-ups, then connect again.',
+    ],
+    [
+      'the editor closes the sign-in window',
+      () => {
+        const popup = { closed: false, close: vi.fn() };
+        mocks.openPopup.mockImplementationOnce(() => popup);
+        mocks.callback.mockImplementationOnce(async () => {
+          popup.closed = true;
+          throw new RemoteMcpOAuthError(
+            'The sign-in popup was closed before authorization completed',
+          );
+        });
+      },
+      'The sign-in window was closed before DatoCMS finished connecting.',
+    ],
+    [
+      'the editor denies the access',
+      () => {
+        mocks.callback.mockRejectedValueOnce(
+          new RemoteMcpOAuthError(
+            'OAuth authorization failed (access_denied)',
+            {
+              code: 'access_denied',
+            },
+          ),
+        );
+      },
+      'Access wasn’t allowed in DatoCMS.',
+    ],
+  ])('says in one plain sentence when %s', async (_case, arrange, message) => {
+    arrange();
+    render(<AgentFrame {...props()} />);
+    await act(async () => {
+      await mocks.surfaceProps?.onConnectDatoCms?.();
+    });
+    expect(mocks.surfaceProps?.connection.datoCmsError).toBe(message);
   });
 
   it('requires a fresh authorization after invalid_grant without replaying the consumed code', async () => {
@@ -8351,8 +8649,8 @@ describe('AgentFrame', () => {
       await mocks.surfaceProps?.onConnectDatoCms?.();
     });
     expect(mocks.exchange).toHaveBeenCalledOnce();
-    expect(mocks.surfaceProps?.connection.datoCmsError).toContain(
-      'Start sign-in again',
+    expect(mocks.surfaceProps?.connection.datoCmsError).toBe(
+      'This sign-in expired.',
     );
     await act(async () => {
       await mocks.surfaceProps?.onConnectDatoCms?.();
@@ -8364,21 +8662,114 @@ describe('AgentFrame', () => {
     ]);
   });
 
-  it('offers an explicit fresh-registration retry after no callback can be returned', async () => {
+  it('recovers with a plain Connect after the sign-in popup was closed', async () => {
     mocks.callback.mockRejectedValueOnce(
-      new Error('The sign-in popup was closed before authorization completed'),
+      new RemoteMcpOAuthError(
+        'The sign-in popup was closed before authorization completed',
+        { code: 'popup_closed' },
+      ),
     );
     render(<AgentFrame {...props()} />);
     await act(async () => {
       await mocks.surfaceProps?.onConnectDatoCms?.();
     });
-    expect(mocks.registerClient).toHaveBeenCalledOnce();
+    expect(mocks.surfaceProps?.connection.datoCmsError).toBe(
+      'The sign-in window was closed before DatoCMS finished connecting.',
+    );
     await act(async () => {
-      await mocks.surfaceProps?.onRestartDatoCmsConnection?.();
+      await mocks.surfaceProps?.onConnectDatoCms?.();
     });
+    // The registered client is still valid, so Connect reuses it.
     expect(mocks.openPopup).toHaveBeenCalledTimes(2);
-    expect(mocks.registerClient).toHaveBeenCalledTimes(2);
+    expect(mocks.registerClient).toHaveBeenCalledOnce();
     expect(mocks.surfaceProps?.connection.datoCmsStatus).toBe('connected');
+  });
+
+  it('reconnects with a fresh client and revokes the previous token', async () => {
+    render(<AgentFrame {...props()} />);
+    await act(async () => {
+      await mocks.surfaceProps?.onConnectDatoCms?.();
+    });
+    expect(mocks.registerClient).toHaveBeenCalledOnce();
+    mocks.exchange.mockResolvedValueOnce({
+      accessToken: 'second-token',
+      tokenType: 'Bearer',
+      obtainedAt: 3,
+    });
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(null, { status: 200 }));
+
+    act(() => {
+      mocks.surfaceProps?.onReconnectDatoCms?.();
+    });
+
+    // A fresh client means DatoCMS shows the consent screen and its access choices.
+    await waitFor(() => expect(mocks.registerClient).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(
+        fetchSpy.mock.calls.some(
+          ([url, init]) =>
+            String(url).endsWith('/oauth/revoke') &&
+            new URLSearchParams(String(init?.body)).get('token') ===
+              'opaque.bridge/token+value==',
+        ),
+      ).toBe(true),
+    );
+    expect(mocks.surfaceProps?.connection.datoCmsStatus).toBe('connected');
+  });
+
+  it('keeps the working token when a Reconnect is cancelled', async () => {
+    render(<AgentFrame {...props()} />);
+    await act(async () => {
+      await mocks.surfaceProps?.onConnectDatoCms?.();
+    });
+    mocks.callback.mockRejectedValueOnce(
+      new RemoteMcpOAuthError(
+        'OAuth authorization failed (access_denied): The resource owner or authorization server denied the request.',
+        { code: 'access_denied' },
+      ),
+    );
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(null, { status: 200 }));
+
+    await act(async () => {
+      await mocks.surfaceProps?.onReconnectDatoCms?.();
+    });
+
+    await waitFor(() => expect(mocks.registerClient).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(mocks.surfaceProps?.connection.datoCmsError).toBe(
+        'Access wasn’t allowed in DatoCMS. Your current connection is unchanged.',
+      ),
+    );
+    expect(mocks.surfaceProps?.connection.datoCmsStatus).toBe('connected');
+    expect(
+      fetchSpy.mock.calls.some(([url]) =>
+        String(url).endsWith('/oauth/revoke'),
+      ),
+    ).toBe(false);
+    const stored = Object.keys(localStorage)
+      .map((key) => localStorage.getItem(key) ?? '')
+      .join('\n');
+    expect(stored).toContain('opaque.bridge/token+value==');
+  });
+
+  it('says a denied sign-in can be retried with Connect', async () => {
+    mocks.callback.mockRejectedValueOnce(
+      new RemoteMcpOAuthError(
+        'OAuth authorization failed (access_denied): The resource owner or authorization server denied the request.',
+        { code: 'access_denied' },
+      ),
+    );
+    render(<AgentFrame {...props()} />);
+    await act(async () => {
+      await mocks.surfaceProps?.onConnectDatoCms?.();
+    });
+    expect(mocks.surfaceProps?.connection.datoCmsError).toBe(
+      'Access wasn’t allowed in DatoCMS.',
+    );
   });
 
   it.each(['unknown', 'content_view_only', 'content_only'] as const)(

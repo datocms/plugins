@@ -1,6 +1,7 @@
-import { Dropdown, DropdownMenu, DropdownOption } from 'datocms-react-ui';
+import { Dropdown } from 'datocms-react-ui/Dropdown';
+import ButtonTrigger from 'datocms-react-ui/Dropdown/triggers/ButtonTrigger';
+import { BoundedLabel } from '../../../../../components/BoundedLabel';
 import type { Frontend } from '../../../../../types';
-import styles from './styles.module.css';
 
 type Props = {
   frontends: Frontend[];
@@ -8,6 +9,11 @@ type Props = {
   onChange: (frontend: Frontend) => void;
 };
 
+/**
+ * The menu of the frontends with visual editing, at the start of the bar,
+ * before the address: the trigger shows the name of the frontend of the
+ * preview, and a pick loads the other one.
+ */
 export function FrontendSelector({
   frontends,
   currentFrontend,
@@ -15,23 +21,23 @@ export function FrontendSelector({
 }: Props) {
   return (
     <Dropdown
-      renderTrigger={({ onClick }) => (
-        <button type="button" onClick={onClick} className={styles.trigger}>
-          <span className={styles.label}>{currentFrontend.name}</span>
-        </button>
-      )}
+      triggerComponent={ButtonTrigger}
+      tone="ghost"
+      // A long frontend name stops at a short width, so the address keeps
+      // its width
+      label={<BoundedLabel>{currentFrontend.name}</BoundedLabel>}
     >
-      <DropdownMenu>
+      <Dropdown.Menu>
         {frontends.map((frontend) => (
-          <DropdownOption
+          <Dropdown.Option
             key={frontend.name}
-            onClick={() => onChange(frontend)}
             active={frontend.name === currentFrontend.name}
+            onPick={() => onChange(frontend)}
           >
             {frontend.name}
-          </DropdownOption>
+          </Dropdown.Option>
         ))}
-      </DropdownMenu>
+      </Dropdown.Menu>
     </Dropdown>
   );
 }

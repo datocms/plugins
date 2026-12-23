@@ -1,7 +1,7 @@
 {
   "name": "datocms-plugin-inverse-relationships",
   "homepage": "https://github.com/datocms/plugins/tree/master/inverse-relationships#readme",
-  "version": "0.1.12",
+  "version": "5.1.0",
   "description": "A simple plugin that displays inverse relationships on a record's page",
   "author": "DatoCMS <support@datocms.com>",
   "license": "ISC",
@@ -77,8 +77,9 @@
   },
   "dependencies": {
     "@datocms/cma-client-browser": "^6.1.0",
-    "datocms-plugin-sdk": "^2.3.0",
-    "datocms-react-ui": "^2.2.4",
+    "datocms-plugin-sdk": "^3.0.0",
+    "datocms-react-ui": "^3.4.0",
+    "lucide-react": "^1.74.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4"
   },
@@ -94,11 +95,8 @@
   "engines": {
     "node": ">=20"
   },
-  "overrides": {
-    "datocms-react-ui": {
-      "react-intersection-observer": "^9.16.0",
-      "react": "$react",
-      "react-dom": "$react-dom"
-    }
+  "allowScripts": {
+    "esbuild": true,
+    "fsevents": true
   }
 }

@@ -1,7 +1,10 @@
 import type { RenderManualFieldExtensionConfigScreenCtx } from 'datocms-plugin-sdk';
-import type { ReactNode } from 'react';
+import Callout from 'datocms-react-ui/Callout';
+import Link from 'datocms-react-ui/Link';
+import { pluginSettingsPath } from '../../lib/fieldValue';
 import {
   getActiveStores,
+  isPluginConfigured,
   normalizePluginParameters,
   resolveFieldStore,
 } from '../../lib/parameters';
@@ -10,17 +13,18 @@ import type {
   PluginParametersV3,
   StoreConnection,
 } from '../../types';
-import { Button } from '../../ui/Button';
-import Callout from '../shared/Callout';
+import { SETTINGS_LINK_LABEL } from '../field/Notices';
 import { changesSinceSaved, NO_CHANGES, type SavedChanges } from './changes';
 import {
   CARDINALITY_CHANGE_NOTICE,
   EXAMPLE_SHOP_PLACEHOLDER,
   FORMAT_CHANGE_NOTICE,
   LEGACY_NOTICE,
+  LEGACY_NOTICE_TITLE,
   REPAIR_NOTICE,
   storeChangeNotice,
   UNSUPPORTED_NOTICE,
+  UNSUPPORTED_NOTICE_TITLE,
 } from './copy';
 import {
   withCardinality,
@@ -30,7 +34,6 @@ import {
   withSnapshot,
   withStore,
 } from './draft';
-import styles from './FieldSettings.module.css';
 import {
   controlErrors,
   type ErrorPlacement,
@@ -40,6 +43,7 @@ import {
   type VisibleControls,
   visibleControls,
 } from './errors';
+import { CalloutWithAction } from './notices';
 import ScopeSection from './ScopeSection';
 import StoredValueExample from './StoredValueExample';
 import StoreField from './StoreField';
@@ -56,7 +60,10 @@ type Ctx = RenderManualFieldExtensionConfigScreenCtx;
 
 type Props = { ctx: Ctx; fieldType: FieldType };
 
-/** The per-field settings for a string or JSON field. */
+/**
+ * The per-field settings for a string or JSON field: a plain stack of fields
+ * inside the host's box, which draws the title and Save.
+ */
 export default function FieldSettings({ ctx, fieldType }: Props) {
   const config = useFieldConfig(ctx, fieldType);
   const { params } = config.draft;
@@ -77,14 +84,25 @@ export default function FieldSettings({ ctx, fieldType }: Props) {
   };
   const allErrors = readErrors(ctx.errors);
   const errors = controlErrors(allErrors, placement);
+  const settingsPath = pluginSettingsPath({
+    pluginId: ctx.plugin.id,
+    environment: ctx.environment,
+    isEnvironmentPrimary: ctx.isEnvironmentPrimary,
+  });
+  const pluginConfigured = isPluginConfigured(plugin);
 
   return (
-    <div className={styles.form}>
+    <>
       <Notices
         config={config}
-        fieldType={fieldType}
         stray={strayErrors(allErrors, visible, placement)}
       />
+      {!pluginConfigured && (
+        <Callout>
+          No Shopify store is connected yet.{' '}
+          <Link to={settingsPath}>{SETTINGS_LINK_LABEL}</Link> to connect one.
+        </Callout>
+      )}
       <ValueSettings
         config={config}
         fieldType={fieldType}
@@ -101,6 +119,8 @@ export default function FieldSettings({ ctx, fieldType }: Props) {
         visible={visible}
         errors={errors}
         changes={changes}
+        pluginConfigured={pluginConfigured}
+        settingsPath={settingsPath}
       />
       <StoredValueExample
         fieldType={fieldType}
@@ -109,70 +129,48 @@ export default function FieldSettings({ ctx, fieldType }: Props) {
           store?.shopDomain ?? params.shopDomain ?? EXAMPLE_SHOP_PLACEHOLDER
         }
       />
-    </div>
+    </>
   );
 }
 
-/**
- * A control and the warning that belongs to it. The wrapper is always there,
- * so the control keeps its focus when the warning appears.
- */
-function WithNotice({
-  notice,
-  children,
-}: {
-  notice: string | null;
-  children: ReactNode;
-}) {
-  return (
-    <div className={styles.group}>
-      {children}
-      {notice && (
-        <Callout tone="warning" role="status">
-          {notice}
-        </Callout>
-      )}
-    </div>
-  );
+/** The validation errors have no period: here they are sentences. */
+function asSentence(message: string): string {
+  return message.endsWith('.') ? message : `${message}.`;
 }
 
 /** Notices about the saved settings, plus errors no visible control can show. */
 function Notices({
   config,
-  fieldType,
   stray,
 }: {
   config: FieldConfigState;
-  fieldType: FieldType;
   stray: string[];
 }) {
   return (
     <>
       {config.isUnsupported && (
-        <Callout tone="warning" role="status">
+        <Callout tone="warning" title={UNSUPPORTED_NOTICE_TITLE}>
           {UNSUPPORTED_NOTICE}
         </Callout>
       )}
       {config.isLegacy && (
-        <Callout tone="neutral">{LEGACY_NOTICE[fieldType]}</Callout>
+        <Callout title={LEGACY_NOTICE_TITLE}>{LEGACY_NOTICE}</Callout>
       )}
       {stray.length > 0 && (
-        <Callout
+        <CalloutWithAction
           tone="danger"
-          role="alert"
-          actions={
-            config.needsRepair ? (
-              <Button buttonSize="xxs" onClick={config.repair}>
-                Use these settings
-              </Button>
-            ) : undefined
+          title="These settings aren't valid"
+          action={
+            config.needsRepair
+              ? { label: 'Use these settings', onClick: config.repair }
+              : undefined
           }
         >
-          {stray.map((message) => (
-            <p key={message}>{message}</p>
-          ))}
-          {config.needsRepair && <p>{REPAIR_NOTICE}</p>}
-        </Callout>
+          {[
+            ...stray.map(asSentence),
+            ...(config.needsRepair ? [REPAIR_NOTICE] : []),
+          ].join(' ')}
+        </CalloutWithAction>
       )}
     </>
   );
@@ -194,7 +192,7 @@ function ValueSettings({
   errors,
   changes,
 }: SectionProps) {
-  const { params } = config.draft;
+  const { params, limits } = config.draft;
   const { update } = config;
   return (
     <>
@@ -203,49 +201,23 @@ function ValueSettings({
         error={errors.kind}
         onChange={(kind) => update((p) => withKind(p, kind, fieldType))}
       />
-      <WithNotice notice={changes.format ? FORMAT_CHANGE_NOTICE : null}>
-        <FormatField
-          fieldType={fieldType}
-          format={params.format}
-          error={errors.format}
-          onChange={(format) => update((p) => withFormat(p, format, fieldType))}
-        />
-      </WithNotice>
+      <FormatField
+        fieldType={fieldType}
+        format={params.format}
+        error={errors.format}
+        notice={changes.format ? FORMAT_CHANGE_NOTICE : null}
+        onChange={(format) => update((p) => withFormat(p, format, fieldType))}
+      />
       {visible.cardinality && (
-        <ReferenceOptions
-          config={config}
-          fieldType={fieldType}
-          visible={visible}
-          errors={errors}
-          changes={changes}
-        />
-      )}
-    </>
-  );
-}
-
-/** 3–4: how many items and the display snapshot (reference documents only). */
-function ReferenceOptions({
-  config,
-  fieldType,
-  visible,
-  errors,
-  changes,
-}: SectionProps) {
-  const { params, limits } = config.draft;
-  return (
-    <>
-      <WithNotice
-        notice={changes.cardinality ? CARDINALITY_CHANGE_NOTICE : null}
-      >
         <CardinalityField
           params={params}
           error={errors.cardinality}
+          notice={changes.cardinality ? CARDINALITY_CHANGE_NOTICE : null}
           onChange={(cardinality) =>
-            config.update((p) => withCardinality(p, cardinality, fieldType))
+            update((p) => withCardinality(p, cardinality, fieldType))
           }
         />
-      </WithNotice>
+      )}
       {visible.limits && (
         <LimitsFields
           limits={limits}
@@ -258,12 +230,27 @@ function ReferenceOptions({
           value={params.snapshot}
           error={errors.snapshot}
           onChange={(snapshot) =>
-            config.update((p) => withSnapshot(p, snapshot, fieldType))
+            update((p) => withSnapshot(p, snapshot, fieldType))
           }
         />
       )}
     </>
   );
+}
+
+/**
+ * The store the field points to, or pointed to when it was saved, when the
+ * plugin settings no longer have it; else null.
+ */
+function removedStoreDomain(
+  plugin: PluginParametersV3,
+  current: string | undefined,
+  saved: string | undefined,
+): string | null {
+  for (const domain of [current, saved]) {
+    if (domain && !resolveFieldStore(plugin, domain)) return domain;
+  }
+  return null;
 }
 
 /** 5–6: the store (with several) and the limits on what editors see. */
@@ -276,43 +263,54 @@ function StoreSettings({
   visible,
   errors,
   changes,
+  pluginConfigured,
+  settingsPath,
 }: SectionProps & {
   plugin: PluginParametersV3;
   stores: StoreConnection[];
   store: StoreConnection | null;
+  pluginConfigured: boolean;
+  settingsPath: string;
 }) {
   const { params } = config.draft;
   const { update } = config;
-  const notice = changes.previousStore
-    ? storeChangeNotice(changes.previousStore)
-    : null;
   return (
     <>
       {visible.store && (
-        <WithNotice notice={notice}>
-          <StoreField
-            stores={stores}
-            store={store}
-            shopDomain={params.shopDomain}
-            error={errors.shopDomain}
-            onChange={(domain) =>
-              update((p) =>
-                withStore(
-                  p,
-                  domain,
-                  fieldType,
-                  resolveFieldStore(plugin, p.shopDomain)?.shopDomain,
-                ),
-              )
-            }
-          />
-        </WithNotice>
+        <StoreField
+          stores={stores}
+          store={store}
+          shopDomain={params.shopDomain}
+          removedDomain={removedStoreDomain(
+            plugin,
+            params.shopDomain,
+            config.saved?.shopDomain,
+          )}
+          error={errors.shopDomain}
+          notice={
+            changes.previousStore
+              ? storeChangeNotice(changes.previousStore)
+              : null
+          }
+          onChange={(domain) =>
+            update((p) =>
+              withStore(
+                p,
+                domain,
+                fieldType,
+                resolveFieldStore(plugin, p.shopDomain)?.shopDomain,
+              ),
+            )
+          }
+        />
       )}
       {visible.scope && (
         <ScopeSection
           kind={params.kind}
           scope={params.scope}
           store={store}
+          pluginConfigured={pluginConfigured}
+          settingsPath={settingsPath}
           error={errors.scope}
           onChange={(patch) => update((p) => withScope(p, patch, fieldType))}
         />

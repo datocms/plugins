@@ -120,6 +120,9 @@ function pageTotal(
   return total;
 }
 
+/** Leaves out records in draft status (never published, or unpublished). */
+export const PUBLISHED_FIELDS = { _status: { neq: 'draft' } };
+
 /**
  * Reads one bounded page at a time, in ID order; never silently treats a
  * truncated response as complete.
@@ -138,6 +141,7 @@ export async function* readRecords(
   client: Pick<Client, 'items'>,
   modelId: string,
   signal?: AbortSignal,
+  excludeUnpublished = false,
 ): AsyncGenerator<NestedRecord> {
   const seen = new Set<string>();
   let offset = 0;
@@ -157,7 +161,9 @@ export async function* readRecords(
       client.items.rawList({
         nested: true,
         version: 'current',
-        filter: { type: modelId },
+        filter: excludeUnpublished
+          ? { type: modelId, fields: PUBLISHED_FIELDS }
+          : { type: modelId },
         order_by: 'id_ASC',
         page: { offset, limit: RECORDS_PAGE_SIZE },
       }),
@@ -214,38 +220,10 @@ type RawRecordInput = {
   attributes: Record<string, unknown>;
 };
 
-function textValue(value: unknown): string | undefined {
-  if (typeof value === 'string' && value.trim()) return value.trim();
-  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
-  return undefined;
-}
-
 /** Accepts raw CMA records and the SDK's awaited formValuesToItem result. */
 export function toRecordInput(
   raw: RawRecordInput,
   model: ContentModel,
-  locale?: string,
 ): RecordInput {
-  const titleField = model.fields.find(
-    (field) => field.id === model.titleFieldId,
-  );
-  const rawTitle = titleField ? raw.attributes[titleField.apiKey] : undefined;
-  let title = textValue(rawTitle);
-  if (
-    titleField?.localized &&
-    rawTitle &&
-    typeof rawTitle === 'object' &&
-    !Array.isArray(rawTitle)
-  ) {
-    const titles = rawTitle as Record<string, unknown>;
-    title =
-      (locale ? textValue(titles[locale]) : undefined) ??
-      Object.values(titles).map(textValue).find(Boolean);
-  }
-  return {
-    id: raw.id,
-    modelId: model.id,
-    title: title ?? (raw.id ? `${model.name} ${raw.id}` : `New ${model.name}`),
-    values: raw.attributes,
-  };
+  return { id: raw.id, modelId: model.id, values: raw.attributes };
 }

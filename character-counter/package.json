@@ -1,13 +1,13 @@
 {
   "name": "datocms-plugin-character-counter",
   "homepage": "https://github.com/datocms/plugins/tree/master/character-counter#readme",
-  "version": "0.2.4",
+  "version": "5.1.0",
   "author": "DatoCMS <support@datocms.com>",
   "license": "ISC",
   "description": "Show a character counter on fields with validations on length",
   "datoCmsPlugin": {
     "title": "Character counter",
-    "previewImage": "docs/demo.mp4",
+    "previewImage": "docs/preview.mp4",
     "coverImage": "docs/cover.png",
     "entryPoint": "dist/index.html"
   },
@@ -21,8 +21,8 @@
   ],
   "type": "module",
   "dependencies": {
-    "datocms-plugin-sdk": "^2.2.2",
-    "datocms-react-ui": "^2.2.4",
+    "datocms-plugin-sdk": "^3.0.0",
+    "datocms-react-ui": "^3.4.0",
     "datocms-structured-text-slate-utils": "^6.0.1",
     "lodash-es": "^4.17.23",
     "react": "^19.2.4",
@@ -47,11 +47,8 @@
     "vite": "^7.3.1",
     "vitest": "^4.1.2"
   },
-  "overrides": {
-    "datocms-react-ui": {
-      "react-intersection-observer": "^9.16.0",
-      "react": "$react",
-      "react-dom": "$react-dom"
-    }
+  "allowScripts": {
+    "esbuild": true,
+    "fsevents": true
   }
 }

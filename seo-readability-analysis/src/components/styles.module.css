@@ -1,0 +1,86 @@
+/* The editor is one field of the form, framed like its inputs: the border
+   and the radius of a field box, no shadow. It holds fields of its own, so
+   its inside stays the page and the inputs in it keep their contrast. The
+   tabs give the space inside: their row spans the box, and their content
+   has the inset of the tabs on every side. */
+.box {
+  border: 1px solid var(--color--border);
+  border-radius: var(--radius-s);
+}
+
+/* The end of the row of tabs: what runs, and the reload. The negative margin
+   puts the text of the ghost button on the right edge of the content, the
+   same distance from the border of the box as the first tab */
+.status {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-m);
+  margin-right: -0.8em;
+}
+
+.statusText {
+  color: var(--color--ink-subtle);
+  white-space: nowrap;
+}
+
+/* A block of results between two fields */
+.block {
+  margin-bottom: var(--form-field-gap);
+}
+
+.block:last-child {
+  margin-bottom: 0;
+}
+
+.relatedTitle {
+  margin: 0 0 var(--spacing-s);
+  font-weight: var(--font-weight-strong);
+}
+
+.results {
+  display: grid;
+  gap: var(--spacing-m);
+}
+
+/* The sentence of a result is the HTML of Yoast: the name of the check,
+   which links to its explanation, then the result and a link to fix it */
+.resultText {
+  margin: 0;
+}
+
+.resultText a {
+  color: var(--color--ink-link);
+}
+
+/* The name of the check leads the sentence, in the ink of the text */
+.resultText > a:first-child {
+  font-weight: var(--font-weight-strong);
+  color: var(--color--ink);
+  text-decoration: none;
+}
+
+.resultText > a:first-child:hover {
+  text-decoration: underline;
+}
+
+/* The sentences of the text that the result is about */
+.marks {
+  display: grid;
+  gap: var(--spacing-m);
+}
+
+.mark {
+  margin: 0;
+}
+
+.mark * {
+  font-weight: var(--font-weight-regular);
+  font-style: normal;
+}
+
+/* Yoast marks the passages with its own global class */
+.markWithHighlights :global(.yoast-text-mark) {
+  padding: 0 calc(var(--spacing-s) / 2);
+  border-radius: var(--radius-xs);
+  background: var(--color--highlight--surface);
+}

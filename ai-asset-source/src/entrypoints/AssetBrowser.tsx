@@ -1,24 +1,51 @@
 import type { RenderAssetSourceCtx } from 'datocms-plugin-sdk';
-import { Button, Spinner, useCtx } from 'datocms-react-ui';
+import { useRegisterActions } from 'datocms-react-ui/Actions';
+import BlankSlate from 'datocms-react-ui/BlankSlate';
+import Button from 'datocms-react-ui/Button';
+import Callout from 'datocms-react-ui/Callout';
+import { useCtx } from 'datocms-react-ui/Canvas';
+import { Dropdown } from 'datocms-react-ui/Dropdown';
+import ButtonTrigger from 'datocms-react-ui/Dropdown/triggers/ButtonTrigger';
+import FieldWrapper from 'datocms-react-ui/FieldWrapper';
+import Link from 'datocms-react-ui/Link';
+import MediaCard from 'datocms-react-ui/MediaCard';
+import type { Message } from 'datocms-react-ui/Message';
+import SegmentedControl from 'datocms-react-ui/SegmentedControl';
+import Spinner from 'datocms-react-ui/Spinner';
+import TextareaInput from 'datocms-react-ui/TextareaInput';
 import {
-  type ChangeEvent,
-  type CSSProperties,
   type FormEvent,
+  type ReactElement,
+  type ReactNode,
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useReducer,
+  useRef,
   useState,
 } from 'react';
 import Cell from '../components/Cell';
+import {
+  ImageIcon,
+  LandscapeRatioIcon,
+  PortraitRatioIcon,
+  SquareRatioIcon,
+} from '../icons';
 import type { ConfigParameters } from '../types';
+import { abortable } from '../utils/abortable';
+import { selectImages } from '../utils/assetSelection';
 import {
   getDefaultModelForProvider,
   getInitialProvider,
   getProviderApiKey,
   normalizeConfigParameters,
 } from '../utils/config';
+import {
+  getSelectedImages,
+  imageBrowserReducer,
+  initialImageBrowserState,
+  MAX_REQUESTS,
+} from '../utils/imageBrowserState';
 import {
   generateImages,
   getProviderCapabilities,
@@ -28,13 +55,12 @@ import {
 import {
   aspectRatioOptions,
   getDefaultImageSize,
+  providerBillingUrls,
+  providerOptions,
   supportsOutputControls,
   variationOptions,
 } from '../utils/imageService/catalog';
-import {
-  createFailedGenerationBatch,
-  readProviderErrorDetails,
-} from '../utils/imageService/shared';
+import { readProviderErrorDetails } from '../utils/imageService/shared';
 import type {
   AspectRatio,
   GenerationStatus,
@@ -42,45 +68,34 @@ import type {
   NormalizedGenerationBatch,
   VariationCount,
 } from '../utils/imageService/types';
-import { abortable } from '../utils/abortable';
-import { selectImages } from '../utils/assetSelection';
-import {
-  getSelectedImages,
-  imageBrowserReducer,
-  initialImageBrowserState,
-} from '../utils/imageBrowserState';
 import s from './styles.module.css';
 
 const MISSING_PROVIDER_KEY_MESSAGE =
   'Add a provider API key in plugin settings before generating images.';
 const MISSING_PROVIDER_MODEL_MESSAGE =
   'Select a model in plugin settings before generating images.';
-const MISSING_PROMPT_MESSAGE = 'Enter a prompt before generating images.';
+const MISSING_PROMPT_MESSAGE = 'Describe the image first.';
+/** The action of Generate, with its keys (Cmd/Ctrl+Enter). */
+const GENERATE_ACTION_ID = 'aiAssetSource.generate';
 const REQUEST_TIMEOUT_MINUTES = 10;
 const REQUEST_TIMEOUT_MS = REQUEST_TIMEOUT_MINUTES * 60_000;
-const REQUEST_TIMEOUT_MESSAGE = `The request timed out after ${REQUEST_TIMEOUT_MINUTES} minutes. Provider processing may still complete and incur charges. Check provider usage before trying again.`;
-const GENERATION_DURATION_WARNING = 'Images can take 5-10 minutes to generate.';
-const REQUEST_CANCELLED_MESSAGE =
-  'Request cancelled. The provider may still complete processing and charge for it.';
-const GENERATING_LABEL = 'Generating…';
-const SENDING_REQUEST_LABEL = 'Sending request…';
-const WAITING_FOR_IMAGES_LABEL = 'Waiting for images…';
-const STILL_WAITING_LABEL =
-  'Still waiting. Large requests can take several minutes.';
-const INLINE_SPINNER_STYLE: CSSProperties = {
-  marginLeft: 0,
-  transform: 'none',
+const REQUEST_TIMEOUT_TITLE = `No images after ${REQUEST_TIMEOUT_MINUTES} minutes`;
+const aspectRatioIcons: Record<AspectRatio, ReactNode> = {
+  '1:1': <SquareRatioIcon />,
+  '2:3': <PortraitRatioIcon />,
+  '3:2': <LandscapeRatioIcon />,
 };
-
-const shapePreviewClassNames: Record<AspectRatio, string> = {
-  '1:1': s.shapePreviewSquare,
-  '2:3': s.shapePreviewPortrait,
-  '3:2': s.shapePreviewLandscape,
-};
+// Each ratio shows its shape and its name
+const aspectRatioSegments = aspectRatioOptions.map(({ value, label }) => ({
+  value,
+  label,
+  icon: aspectRatioIcons[value],
+}));
 
 type UserFeedback = {
-  kind: 'error' | 'notice';
-  message: string;
+  tone: 'danger' | 'warning';
+  title: Message;
+  body: ReactNode;
 };
 
 type AbortReason = 'cancel' | 'timeout';
@@ -90,6 +105,7 @@ type ActiveGenerationRequest = {
   startedAtMs: number;
   elapsedSeconds: number;
   timeoutMs: number;
+  imageCount: number;
 };
 
 type RequestLogContext = {
@@ -112,7 +128,6 @@ const AssetBrowser = () => {
   const mountedRef = useRef(true);
   const handoffLockRef = useRef(false);
   const sentIdsRef = useRef(new Set<string>());
-  const rootRef = useRef<HTMLDivElement | null>(null);
   const activeControllerRef = useRef<AbortController | null>(null);
   const abortReasonRef = useRef<AbortReason | null>(null);
   const activeRequestLogContextRef = useRef<RequestLogContext | null>(null);
@@ -136,6 +151,7 @@ const AssetBrowser = () => {
   }, [parameters]);
 
   const [prompt, setPrompt] = useState('');
+  const [promptError, setPromptError] = useState<string | null>(null);
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>('1:1');
   const [variationCount, setVariationCount] = useState<VariationCount>(1);
   const [browserState, dispatch] = useReducer(
@@ -158,6 +174,7 @@ const AssetBrowser = () => {
     () => supportsOutputControls(provider, model),
     [model, provider],
   );
+  const providerLabel = getProviderLabel(provider);
   const hasProviderApiKey = Boolean(providerApiKey);
   const hasProviderModel = Boolean(model.trim());
   const isSubmitting = status === 'submitted';
@@ -165,6 +182,12 @@ const AssetBrowser = () => {
   const selectedImages = useMemo(
     () => getSelectedImages(browserState),
     [browserState],
+  );
+  const hasSelectableImages = requests.some((request) =>
+    request.images.some(
+      (image) =>
+        image.kind === 'success' && !browserState.sentIds.has(image.id),
+    ),
   );
 
   useEffect(() => {
@@ -183,34 +206,17 @@ const AssetBrowser = () => {
   useEffect(() => {
     if (historyId && browserState.evictedSelectedCount > 0) {
       setFeedbackMessage({
-        kind: 'notice',
-        message: `${browserState.evictedSelectedCount} selected images left the recent history. Upload selected images before generating more.`,
+        tone: 'warning',
+        title: {
+          id: 'aiAssetSource.evicted',
+          values: { count: browserState.evictedSelectedCount },
+        },
+        body: `Only the images of your last ${MAX_REQUESTS} generations are kept. Add the ones you want before you generate more.`,
       });
     }
   }, [historyId, browserState.evictedSelectedCount]);
 
   const totalSelectedCount = selectedImages.length;
-
-  // Keep the modal height aligned with async content such as generated images.
-  useEffect(() => {
-    if (!rootRef.current) {
-      return;
-    }
-
-    const observer = new ResizeObserver(() => {
-      ctx.updateHeight();
-    });
-
-    observer.observe(rootRef.current);
-
-    return () => {
-      observer.disconnect();
-    };
-  }, [ctx]);
-
-  useEffect(() => {
-    ctx.updateHeight();
-  }, [ctx]);
 
   const activeRequestId = activeRequest?.requestId;
   useEffect(() => {
@@ -311,27 +317,42 @@ const AssetBrowser = () => {
       ),
     [normalizedRequest.model, normalizedRequest.prompt, providerApiKey],
   );
-  const canSubmit = !submitValidationError && !isSubmitting;
-
-  const handlePromptChange = useCallback(
-    (event: ChangeEvent<HTMLInputElement>) => {
-      setPrompt(event.target.value);
-      setFeedbackMessage(null);
-    },
-    [],
-  );
-
-  const handleAspectRatioChange = useCallback((nextValue: AspectRatio) => {
-    setAspectRatio(nextValue);
-  }, []);
-
-  const handleVariationChange = useCallback((nextValue: VariationCount) => {
-    setVariationCount(nextValue);
+  const handlePromptChange = useCallback((next: string | null) => {
+    setPrompt(next ?? '');
+    setPromptError(null);
+    setFeedbackMessage(null);
   }, []);
 
   const toggleImageSelected = useCallback((imageId: string) => {
     dispatch({ type: 'toggle', id: imageId });
   }, []);
+
+  // A preview that fails takes its image out of the grid. When the newest
+  // request loses an image this way, the message counts it with the images
+  // that weren't created. The count comes from the state, so previews that
+  // fail together are all counted.
+  const newestRequest = requests[0];
+  const newestCountRef = useRef<{ id: string; count: number } | null>(null);
+  useEffect(() => {
+    if (!newestRequest) {
+      return;
+    }
+
+    const count = countGeneratedImages(newestRequest);
+    const previous = newestCountRef.current;
+    newestCountRef.current = { id: newestRequest.id, count };
+    if (previous?.id !== newestRequest.id || count >= previous.count) {
+      return;
+    }
+
+    const feedback = describeMissingImages(
+      newestRequest.request.variationCount,
+      count,
+    );
+    if (feedback) {
+      setFeedbackMessage(feedback);
+    }
+  }, [newestRequest]);
 
   const handleUploadSelected = useCallback(() => {
     if (!selectedImages.length || handoffLockRef.current) return;
@@ -352,24 +373,28 @@ const AssetBrowser = () => {
           if (!mountedRef.current) return;
           dispatch({ type: 'rejected', id });
           setFeedbackMessage({
-            kind: 'error',
-            message:
-              'An image could not be sent to the Media Area. Check its upload queue before retrying.',
+            tone: 'danger',
+            title: "An image couldn't be added to the Media Area",
+            body: "It's selected again, so you can try again.",
           });
         },
       );
       dispatch({ type: 'sent', ids: result.sent });
       if (result.failed.length) {
         setFeedbackMessage({
-          kind: 'error',
-          message: `${result.failed.length} images could not be sent to the Media Area. They remain selected.`,
+          tone: 'danger',
+          title: {
+            id: 'aiAssetSource.uploadFailed',
+            values: { count: result.failed.length },
+          },
+          body: 'Your selection is kept, so you can try again.',
         });
       }
     } catch {
       setFeedbackMessage({
-        kind: 'error',
-        message:
-          'This selection exceeds the asset source memory limit. Select fewer images before uploading.',
+        tone: 'danger',
+        title: 'Too many images to add at once',
+        body: 'Select fewer and try again.',
       });
     } finally {
       handoffLockRef.current = false;
@@ -385,6 +410,7 @@ const AssetBrowser = () => {
     activeControllerRef.current.abort();
   }, []);
 
+  // A request that made no image shows only its Callout: it adds no cards
   const handleRequestFailure = useCallback(
     (
       error: unknown,
@@ -398,25 +424,25 @@ const AssetBrowser = () => {
         logAbortedRequest(requestLogContext, durationMs, reason);
 
         if (reason === 'timeout') {
-          dispatch({
-            type: 'add',
-            batch: createFailedGenerationBatch(
-              normalizedRequest,
-              new Date().toISOString(),
-              REQUEST_TIMEOUT_MESSAGE,
-            ),
-          });
+          const nextStep =
+            requestLogContext.variationCount > 1
+              ? 'Try again, or ask for fewer images.'
+              : 'Try again.';
           setFeedbackMessage({
-            kind: 'error',
-            message: REQUEST_TIMEOUT_MESSAGE,
+            tone: 'danger',
+            title: REQUEST_TIMEOUT_TITLE,
+            body: `It was stopped, and ${providerLabel} may still charge for it. ${nextStep}`,
           });
           setStatus('error');
           return;
         }
 
-        setFeedbackMessage({
-          kind: 'notice',
-          message: REQUEST_CANCELLED_MESSAGE,
+        ctx.customToast({
+          type: 'warning',
+          message: `Stopped. ${providerLabel} may still charge for ${
+            requestLogContext.variationCount === 1 ? 'the image' : 'the images'
+          }.`,
+          dismissAfterTimeout: true,
         });
         setStatus('idle');
         return;
@@ -433,21 +459,18 @@ const AssetBrowser = () => {
         ...errorLogDetails,
       });
 
-      dispatch({
-        type: 'add',
-        batch: createFailedGenerationBatch(
-          normalizedRequest,
-          new Date().toISOString(),
+      setFeedbackMessage(
+        describeFailure(
+          ctx,
+          provider,
+          requestLogContext.variationCount,
+          details.status,
           nextErrorMessage,
         ),
-      });
-      setFeedbackMessage({
-        kind: 'error',
-        message: nextErrorMessage,
-      });
+      );
       setStatus('error');
     },
-    [normalizedRequest, provider],
+    [ctx, provider, providerLabel],
   );
 
   const createRequestTimeout = useCallback(
@@ -491,6 +514,15 @@ const AssetBrowser = () => {
     [],
   );
 
+  // A missing prompt is the error of the prompt field. With a missing key or
+  // model, the form doesn't show.
+  const showValidationError = useCallback((message: string) => {
+    if (message === MISSING_PROMPT_MESSAGE) {
+      setPromptError(message);
+    }
+    setStatus('error');
+  }, []);
+
   const handleSubmit = useCallback(
     async (event?: FormEvent) => {
       event?.preventDefault();
@@ -503,11 +535,7 @@ const AssetBrowser = () => {
       );
 
       if (validationError) {
-        setFeedbackMessage({
-          kind: 'error',
-          message: validationError,
-        });
-        setStatus('error');
+        showValidationError(validationError);
         return;
       }
 
@@ -531,6 +559,7 @@ const AssetBrowser = () => {
         startedAtMs,
         elapsedSeconds: 0,
         timeoutMs: REQUEST_TIMEOUT_MS,
+        imageCount: normalizedRequest.variationCount,
       });
 
       console.info('[asset-source] request started', requestLogContext);
@@ -552,17 +581,22 @@ const AssetBrowser = () => {
 
         if (!canUpdateRequest(controller)) return;
 
+        // A provider can send more images than asked. They show with no
+        // message (past the memory limit, only the first ones): nothing that
+        // the editor asked for is missing. A request that made no image adds
+        // nothing to the history.
+        const createdCount = countGeneratedImages(result);
         console.info('[asset-source] request completed', {
           ...withRequestDuration(requestLogContext, durationMs),
-          imageCount: countGeneratedImages(result),
+          imageCount: createdCount,
+          warnings: result.warnings,
         });
-        dispatch({ type: 'add', batch: result });
-        if (result.warnings?.length) {
-          setFeedbackMessage({
-            kind: 'notice',
-            message: result.warnings.join(' '),
-          });
+        if (createdCount > 0) {
+          dispatch({ type: 'add', batch: result });
         }
+        setFeedbackMessage(
+          describeMissingImages(normalizedRequest.variationCount, createdCount),
+        );
         setStatus('completed');
       } catch (error) {
         const durationMs = Date.now() - startedAtMs;
@@ -576,6 +610,7 @@ const AssetBrowser = () => {
     [
       normalizedRequest,
       providerApiKey,
+      showValidationError,
       handleRequestFailure,
       createRequestTimeout,
       finishRequest,
@@ -583,212 +618,514 @@ const AssetBrowser = () => {
     ],
   );
 
+  // Cmd/Ctrl+Enter generates, also from the prompt, where Enter adds a line
+  // break. The Generate button shows the keys in its tooltip.
+  useRegisterActions([
+    {
+      id: GENERATE_ACTION_ID,
+      name: 'Generate',
+      shortcut: { key: 'enter', mod: true, runWithInputFocus: true },
+      applicable: () => hasProviderApiKey && hasProviderModel,
+      run: () => {
+        void handleSubmit();
+      },
+    },
+  ]);
+
+  if (!hasProviderApiKey || !hasProviderModel) {
+    return (
+      <SetupBlankSlate
+        ctx={ctx}
+        task={
+          hasProviderApiKey
+            ? 'pick an image model'
+            : 'add an OpenAI or Google API key'
+        }
+      />
+    );
+  }
+
+  const hasGrid = hasRequests || Boolean(activeRequest);
+  const showsResultsBar = Boolean(activeRequest) || hasSelectableImages;
+
   return (
-    <div className={`image-generator-theme ${s.page}`} ref={rootRef}>
-      {!hasProviderApiKey && (
-        <div className={s.message} role="status">
-          {MISSING_PROVIDER_KEY_MESSAGE}
-        </div>
-      )}
+    <div className={s.page}>
+      <form onSubmit={handleSubmit}>
+        <FieldWrapper
+          label="Describe the image"
+          error={promptError ?? undefined}
+        >
+          <TextareaInput
+            value={prompt}
+            onChange={handlePromptChange}
+            placeholder="High-quality photo of a monkey astronaut"
+            maxRows={6}
+          />
+        </FieldWrapper>
 
-      {hasProviderApiKey && !hasProviderModel && (
-        <div className={s.message} role="status">
-          {MISSING_PROVIDER_MODEL_MESSAGE}
-        </div>
-      )}
-
-      <div className={s.panel}>
-        <form className={s.generatorForm} onSubmit={handleSubmit}>
-          <div className={s.promptRow}>
-            <input
-              id="prompt"
-              name="prompt"
-              type="text"
-              aria-label="Prompt"
-              className={s.promptInput}
-              placeholder="Start with a detailed description, like &quot;High-quality photo of a monkey astronaut...&quot;"
-              value={prompt}
-              onChange={handlePromptChange}
-            />
-
-            <Button
-              buttonType="primary"
-              type="submit"
-              className={s.generateButton}
-              disabled={!canSubmit}
+        {/* The options of the image at the left, the actions at the right */}
+        <div className={s.options}>
+          <SegmentedControl
+            ariaLabel="Image ratio"
+            options={aspectRatioSegments}
+            value={aspectRatio}
+            onChange={setAspectRatio}
+          />
+          {/* A model that makes one image per request has no number to pick */}
+          {capabilities.supportsVariationCount && (
+            <Dropdown
+              triggerComponent={ButtonTrigger}
+              tone="ghost"
+              label={{
+                id: 'aiAssetSource.imageCount',
+                values: { count: variationCount },
+              }}
             >
-              {isSubmitting ? (
-                <span className={s.buttonContent}>
-                  <Spinner size={16} style={INLINE_SPINNER_STYLE} />
-                  <span>{GENERATING_LABEL}</span>
-                </span>
-              ) : (
-                'Generate'
-              )}
-            </Button>
-          </div>
-
-          <div className={s.controlsRow}>
-            <div className={s.inlineControl}>
-              <div className={s.groupLabel}>Image ratio</div>
-              <div className={`${s.choiceRow} ${s.choiceRowNoWrap}`}>
-                {aspectRatioOptions.map((option) => {
-                  const checked = option.value === aspectRatio;
-
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      aria-label={`${option.label} (${option.description})`}
-                      title={`${option.label} (${option.description})`}
-                      className={getChoiceClassName(
-                        `${s.compactChoice} ${s.iconChoice}`,
-                        s.choiceButtonActive,
-                        checked,
-                      )}
-                      onClick={() => handleAspectRatioChange(option.value)}
-                    >
-                      <span
-                        className={`${s.shapePreview} ${shapePreviewClassNames[option.value]}`}
-                        aria-hidden="true"
-                      />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className={s.inlineControl}>
-              <div className={s.groupLabel}>Variations</div>
-              <div className={`${s.choiceRow} ${s.choiceRowNoWrap}`}>
-                {(capabilities.supportsVariationCount
-                  ? variationOptions
-                  : variationOptions.filter((option) => option.value === 1)
-                ).map((option) => {
-                  const checked = option.value === variationCount;
-                  const locked = !capabilities.supportsVariationCount;
-
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      className={[
-                        getChoiceClassName(
-                          `${s.compactChoice} ${s.squareChoice}`,
-                          s.choiceButtonActive,
-                          checked,
-                        ),
-                        locked ? s.choiceButtonLocked : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' ')}
-                      disabled={locked}
-                      onClick={() => handleVariationChange(option.value)}
-                    >
-                      {option.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        </form>
-
-        {activeRequest && (
-          <div className={s.requestStatus} role="status" aria-live="polite">
-            <div className={s.requestStatusBody}>
-              <div className={s.requestStatusText}>
-                <span className={s.requestStatusTitle}>
-                  {getActiveRequestLabel(activeRequest.elapsedSeconds)}
-                </span>
-                <span className={s.requestStatusWarning}>
-                  {GENERATION_DURATION_WARNING}
-                </span>
-                <span className={s.requestStatusMeta}>
-                  <Spinner size={13} style={INLINE_SPINNER_STYLE} />
-                  <span>
-                    Elapsed {formatDuration(activeRequest.elapsedSeconds)}
-                  </span>
-                </span>
-              </div>
-              <button
-                type="button"
-                className={s.cancelButton}
+              <Dropdown.Menu>
+                {variationOptions.map(({ value }) => (
+                  <Dropdown.Option
+                    key={value}
+                    active={value === variationCount}
+                    onPick={() => setVariationCount(value)}
+                  >
+                    {value === 1 ? '1 image' : `${value} images`}
+                  </Dropdown.Option>
+                ))}
+              </Dropdown.Menu>
+            </Dropdown>
+          )}
+          <div className={s.actions}>
+            {activeRequest && (
+              <Button
+                tone="ghost"
+                label="Cancel"
                 onClick={handleCancelRequest}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
-
-        {feedbackMessage && (
-          <div
-            className={
-              feedbackMessage.kind === 'error'
-                ? s.errorMessage
-                : s.noticeMessage
-            }
-            role={feedbackMessage.kind === 'error' ? 'alert' : 'status'}
-          >
-            {feedbackMessage.message}
-          </div>
-        )}
-      </div>
-
-      <div className={s.results}>
-        {!hasRequests && !isSubmitting ? (
-          <div className={s.emptyState}>
-            <span className={s.emptyStateTitle}>No images yet</span>
-            <span className={s.emptyStateSubtitle}>
-              Describe what you&apos;d like to see, then click Generate.
-            </span>
-          </div>
-        ) : hasRequests ? (
-          requests.map((request, index) => (
-            <section className={s.resultGroup} key={request.id}>
-              {index === 0 && totalSelectedCount > 0 && (
-                <div className={s.resultHeader}>
-                  <div className={s.resultActions}>
-                    <span className={s.selectionSummary}>
-                      {totalSelectedCount} selected
-                    </span>
-                    <Button buttonType="primary" onClick={handleUploadSelected}>
-                      Upload selected
-                    </Button>
-                  </div>
-                </div>
+              />
+            )}
+            {/* With a selection, adding it is the main action */}
+            <Button
+              submit
+              tone={totalSelectedCount > 0 ? 'soft' : 'primary'}
+              label="Generate"
+              busy={isSubmitting}
+              disabled={getGenerateDisabled(
+                isSubmitting,
+                submitValidationError,
               )}
-              <div className={s.resultGrid}>
-                {request.images.map((image) => (
+              tooltip={{ action: GENERATE_ACTION_ID }}
+            />
+          </div>
+        </div>
+      </form>
+
+      {feedbackMessage && (
+        <Callout
+          className={s.callout}
+          tone={feedbackMessage.tone}
+          title={feedbackMessage.title}
+        >
+          {feedbackMessage.body}
+        </Callout>
+      )}
+
+      {hasGrid ? (
+        <div className={s.results}>
+          {showsResultsBar && (
+            <ResultsBar
+              activeRequest={activeRequest}
+              selectedCount={totalSelectedCount}
+              onAdd={handleUploadSelected}
+            />
+          )}
+          {/* One grid for all the requests, the newest first, with only the
+              images that were created */}
+          <div className={s.grid}>
+            {activeRequest && <CreatingCards request={activeRequest} />}
+            {requests.flatMap((request) =>
+              request.images
+                .filter((image) => image.kind === 'success')
+                .map((image) => (
                   <Cell
                     key={image.id}
                     image={image}
+                    caption={request.request.prompt}
                     selected={selectedImageIdSet.has(image.id)}
+                    anySelected={totalSelectedCount > 0}
                     sent={browserState.sentIds.has(image.id)}
                     onPreviewFailed={() =>
                       dispatch({ type: 'unavailable', id: image.id })
                     }
                     onToggleSelected={() => toggleImageSelected(image.id)}
                   />
-                ))}
-              </div>
-            </section>
-          ))
-        ) : null}
-      </div>
+                )),
+            )}
+          </div>
+        </div>
+      ) : (
+        // As tall as a row of images, so the dialog keeps its size. A
+        // message takes its place.
+        !feedbackMessage && (
+          <div className={s.empty}>
+            <BlankSlate
+              placement="section"
+              icon={<ImageIcon />}
+              title="No images yet"
+              description="The images you generate show here."
+            />
+          </div>
+        )
+      )}
     </div>
   );
 };
 
 export default AssetBrowser;
 
-function getChoiceClassName(
-  baseClassName: string,
-  activeClassName: string,
-  active: boolean,
-): string {
-  return active ? `${baseClassName} ${activeClassName}` : baseClassName;
+/** Above the grid: the state of the images at the left, Add at the right */
+function ResultsBar({
+  activeRequest,
+  selectedCount,
+  onAdd,
+}: {
+  activeRequest: ActiveGenerationRequest | null;
+  selectedCount: number;
+  onAdd: () => void;
+}) {
+  return (
+    <div className={s.resultsBar}>
+      <span className={s.status}>
+        {activeRequest
+          ? getCreatingStatus(
+              activeRequest.imageCount,
+              activeRequest.elapsedSeconds,
+            )
+          : getSelectionStatus(selectedCount)}
+      </span>
+      {selectedCount > 0 && (
+        <Button tone="primary" label="Add to the Media Area" onClick={onAdd} />
+      )}
+    </div>
+  );
+}
+
+/** While a request runs, its images keep their place at the head of the grid */
+function CreatingCards({ request }: { request: ActiveGenerationRequest }) {
+  const ids = Array.from(
+    { length: request.imageCount },
+    (_, position) => `${request.requestId}-${position}`,
+  );
+
+  return ids.map((id) => (
+    <MediaCard key={id} caption={{ text: 'Creating…', muted: true }}>
+      <div className={s.placeholder}>
+        <Spinner label={false} />
+      </div>
+    </MediaCard>
+  ));
+}
+
+// While the images are created, Generate is busy, which disables it
+function getGenerateDisabled(
+  isSubmitting: boolean,
+  validationError: string | null,
+): { reason: string } | undefined {
+  if (isSubmitting || !validationError) {
+    return undefined;
+  }
+
+  return { reason: validationError };
+}
+
+function getCreatingStatus(imageCount: number, elapsedSeconds: number) {
+  const images = imageCount === 1 ? '1 image' : `${imageCount} images`;
+
+  return `Creating ${images}, ${formatDuration(elapsedSeconds)} so far. This can take a few minutes.`;
+}
+
+function getSelectionStatus(count: number): string {
+  if (count === 0) {
+    return 'Select the images to add';
+  }
+
+  return `${count} ${count === 1 ? 'image' : 'images'} selected`;
+}
+
+function getProviderLabel(provider: ImageOperationRequest['provider']): string {
+  return (
+    providerOptions.find((option) => option.value === provider)?.label ??
+    provider
+  );
+}
+
+/**
+ * A plugin with no key or model yet is a first use, not an error. The roles
+ * that can open the plugin settings get a button there, in a new tab, so the
+ * dialog stays open. The other roles are told to ask an admin.
+ */
+function SetupBlankSlate({
+  ctx,
+  task,
+}: {
+  ctx: RenderAssetSourceCtx;
+  task: string;
+}) {
+  if (!ctx.currentRole.meta.final_permissions.can_edit_schema) {
+    return (
+      <BlankSlate
+        placement="inline"
+        icon={<ImageIcon />}
+        title="Image generation isn't set up yet"
+        description={`Ask an admin to ${task} in the plugin settings.`}
+      />
+    );
+  }
+
+  return (
+    <BlankSlate
+      placement="inline"
+      icon={<ImageIcon />}
+      title="Image generation isn't set up yet"
+      description={`${task.charAt(0).toUpperCase()}${task.slice(1)}.`}
+      actions={
+        <Button
+          tone="primary"
+          label="Open the plugin settings"
+          to={pluginSettingsPath(ctx)}
+          newTab
+        />
+      }
+    />
+  );
+}
+
+/** The page of the plugin settings, in the current environment */
+function pluginSettingsPath(ctx: RenderAssetSourceCtx): string {
+  const environment = ctx.isEnvironmentPrimary
+    ? ''
+    : `/environments/${ctx.environment}`;
+
+  return `${environment}/configuration/plugins/${ctx.plugin.id}/edit`;
+}
+
+/**
+ * The step that an admin takes in the plugin settings, as a sentence. For the
+ * roles that can open the settings, their name is a link there, in a new tab,
+ * so the dialog stays open. The other roles are told to ask an admin.
+ */
+function pluginSettingsStep(
+  ctx: RenderAssetSourceCtx,
+  task: string,
+): ReactElement {
+  if (!ctx.currentRole.meta.final_permissions.can_edit_schema) {
+    return <span>Ask an admin to {task} in the plugin settings.</span>;
+  }
+
+  // One element, so the sentence stays on one line in a description
+  return (
+    <span>
+      {task.charAt(0).toUpperCase()}
+      {task.slice(1)} in the{' '}
+      <Link to={pluginSettingsPath(ctx)} target="_blank">
+        plugin settings
+      </Link>
+      .
+    </span>
+  );
+}
+
+/**
+ * The Callout of a request that failed, in plain words with the next step.
+ * The provider's own message shows, quoted, only when no plainer one fits.
+ */
+function describeFailure(
+  ctx: RenderAssetSourceCtx,
+  provider: ImageOperationRequest['provider'],
+  imageCount: number,
+  status: number | undefined,
+  message: string,
+): UserFeedback {
+  const providerLabel = getProviderLabel(provider);
+  const accountFailure = describeAccountFailure(ctx, provider, status, message);
+
+  if (accountFailure) {
+    return accountFailure;
+  }
+
+  if (/safety|moderation|content.?policy/i.test(message)) {
+    return {
+      tone: 'danger',
+      title: `${providerLabel} refused this description`,
+      body: `It goes against ${providerLabel}'s safety rules. Change the wording and generate again.`,
+    };
+  }
+
+  if (status && status >= 500) {
+    return {
+      tone: 'danger',
+      title: `${providerLabel} had a problem`,
+      body: 'No images were created. Try again in a few minutes.',
+    };
+  }
+
+  if (status === 429) {
+    return {
+      tone: 'danger',
+      title: 'Too many images in a short time',
+      body: 'Wait a minute, then try again.',
+    };
+  }
+
+  // The model can't make the size of the picked ratio
+  if (status === 400 && /size|aspect|resolution/i.test(message)) {
+    return {
+      tone: 'danger',
+      title: `${providerLabel} can't make this image ratio`,
+      body: 'Pick another image ratio, then generate again.',
+    };
+  }
+
+  // A network error has no status, and its message ("Failed to fetch") says
+  // nothing to an editor
+  if (!status && /fetch|network|connect/i.test(message)) {
+    return {
+      tone: 'danger',
+      title: `Couldn't reach ${providerLabel}`,
+      body: 'Check your connection, then try again.',
+    };
+  }
+
+  // The model answered with no image, for example with text only
+  if (/did not return image data/i.test(message)) {
+    return {
+      tone: 'danger',
+      title: `${providerLabel} didn't create an image`,
+      body: 'Describe the image in another way, then generate again.',
+    };
+  }
+
+  // With a status, the message is the provider's answer: it shows as a quote.
+  // Without one, it is the plugin's own.
+  const trimmed = message.trim();
+  const sentence = /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+  return {
+    tone: 'danger',
+    title: {
+      id: 'aiAssetSource.failed',
+      values: { count: imageCount, provider: providerLabel },
+    },
+    body: (
+      <span>
+        {status ? `${providerLabel} said: “${sentence}”` : sentence} If it
+        happens again,{' '}
+        {ctx.currentRole.meta.final_permissions.can_edit_schema ? (
+          <>
+            check the{' '}
+            <Link to={pluginSettingsPath(ctx)} target="_blank">
+              plugin settings
+            </Link>
+            .
+          </>
+        ) : (
+          'ask an admin to check the plugin settings.'
+        )}
+      </span>
+    ),
+  };
+}
+
+/**
+ * The Callout of a failure that an admin fixes in the provider account: the
+ * key, the verification of the organization, the quota. For the roles that
+ * can open the plugin settings, the step is a link to the page that fixes it,
+ * in a new tab. The other roles are told to ask an admin.
+ */
+function describeAccountFailure(
+  ctx: RenderAssetSourceCtx,
+  provider: ImageOperationRequest['provider'],
+  status: number | undefined,
+  message: string,
+): UserFeedback | null {
+  const providerLabel = getProviderLabel(provider);
+  const isAdmin = ctx.currentRole.meta.final_permissions.can_edit_schema;
+
+  // OpenAI also answers 403 to a key that works, for example when the
+  // organization isn't verified: only a message about the key blames it
+  if (
+    status === 401 ||
+    ((status === 400 || status === 403) && /api.?key/i.test(message))
+  ) {
+    return {
+      tone: 'danger',
+      title: `${providerLabel} didn't accept the saved API key`,
+      body: pluginSettingsStep(ctx, 'update it'),
+    };
+  }
+
+  if (provider === 'openai' && status === 403 && /verif/i.test(message)) {
+    return {
+      tone: 'danger',
+      title: 'OpenAI needs a verified organization',
+      body: isAdmin ? (
+        <span>
+          Verify it in the{' '}
+          <a
+            href="https://platform.openai.com/settings/organization/general"
+            target="_blank"
+            rel="noreferrer"
+          >
+            OpenAI settings
+          </a>
+          , then try again.
+        </span>
+      ) : (
+        'Ask an admin to verify the OpenAI organization.'
+      ),
+    };
+  }
+
+  if (/quota|billing/i.test(message)) {
+    return {
+      tone: 'danger',
+      title: `This ${providerLabel} account is over its quota`,
+      body: isAdmin ? (
+        <span>
+          <a
+            href={providerBillingUrls[provider]}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Check its billing
+          </a>
+          , then try again.
+        </span>
+      ) : (
+        'Ask an admin to check its billing.'
+      ),
+    };
+  }
+
+  return null;
+}
+
+/**
+ * The Callout of a request that made fewer images than asked: one message
+ * for all the images that weren't created, which get no card.
+ */
+function describeMissingImages(
+  requestedCount: number,
+  createdCount: number,
+): UserFeedback | null {
+  const missingCount = requestedCount - createdCount;
+
+  if (missingCount <= 0) {
+    return null;
+  }
+
+  return {
+    tone: createdCount > 0 ? 'warning' : 'danger',
+    title: { id: 'aiAssetSource.notCreated', values: { count: missingCount } },
+    body: createdCount > 0 ? 'Generate again to get more.' : 'Generate again.',
+  };
 }
 
 function getSubmitValidationError(
@@ -811,26 +1148,10 @@ function getSubmitValidationError(
   return null;
 }
 
-function getActiveRequestLabel(elapsedSeconds: number): string {
-  if (elapsedSeconds <= 2) {
-    return SENDING_REQUEST_LABEL;
-  }
-
-  if (elapsedSeconds <= 29) {
-    return WAITING_FOR_IMAGES_LABEL;
-  }
-
-  return STILL_WAITING_LABEL;
-}
-
 function formatDuration(seconds: number): string {
   const safeSeconds = Math.max(0, Math.floor(seconds));
   const minutes = Math.floor(safeSeconds / 60);
   const remainingSeconds = safeSeconds % 60;
-
-  if (minutes === 0) {
-    return `${remainingSeconds}s`;
-  }
 
   return `${minutes}:${remainingSeconds.toString().padStart(2, '0')}`;
 }

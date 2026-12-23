@@ -1,7 +1,7 @@
 {
   "name": "datocms-plugin-unsplash-asset-source",
   "description": "Search free high-resolution photos on Unsplash, and insert them directly inside of your DatoCMS project",
-  "version": "0.1.14",
+  "version": "5.1.0",
   "private": false,
   "keywords": [
     "datocms",
@@ -13,14 +13,12 @@
     "docs"
   ],
   "dependencies": {
-    "@fortawesome/fontawesome-svg-core": "^7.2.0",
-    "@fortawesome/free-solid-svg-icons": "^7.2.0",
-    "@fortawesome/react-fontawesome": "^3.3.0",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "blurhash": "^2.0.5",
-    "datocms-plugin-sdk": "^2.2.2",
-    "datocms-react-ui": "^2.2.4",
+    "datocms-plugin-sdk": "^3.0.0",
+    "datocms-react-ui": "^3.4.0",
+    "lucide-react": "^1.74.0",
     "react": "^19.2.4",
     "react-blurhash": "^0.3.0",
     "react-dom": "^19.2.4",
@@ -41,16 +39,13 @@
   },
   "datoCmsPlugin": {
     "title": "Asset source for Unsplash",
-    "previewImage": "docs/demo.mp4",
+    "previewImage": "docs/preview.mp4",
     "coverImage": "docs/cover.png",
     "entryPoint": "dist/index.html"
   },
   "type": "module",
-  "overrides": {
-    "datocms-react-ui": {
-      "react-intersection-observer": "^9.16.0",
-      "react": "$react",
-      "react-dom": "$react-dom"
-    }
+  "allowScripts": {
+    "esbuild": true,
+    "fsevents": true
   }
 }

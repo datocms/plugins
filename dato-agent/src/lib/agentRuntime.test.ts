@@ -424,6 +424,41 @@ function attachment({
 }
 
 describe('AgentRuntime', () => {
+  it.each([
+    {
+      reason: 'max_output_tokens',
+      guidance: 'Ask for fewer records or shorter content at a time.',
+    },
+    { reason: 'content_filter', guidance: 'Rephrase the request' },
+  ])(
+    'turns an incomplete $reason response into guidance the editor can act on',
+    async ({ reason, guidance }) => {
+      const incomplete = {
+        ...response('resp-incomplete', [], 'incomplete'),
+        incomplete_details: { reason },
+      } as unknown as Response;
+      const runtime = runtimeWith(
+        new QueueResponsesClient([
+          [
+            {
+              type: 'response.incomplete',
+              response: incomplete,
+              sequence_number: 0,
+            } as ResponseStreamEvent,
+          ],
+        ]),
+      );
+
+      const { result } = await drain(
+        runtime.streamTurn({ message: 'Create the records.' }),
+      );
+
+      expect(result.status).toBe('incomplete');
+      expect(result.error?.message).toContain(guidance);
+      expect(result.error?.message).not.toContain(reason);
+    },
+  );
+
   it('rejects an oversized message before contacting OpenAI', async () => {
     const client = new QueueResponsesClient([]);
     const runtime = runtimeWith(client);
@@ -888,7 +923,7 @@ describe('AgentRuntime', () => {
     expect(activities[0]).toMatchObject({
       id: callId,
       status: 'in_progress',
-      label: 'Reading CMS content',
+      label: 'Reading content',
       arguments: '',
     });
     expect(activities).toContainEqual(
@@ -1087,48 +1122,6 @@ describe('AgentRuntime', () => {
     expect(toolNames).not.toContain('present_fields');
     expect(toolNames).not.toContain('read_current_record_live_form_state');
     expect(toolNames).toContain('present_assets');
-    expect(toolNames).not.toContain('open_record_in_full_editor');
-  });
-
-  it('opens the full record editor and reports the URL when the tab is blocked', async () => {
-    const openCall = {
-      type: 'function_call',
-      id: 'function-full',
-      call_id: 'call-full',
-      name: 'open_record_in_full_editor',
-      arguments: JSON.stringify({
-        item_id: 'item-1',
-        item_type_id: 'article',
-      }),
-      status: 'completed',
-    } satisfies ResponseFunctionToolCall;
-    const client = new QueueResponsesClient([
-      eventsFor(response('resp-full', [openCall])),
-      eventsFor(response('resp-full-done'), ['Opened.']),
-    ]);
-    const openRecordInFullEditor = vi.fn().mockResolvedValue({
-      opened: false,
-      url: 'https://example.admin.datocms.com/editor/item_types/article/items/item-1/edit',
-    });
-    const runtime = runtimeWith(client, {
-      navigation: {
-        openRecord: vi.fn(),
-        showRecords: vi.fn(),
-        presentRecords: vi.fn(),
-        presentAssets: vi.fn(),
-        openRecordInFullEditor,
-      },
-    });
-
-    await drain(runtime.streamTurn({ message: 'Open the full editor' }));
-
-    expect(openRecordInFullEditor).toHaveBeenCalledWith({
-      itemId: 'item-1',
-      itemTypeId: 'article',
-    });
-    expect(JSON.stringify(client.requests[1]?.input)).toContain(
-      'https://example.admin.datocms.com/editor/item_types/article/items/item-1/edit',
-    );
   });
 
   it('injects host context once and keeps continuations on the stored response chain', async () => {
@@ -4284,56 +4277,56 @@ describe('AgentRuntime', () => {
       'Incorrect API key provided.',
       'api_error',
       false,
-      'OpenAI rejected the configured API key. Update it in plugin settings.',
+      'OpenAI didn’t accept the API key: ask a project admin to update it in the plugin settings.',
     ],
     [
       403,
       'This key cannot access the selected model.',
       'api_error',
       false,
-      'OpenAI denied access. Check the API key and model access in plugin settings.',
+      'OpenAI refused access to this model: ask a project admin to check the plugin settings.',
     ],
     [
       400,
       'Unsupported request parameter.',
       'invalid_request',
       false,
-      'OpenAI rejected this request. Unsupported request parameter.',
+      'OpenAI rejected this request with an error: Unsupported request parameter.',
     ],
     [
       422,
       'The request could not be processed.',
       'invalid_request',
       false,
-      'OpenAI rejected this request. The request could not be processed.',
+      'OpenAI rejected this request with an error: The request could not be processed.',
     ],
     [
       408,
       'Request timed out.',
       'api_error',
       true,
-      'OpenAI timed out. Try again.',
+      'OpenAI didn’t answer in time.',
     ],
     [
       409,
       'A temporary conflict occurred.',
       'api_error',
       true,
-      'OpenAI reported a temporary conflict. Try again.',
+      'OpenAI had a temporary problem.',
     ],
     [
       429,
       'Rate limit reached.',
       'api_error',
       true,
-      'OpenAI is temporarily rate limited. Try again shortly.',
+      'OpenAI is busy right now.',
     ],
     [
       500,
       'Internal server error.',
       'api_error',
       true,
-      'OpenAI is temporarily unavailable. Try again shortly.',
+      'OpenAI had a temporary problem.',
     ],
   ] satisfies Array<[number, string, string, boolean, string]>)(
     'classifies OpenAI HTTP %i failures before offering a retry',
@@ -4363,7 +4356,7 @@ describe('AgentRuntime', () => {
         code: 'api_error',
         retryable: false,
         message:
-          'OpenAI rejected the configured API key. Update it in plugin settings.',
+          'OpenAI didn’t accept the API key: ask a project admin to update it in the plugin settings.',
       },
     ],
     [
@@ -4371,7 +4364,9 @@ describe('AgentRuntime', () => {
       {
         code: 'invalid_request',
         retryable: false,
-        message: 'OpenAI rejected this request. Unsupported request.',
+        message:
+          'OpenAI rejected this request with an error: Unsupported request.',
+        providerDetail: 'Unsupported request.',
       },
     ],
     [
@@ -4379,7 +4374,7 @@ describe('AgentRuntime', () => {
       {
         code: 'api_error',
         retryable: true,
-        message: 'OpenAI is temporarily rate limited. Try again shortly.',
+        message: 'OpenAI is busy right now.',
       },
     ],
     [
@@ -4387,8 +4382,7 @@ describe('AgentRuntime', () => {
       {
         code: 'api_error',
         retryable: true,
-        message:
-          'OpenAI could not be reached. Check your connection and try again.',
+        message: 'OpenAI couldn’t be reached: check your internet connection.',
       },
     ],
   ])(
@@ -4415,14 +4409,14 @@ describe('AgentRuntime', () => {
       'The prompt is invalid.',
       'invalid_request',
       false,
-      'OpenAI rejected this request. The prompt is invalid.',
+      'OpenAI rejected this request with an error: The prompt is invalid.',
     ],
     [
       'server_error',
       'The provider failed.',
       'api_error',
       true,
-      'OpenAI is temporarily unavailable. Try again shortly.',
+      'OpenAI had a temporary problem.',
     ],
   ] as const)(
     'classifies a terminal OpenAI %s response',
@@ -4461,7 +4455,7 @@ describe('AgentRuntime', () => {
       error: {
         code: 'incomplete',
         retryable: true,
-        message: 'OpenAI response was interrupted. Try again.',
+        message: 'OpenAI’s answer was interrupted.',
       },
     });
   });
@@ -4775,7 +4769,9 @@ describe('OpenAI MCP authentication and access', () => {
           .mockRejectedValue(providerError(status, 'Provider failure')),
       };
       const result = await runtimeWith(client, { verifyMcpConnection }).runTurn(
-        { message: 'Read' },
+        {
+          message: 'Read',
+        },
       );
       expect(verifyMcpConnection).not.toHaveBeenCalled();
       expect(result.error?.code).not.toBe('mcp_auth_required');

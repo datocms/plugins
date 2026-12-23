@@ -47,9 +47,11 @@ export function useStageData(
           {
             client: buildCmaClient(latest),
             itemTypes: latest.itemTypes,
-            locales: latest.site.attributes.locales,
-            timeZone: latest.site.attributes.timezone ?? undefined,
-            loadItemTypeFields: latest.loadItemTypeFields,
+            // The size at which the table draws the image of a record
+            loadItemPresentationInfo: (ids) =>
+              latest.loadItemPresentationInfo(ids, {
+                preferredImageSize: { width: 20, height: 20 },
+              }),
           },
           { workflowId, stageId },
           controller.signal,

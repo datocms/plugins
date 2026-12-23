@@ -6,6 +6,7 @@ import {
   formatMoney,
   formatPriceRange,
   hasCompareAtPrice,
+  isUntitled,
   nodeImage,
   nodeKind,
   nodeMeta,
@@ -434,6 +435,16 @@ describe('nodeTitle', () => {
       'The Complete Snowboard',
     );
   });
+
+  it('falls back to the handle without a title', () => {
+    const untitled = { ...product, title: '  ' };
+    expect(nodeTitle(untitled)).toBe(product.handle);
+    expect(isUntitled(untitled)).toBe(true);
+    expect(isUntitled(product)).toBe(false);
+    const orphan = { ...variant, product: { ...variant.product, title: '' } };
+    expect(nodeTitle(orphan)).toBe(`${variant.product.handle} — Ice`);
+    expect(isUntitled(orphan)).toBe(true);
+  });
 });
 
 describe('nodeImage', () => {
@@ -661,6 +672,14 @@ describe('pluralize', () => {
   it('accepts an irregular plural', () => {
     expect(pluralize(2, 'match', 'matches')).toBe('2 matches');
     expect(pluralize(1, 'match', 'matches')).toBe('1 match');
+  });
+
+  it("writes the number in the editor's locale", () => {
+    expect(pluralize(2048, 'variant', 'variants', 'en')).toBe('2,048 variants');
+    expect(pluralize(2048, 'variant', 'variants', 'de')).toBe('2.048 variants');
+    expect(pluralize(2048, 'variant', 'variants', 'not a locale')).toBe(
+      '2,048 variants',
+    );
   });
 });
 

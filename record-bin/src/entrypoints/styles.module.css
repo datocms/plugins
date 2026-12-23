@@ -1,0 +1,24 @@
+/* A block between two fields of the config screen: the space between two
+   fields */
+.block {
+  margin-bottom: var(--form-field-gap);
+}
+
+/* The error details: under their button, or under the message of the
+   error modal */
+.snippet {
+  margin-top: var(--spacing-s);
+}
+
+/* Buttons side by side */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-s);
+}
+
+/* Save follows the section of the config screen with the space between two
+   fields, as it follows a field */
+.lastSection {
+  margin-bottom: var(--form-field-gap);
+}

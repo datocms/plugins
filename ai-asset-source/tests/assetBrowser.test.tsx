@@ -3,7 +3,7 @@ import { afterEach, beforeEach, mock, test } from 'node:test';
 import type { RenderAssetSourceCtx } from 'datocms-plugin-sdk';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import AssetBrowser from '../src/entrypoints/AssetBrowser';
-import { setTestContext } from './uiMocks';
+import { MediaCard, setTestContext } from './uiMocks';
 
 const png =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';
@@ -13,10 +13,12 @@ let pending: Array<{
   resolve: (response: Response) => void;
 }>;
 let selections: unknown[];
+let toasts: Array<{ type: string; message: string }>;
 
 beforeEach(() => {
   pending = [];
   selections = [];
+  toasts = [];
   Object.assign(globalThis, {
     IS_REACT_ACT_ENVIRONMENT: true,
     window: globalThis,
@@ -55,6 +57,10 @@ beforeEach(() => {
     select(upload: unknown) {
       selections.push(upload);
     },
+    async customToast(toast: { type: string; message: string }) {
+      toasts.push(toast);
+      return null;
+    },
   } as unknown as RenderAssetSourceCtx);
 });
 
@@ -69,7 +75,7 @@ async function renderPrompt() {
   });
   await act(async () => {
     renderer.root
-      .findByType('input')
+      .findByType('textarea')
       .props.onChange({ target: { value: 'Mock image prompt' } });
   });
 }
@@ -82,6 +88,20 @@ function complete(index = 0) {
     ),
   );
 }
+
+test('an empty prompt shows its error on the field and starts no request', async () => {
+  await act(async () => {
+    renderer = create(<AssetBrowser />);
+  });
+  await act(async () => {
+    await renderer.root.findByType('form').props.onSubmit();
+  });
+  assert.equal(pending.length, 0);
+  assert.ok(
+    JSON.stringify(renderer.toJSON()).includes('Describe the image first'),
+  );
+  assert.equal(renderer.root.findAllByProps({ role: 'alert' }).length, 0);
+});
 
 test('double submission before React rerender starts only one billable request', async () => {
   await renderPrompt();
@@ -97,6 +117,26 @@ test('double submission before React rerender starts only one billable request',
     complete();
     await Promise.all([first, second]);
   });
+  assert.equal(renderer.root.findAllByType('img').length, 1);
+});
+
+test('a running request keeps a card per image at the head of the grid', async () => {
+  await renderPrompt();
+  let operation: Promise<void> = Promise.resolve();
+  await act(async () => {
+    operation = renderer.root.findByType('form').props.onSubmit();
+  });
+  const placeholders = () =>
+    renderer.root
+      .findAllByType(MediaCard)
+      .filter((card) => card.props.caption?.text === 'Creating…');
+  assert.equal(placeholders().length, 1);
+  assert.ok(JSON.stringify(renderer.toJSON()).includes('Creating 1 image'));
+  await act(async () => {
+    complete();
+    await operation;
+  });
+  assert.equal(placeholders().length, 0);
   assert.equal(renderer.root.findAllByType('img').length, 1);
 });
 
@@ -130,6 +170,8 @@ test('cancel settles despite a provider ignoring the signal and unlocks the next
     await first;
   });
   assert.equal(pending[0].signal.aborted, true);
+  assert.equal(toasts.length, 1);
+  assert.equal(toasts[0].type, 'warning');
   let second: Promise<void> = Promise.resolve();
   await act(async () => {
     second = renderer.root.findByType('form').props.onSubmit();
@@ -157,23 +199,22 @@ test('preview failure removes a selected image before import', async () => {
     await operation;
   });
   const image = renderer.root.findByType('img');
-  await act(async () => {
-    image.parent?.props.onClick();
-  });
-  assert.ok(
+  // Add shows only while an image is selected
+  const upload = () =>
     renderer.root
       .findAllByType('button')
-      .some((button) => button.children.includes('Upload selected')),
-  );
+      .find((button) => button.children.includes('Add to the Media Area'));
+  assert.equal(upload(), undefined);
+  await act(async () => {
+    renderer.root.findByType(MediaCard).props.selection.onSelect();
+  });
+  assert.equal(upload()?.props.disabled, false);
   await act(async () => {
     image.props.onError();
   });
-  assert.equal(
-    renderer.root
-      .findAllByType('button')
-      .some((button) => button.children.includes('Upload selected')),
-    false,
-  );
+  // The image leaves the grid, and nothing is left to add
+  assert.equal(renderer.root.findAllByType('img').length, 0);
+  assert.equal(upload(), undefined);
   assert.equal(selections.length, 0);
 });
 
@@ -188,11 +229,11 @@ test('repeated upload callback hands each image off only once', async () => {
     await operation;
   });
   await act(async () => {
-    renderer.root.findByType('img').parent?.props.onClick();
+    renderer.root.findByType(MediaCard).props.selection.onSelect();
   });
   const upload = renderer.root
     .findAllByType('button')
-    .find((button) => button.children.includes('Upload selected'));
+    .find((button) => button.children.includes('Add to the Media Area'));
   assert.ok(upload);
   await act(async () => {
     upload.props.onClick();
@@ -221,6 +262,6 @@ test('the ten-minute deadline aborts a stalled generation without repeating it',
   assert.ok(
     renderer.root
       .findAllByProps({ role: 'alert' })
-      .some((node) => node.children.join('').includes('timed out')),
+      .some((node) => node.children.join('').includes('was stopped')),
   );
 });

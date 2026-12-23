@@ -1,10 +1,12 @@
 import { connect, type FieldAppearanceChange } from 'datocms-plugin-sdk';
-import ConfigScreen from './entrypoints/ConfigScreen';
-import FieldExtension from './entrypoints/FieldExtension';
 import type { Parameters } from './types';
-import { render } from './utils/render';
+import { mount } from './utils/mount';
 import 'datocms-react-ui/styles.css';
-import './style.css';
+
+// The screens load on demand (see utils/mount.ts). The field editor starts
+// the Yoast worker as soon as its code loads: kept out of this file, the
+// worker starts in the frame of a field, and not in the hidden frame that the
+// CMS opens at every load to run the hooks below.
 
 const initialHeight = 200;
 
@@ -44,7 +46,7 @@ connect({
     });
   },
   renderConfigScreen(ctx) {
-    return render(<ConfigScreen ctx={ctx} />);
+    mount(import('./entrypoints/ConfigScreen'), ctx);
   },
   manualFieldExtensions() {
     return [
@@ -75,6 +77,6 @@ connect({
     }
   },
   renderFieldExtension(_id, ctx) {
-    return render(<FieldExtension ctx={ctx} />);
+    mount(import('./entrypoints/FieldExtension'), ctx);
   },
 });

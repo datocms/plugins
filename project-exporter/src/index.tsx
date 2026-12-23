@@ -2,21 +2,23 @@ import {
   connect,
   type RenderItemFormSidebarPanelCtx,
 } from 'datocms-plugin-sdk';
-import ConfigScreen from './entrypoints/ConfigScreen';
-import { render } from './utils/render';
 import 'datocms-react-ui/styles.css';
-import './kit-fixes.css';
-import RecordDownloaderSidebar from './entrypoints/RecordDownloaderSidebar';
+import './frame.css';
+import { mount } from './utils/mount';
+
+// The screens load on demand (see utils/mount.ts), so the hidden frame that
+// the CMS opens at every load to run the hooks below carries none of the
+// export code.
 
 connect({
   renderConfigScreen(ctx) {
-    return render(<ConfigScreen ctx={ctx} />);
+    mount(import('./entrypoints/ConfigScreen'), ctx);
   },
   itemFormSidebarPanels() {
     return [
       {
         id: 'recordDownloader',
-        label: 'Record Downloader',
+        label: 'Record downloader',
         startOpen: true,
       },
     ];
@@ -25,6 +27,6 @@ connect({
     _sidebarPanelId,
     ctx: RenderItemFormSidebarPanelCtx,
   ) {
-    render(<RecordDownloaderSidebar ctx={ctx} />);
+    mount(import('./entrypoints/RecordDownloaderSidebar'), ctx);
   },
 });

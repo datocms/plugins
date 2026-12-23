@@ -1,13 +1,12 @@
-import { faCircleCheck } from '@fortawesome/free-regular-svg-icons';
-import { Spinner } from 'datocms-react-ui';
-import { type RefObject, useLayoutEffect, useRef } from 'react';
-import { SHOPIFY_STOREFRONT_API_VERSION } from '../../constants';
-import type { ConnectionTestResult, StoreCapabilities } from '../../types';
-import { Icon } from '../../ui/Icon';
-import Callout from '../shared/Callout';
+import Button from 'datocms-react-ui/Button';
+import FeedbackDot from 'datocms-react-ui/FeedbackDot';
+import InfoList from 'datocms-react-ui/InfoList';
+import SmartDate from 'datocms-react-ui/SmartDate';
+import type { ReactNode } from 'react';
+import type { StoreCapabilities } from '../../types';
 import CapabilityList from './CapabilityList';
-import styles from './ConnectionStatus.module.css';
-import { StableButton } from './StableButton';
+import { SAVING_REASON, useFocusAfterBusy } from './focus';
+import styles from './Settings.module.css';
 import type { ConnectionStatus as Status } from './useConnectionChecks';
 
 type Props = {
@@ -16,229 +15,124 @@ type Props = {
   /** Capabilities that belong to the current connection, if known. */
   capabilities: StoreCapabilities | null;
   tokenless: boolean;
-  /** `ctx.ui.locale`, for the "Checked on" date. */
-  locale: string;
-  /** A save is running: the buttons wait for it (and keep focus meanwhile). */
-  disabled: boolean;
+  /** A save is running: the check waits for it. */
+  saving: boolean;
   onTest: () => void;
-  /** Offered after a failed save: saves without the connection check. */
-  onSaveAnyway?: () => void;
 };
 
-function formatCheckedOn(iso: string, locale: string): string | null {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return null;
-  try {
-    return date.toLocaleDateString(locale, {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    });
-  } catch {
-    return date.toLocaleDateString('en', {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    });
+function statusValue(
+  status: Status | undefined,
+  hasCapabilities: boolean,
+): ReactNode {
+  switch (status?.kind) {
+    case 'checking':
+      return 'Checking the connection…';
+    case 'connected':
+      return (
+        <>
+          <FeedbackDot tone="success" /> Connected
+        </>
+      );
+    case 'failed':
+      return (
+        <>
+          <FeedbackDot tone="danger" /> Not connected
+        </>
+      );
+    default:
+      return hasCapabilities ? 'Saved' : 'Not checked yet';
   }
 }
 
-/**
- * The pinned version, flagged when Shopify reports it expired. Shopify then
- * answers with the oldest version it still serves: name it when known.
- */
-export function apiVersionText(result: ConnectionTestResult): string {
-  const pinned = SHOPIFY_STOREFRONT_API_VERSION;
-  if (!result.apiVersionOutdated) return `API ${pinned}`;
-  const responded = result.respondedApiVersion;
-  return responded && responded !== pinned
-    ? `API ${pinned} (expired; Shopify answered with ${responded})`
-    : `API ${pinned} (expired)`;
+/** A saved date that SmartDate can read (settings can hold anything). */
+function readableDate(iso: string): string | null {
+  return Number.isNaN(Date.parse(iso)) ? null : iso;
 }
 
-function StatusLine({
-  status,
-  hasCapabilities,
-}: {
-  status: Status | undefined;
-  hasCapabilities: boolean;
-}) {
-  if (status?.kind === 'checking') {
+/**
+ * The one-sentence note under the status: why a check failed (where a
+ * failed save moves focus), else the connected store's name, and when the
+ * saved abilities were checked. The status stays short. The API version
+ * shows only once it expired, in its own callout at the top.
+ */
+function statusDescription(
+  status: Status | undefined,
+  capabilities: StoreCapabilities | null,
+): ReactNode {
+  if (status?.kind === 'failed') {
+    // An alert: after Re-check, focus stays on the button, and the value
+    // alone says only "Not connected".
     return (
-      <span className={styles.line}>
-        <span className={styles.spinner}>
-          <Spinner size={16} />
-        </span>
-        Checking the connection…
+      <span role="alert" data-connection-failed="true" tabIndex={-1}>
+        {status.message}
       </span>
     );
   }
-  if (status?.kind === 'connected') {
+  const connected = status?.kind === 'connected' ? status : null;
+  // The date belongs to saved capabilities, not to ones detected just now.
+  const checkedAt =
+    capabilities && !connected?.detected
+      ? readableDate(capabilities.checkedAt)
+      : null;
+  const date = checkedAt ? <SmartDate show="date" value={checkedAt} /> : null;
+  if (!connected) {
+    return date ? <>Checked on {date}.</> : undefined;
+  }
+  const shop = <strong>{connected.result.shopName}</strong>;
+  if (date) {
     return (
-      <span className={styles.line}>
-        <Icon icon={faCircleCheck} className={styles.connectedIcon} />
-        <span>
-          Connected to <strong>{status.result.shopName}</strong>
-          <span className={styles.meta}>
-            {' '}
-            · {apiVersionText(status.result)}
-          </span>
-        </span>
-      </span>
+      <>
+        {shop}, checked on {date}.
+      </>
     );
   }
-  return (
-    <span className={`${styles.line} ${styles.idle}`}>
-      {hasCapabilities
-        ? 'Connection saved'
-        : 'Not checked yet: test the connection or save the settings'}
-    </span>
-  );
-}
-
-/** Marks the button that (re)runs the check: where focus goes back to. */
-const STATUS_ACTION = 'data-status-action';
-
-/**
- * Running an action here swaps the view: "Try again" unmounts while the
- * check runs, "Re-check" unmounts when it fails, "Save anyway" goes once the
- * save is through. When the button that ran it had focus, focus moves to the
- * current view's check button instead of dropping to `<body>`. It never takes
- * focus back from somewhere the user moved it.
- */
-function useFocusFollowsStatus(
-  root: RefObject<HTMLDivElement | null>,
-  settled: boolean,
-) {
-  const following = useRef(false);
-
-  useLayoutEffect(() => {
-    if (!following.current) return;
-    const active = document.activeElement;
-    if (!active || active === document.body || !active.isConnected) {
-      root.current
-        ?.querySelector<HTMLElement>(`[${STATUS_ACTION}] button`)
-        ?.focus({ preventScroll: true });
-    }
-    if (settled) following.current = false;
-  });
-
-  return (action: () => void) => () => {
-    following.current = Boolean(root.current?.contains(document.activeElement));
-    action();
-  };
-}
-
-function FailedStatus({
-  message,
-  disabled,
-  onTest,
-  onSaveAnyway,
-}: {
-  message: string;
-  disabled: boolean;
-  onTest: () => void;
-  onSaveAnyway?: () => void;
-}) {
-  return (
-    <div
-      data-connection-failed="true"
-      tabIndex={-1}
-      className={styles.focusTarget}
-    >
-      <Callout
-        tone="danger"
-        role="alert"
-        title="Couldn't connect to Shopify"
-        actions={
-          <>
-            {onSaveAnyway && (
-              <StableButton
-                buttonSize="xxs"
-                unavailable={disabled}
-                onClick={onSaveAnyway}
-              >
-                Save anyway
-              </StableButton>
-            )}
-            <span {...{ [STATUS_ACTION]: '' }} className={styles.action}>
-              <StableButton
-                buttonSize="xxs"
-                unavailable={disabled}
-                onClick={onTest}
-              >
-                Try again
-              </StableButton>
-            </span>
-          </>
-        }
-      >
-        {message}
-      </Callout>
-    </div>
-  );
+  if (!capabilities) {
+    return <>{shop}. Re-check to detect stock levels and tag filters.</>;
+  }
+  return shop;
 }
 
 /**
- * The inline result of a store's connection check: who answered, which
- * optional scopes the token has, and how to fix a failure.
+ * The connection of a store: the status (with why a check failed), what the
+ * token can't read, and the check button. A check shows one spinner: on the
+ * button, or on Save while a save checks (the button then waits, disabled).
+ * After a failed check the abilities aren't known, so they don't show.
  */
 export default function ConnectionStatus({
   status,
   capabilities,
   tokenless,
-  locale,
-  disabled,
+  saving,
   onTest,
-  onSaveAnyway,
 }: Props) {
-  const root = useRef<HTMLDivElement>(null);
   const checking = status?.kind === 'checking';
-  const follow = useFocusFollowsStatus(root, !disabled && !checking);
-
-  if (status?.kind === 'failed') {
-    return (
-      <div ref={root}>
-        <FailedStatus
-          message={status.message}
-          disabled={disabled}
-          onTest={follow(onTest)}
-          onSaveAnyway={onSaveAnyway && follow(onSaveAnyway)}
-        />
-      </div>
-    );
-  }
-
-  const detectedThisSession = status?.kind === 'connected' && status.detected;
-  const checkedOn =
-    capabilities && !detectedThisSession
-      ? formatCheckedOn(capabilities.checkedAt, locale)
-      : null;
+  const failed = status?.kind === 'failed';
+  const focus = useFocusAfterBusy(checking);
+  const description = statusDescription(status, capabilities);
 
   return (
-    <div ref={root} className={styles.box}>
-      <div className={styles.header} aria-live="polite">
-        <StatusLine status={status} hasCapabilities={capabilities !== null} />
-        <span {...{ [STATUS_ACTION]: '' }} className={styles.action}>
-          <StableButton
-            buttonSize="xs"
-            unavailable={disabled || checking}
-            onClick={follow(onTest)}
-          >
-            {status || capabilities ? 'Re-check' : 'Test connection'}
-          </StableButton>
-        </span>
-      </div>
-      {capabilities && (
-        <CapabilityList
-          capabilities={capabilities}
-          tokenless={tokenless}
-          checkedOn={checkedOn}
-        />
-      )}
-      {!capabilities && status?.kind === 'connected' && (
-        <p className={styles.unknown}>Re-check to detect tags and inventory</p>
-      )}
+    <div className={styles.connection}>
+      <InfoList className={styles.facts}>
+        <InfoList.Row title="Connection">
+          <span aria-live="polite">
+            {statusValue(status, capabilities !== null)}
+          </span>
+          {description && <span className={styles.note}>{description}</span>}
+        </InfoList.Row>
+        {capabilities && !failed && (
+          <CapabilityList capabilities={capabilities} tokenless={tokenless} />
+        )}
+      </InfoList>
+      <Button
+        ref={focus.ref}
+        label={status || capabilities ? 'Re-check' : 'Test connection'}
+        busy={checking && !saving}
+        disabled={saving ? { reason: SAVING_REASON } : undefined}
+        onClick={() => {
+          focus.follow();
+          onTest();
+        }}
+      />
     </div>
   );
 }

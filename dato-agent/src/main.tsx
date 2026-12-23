@@ -1,23 +1,29 @@
 import { connect } from 'datocms-plugin-sdk';
+import Canvas from 'datocms-react-ui/Canvas';
 import 'datocms-react-ui/styles.css';
-import './recordComments/entrypoints/styles/tokens.css';
 import { lazy, Suspense } from 'react';
 import AgentUnavailableFrame from './entrypoints/AgentUnavailableFrame';
-import ApprovalDetailsModal from './entrypoints/ApprovalDetailsModal';
-import ConfigScreen from './entrypoints/ConfigScreen';
-import FileDetailsModal from './entrypoints/FileDetailsModal';
 import InspectorEmptyPanel from './entrypoints/InspectorEmptyPanel';
 import LoadingFrame from './entrypoints/LoadingFrame';
 import OAuthCallbackPage from './entrypoints/OAuthCallbackPage';
 import { APPROVAL_DETAILS_MODAL_ID } from './lib/approvalDetailsModal';
 import { normalizeConfig } from './lib/config';
 import { FILE_DETAILS_MODAL_ID } from './lib/fileDetailsModal';
-import { inspectorRecordPaneWidth } from './lib/inspectorLayout';
+import {
+  inspectorRecordPaneWidth,
+  readAgentPaneWidth,
+} from './lib/inspectorLayout';
 import { handleOAuthCallbackIfPresent } from './lib/oauth';
 import { canRoleUseDatoAgent } from './lib/permissions';
 import { DEFAULT_SIDEBAR_WIDTH, readSidebarWidth } from './lib/persistedWidth';
+import { TEXTS } from './texts';
 import { render } from './utils/render';
 
+const ApprovalDetailsModal = lazy(
+  () => import('./entrypoints/ApprovalDetailsModal'),
+);
+const ConfigScreen = lazy(() => import('./entrypoints/ConfigScreen'));
+const FileDetailsModal = lazy(() => import('./entrypoints/FileDetailsModal'));
 const AgentInspector = lazy(() => import('./entrypoints/AgentInspector'));
 const AgentSidebar = lazy(() => import('./entrypoints/AgentSidebar'));
 
@@ -31,15 +37,13 @@ try {
   handledOAuthCallback = handleOAuthCallbackIfPresent();
   if (handledOAuthCallback) {
     renderOAuthCallbackPage(
-      'Completing sign-in. This window will close when your connection is ready.',
+      'This window closes by itself when your connection is ready.',
     );
   }
-} catch (error) {
+} catch {
   handledOAuthCallback = true;
-  renderOAuthCallbackPage(
-    error instanceof Error ? error.message : 'The OAuth callback was invalid.',
-    true,
-  );
+  // The title says that it failed. The error is written for developers.
+  renderOAuthCallbackPage('Close this window and connect again.', true);
 }
 
 if (!handledOAuthCallback) {
@@ -53,14 +57,17 @@ if (!handledOAuthCallback) {
       return [
         {
           label: 'Agent (Beta)',
-          icon: 'message-bot',
+          icon: 'bot-message-square',
           placement: ['before', 'content'],
           pointsTo: {
             inspectorId: 'dato-agent',
             // Inspector tabs render the CMS record in the right-hand secondary
             // pane, so this value deliberately reserves most of the viewport
             // for the record and leaves the agent as a compact companion.
-            preferredWidth: inspectorRecordPaneWidth(window.outerWidth),
+            preferredWidth: inspectorRecordPaneWidth(
+              window.outerWidth,
+              readAgentPaneWidth(),
+            ),
             initialInspectorPanel: {
               panelId: 'dato-agent-empty',
             },
@@ -70,7 +77,11 @@ if (!handledOAuthCallback) {
     },
 
     renderConfigScreen(ctx) {
-      render(<ConfigScreen ctx={ctx} />);
+      render(
+        <Suspense fallback={<LoadingFrame ctx={ctx} />}>
+          <ConfigScreen ctx={ctx} />
+        </Suspense>,
+      );
     },
 
     itemFormSidebars(_itemType, ctx) {
@@ -131,11 +142,15 @@ if (!handledOAuthCallback) {
     renderInspectorPanel(panelId, ctx) {
       if (panelId === 'dato-agent-empty') {
         const config = normalizeConfig(ctx.plugin.attributes.parameters);
+        // For a role that may not use the agent, the chat pane next to it
+        // already says so: this pane stays empty
         render(
           canRoleUseDatoAgent(config, ctx.currentRole?.id) ? (
             <InspectorEmptyPanel ctx={ctx} />
           ) : (
-            <AgentUnavailableFrame ctx={ctx} />
+            <Canvas ctx={ctx} noAutoResizer texts={TEXTS}>
+              {null}
+            </Canvas>
           ),
         );
       }
@@ -144,10 +159,18 @@ if (!handledOAuthCallback) {
     renderModal(modalId, ctx) {
       switch (modalId) {
         case APPROVAL_DETAILS_MODAL_ID:
-          render(<ApprovalDetailsModal ctx={ctx} />);
+          render(
+            <Suspense fallback={<LoadingFrame ctx={ctx} />}>
+              <ApprovalDetailsModal ctx={ctx} />
+            </Suspense>,
+          );
           break;
         case FILE_DETAILS_MODAL_ID:
-          render(<FileDetailsModal ctx={ctx} />);
+          render(
+            <Suspense fallback={<LoadingFrame ctx={ctx} />}>
+              <FileDetailsModal ctx={ctx} />
+            </Suspense>,
+          );
           break;
       }
     },

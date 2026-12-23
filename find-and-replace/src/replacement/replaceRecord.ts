@@ -4,7 +4,6 @@ import {
   selectionTargetFieldValue,
   stableSerialize,
 } from '../selection/identity';
-import { modelRecordTitle } from '../selection/labels';
 import {
   ownerAttributes,
   readCurrentVersion,
@@ -22,6 +21,7 @@ import {
   RootReplacementError,
 } from './replacementPlanning';
 import type { ReplacementTemplate } from './replacementTemplate';
+import { invalidNumberValue } from './valueReplacement';
 import {
   classifyWriteError,
   isNotFoundError,
@@ -61,7 +61,6 @@ export type RecordWriteOutcome =
   | {
       status: 'replaced';
       replacedMatches: number;
-      freshTitle: string | null;
       publication: WritePublication;
     }
   | { status: 'skipped'; reason: WriteSkipReason }
@@ -79,7 +78,7 @@ export type ReplaceInRecordArgs = {
   schema: SchemaIndex;
   siteId: string;
   environment: string;
-  /** Site locales, in site order (fresh title). */
+  /** Site locales, in site order. */
   locales: ReadonlyArray<string>;
   /**
    * The changing exact-match targets of ONE root record (included, not
@@ -197,10 +196,8 @@ function recordHoldsAttributes(
   );
 }
 
-/** `replaced`, with the title and version of the record as it is now. */
+/** `replaced`, with the version of the record as it is now. */
 function landed(
-  args: ReplaceInRecordArgs,
-  rootModelId: string,
   current: object,
   replacedMatches: number,
   statusBefore: PublicationStatus | null,
@@ -208,12 +205,6 @@ function landed(
   return {
     status: 'replaced',
     replacedMatches,
-    freshTitle: modelRecordTitle(
-      args.schema,
-      rootModelId,
-      current,
-      args.locales,
-    ),
     publication: {
       statusBefore,
       versionAfter: readCurrentVersion(current as UnknownRecord),
@@ -240,13 +231,7 @@ async function settleStaleUpdate(
       : failed(error, args.schema);
   }
   if (!recordHoldsAttributes(current, attributes)) return skipped('stale');
-  return landed(
-    args,
-    prepared.rootModelId,
-    current,
-    prepared.replacementCount,
-    statusBefore,
-  );
+  return landed(current, prepared.replacementCount, statusBefore);
 }
 
 /**
@@ -288,13 +273,7 @@ export async function replaceInRecord(
 
   const { unconfirmed } = args;
   if (unconfirmed && recordHoldsAttributes(fresh, unconfirmed.attributes)) {
-    return landed(
-      args,
-      selectionTargetFieldValue(firstEntry.target).rootModelId,
-      fresh,
-      unconfirmed.replacedMatches,
-      unconfirmed.statusBefore,
-    );
+    return landed(fresh, unconfirmed.replacedMatches, unconfirmed.statusBefore);
   }
 
   const write = await planWrite(args, fresh);
@@ -308,6 +287,22 @@ type PlannedWrite = {
   /** The publication status of the fresh read the payload was compiled from. */
   statusBefore: PublicationStatus | null;
 };
+
+/** A number field would get text it doesn't take: nothing is sent. */
+function numberFailure({
+  fieldValue,
+  value,
+}: PreparedRootChanges['changedValues'][number]): RecordWriteOutcome {
+  return {
+    status: 'failed',
+    reason: 'validation',
+    retryable: false,
+    detail: {
+      fieldLabel: fieldValue.field.label,
+      code: typeof value === 'number' ? 'whole_number' : 'number',
+    },
+  };
+}
 
 /** Checks the selection against the fresh record and compiles the payload. */
 async function planWrite(
@@ -335,6 +330,10 @@ async function planWrite(
         ),
     });
     if (prepared.changedValues.length === 0) return skipped('stale');
+    const invalidNumber = prepared.changedValues.find((change) =>
+      invalidNumberValue(change.fieldValue, change.value),
+    );
+    if (invalidNumber) return numberFailure(invalidNumber);
     const attributes = compileRootUpdateAttributes({
       root: fresh,
       schema: args.schema,
@@ -374,13 +373,7 @@ async function sendUpdate(
       recordId,
       body as ApiTypes.ItemUpdateSchema,
     );
-    return landed(
-      args,
-      prepared.rootModelId,
-      updated,
-      prepared.replacementCount,
-      statusBefore,
-    );
+    return landed(updated, prepared.replacementCount, statusBefore);
   } catch (error) {
     if (isStaleItemVersionError(error)) {
       return settleStaleUpdate(args, recordId, write);

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { ApiError } from '@datocms/cma-client-browser';
 import { runLocaleDuplication } from '../src/services/LocaleDuplicationService.ts';
-import { ProgressLog } from '../src/utils/progressLog.ts';
+import { RunProgress } from '../src/utils/runProgress.ts';
 
 const config = {
   sourceLocale: 'en',
@@ -154,10 +154,10 @@ async function run(project, overrides = {}, onProgress = () => {}) {
 
 test('copies multiple models in bounded pages/workers and publishes all in CMA-sized batches', async () => {
   const project = mockProject([201, 205, 35]);
-  const log = new ProgressLog();
+  const runProgress = new RunProgress();
   const progress = [];
   const result = await run(project, {}, (update) => {
-    log.add(update);
+    runProgress.add(update);
     progress.push(update.progress);
   });
   assert.equal(result.totalRecordsProcessed, 441);
@@ -179,7 +179,8 @@ test('copies multiple models in bounded pages/workers and publishes all in CMA-s
   for (let i = 1; i < progress.length; i++)
     assert.ok(progress[i] >= progress[i - 1]);
   assert.equal(progress.at(-1), 100);
-  assert.ok(log.entries().length <= 500);
+  assert.equal(runProgress.latest?.progress, 100);
+  assert.equal(runProgress.totalErrors, 0);
 });
 
 test('per-record failures and missing records are counted and never published', async () => {

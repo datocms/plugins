@@ -4,9 +4,10 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import type { Logger } from '../logging/Logger';
+import type { Logger } from '@/utils/logging/Logger';
 import {
   formatErrorForUser,
+  formatErrorMessage,
   handleTranslationError,
   isFatalProviderError,
   normalizeProviderError,
@@ -501,8 +502,48 @@ describe('ProviderErrors.ts', () => {
         message: 'Auth failed',
         hint: 'Check your API key',
       };
-      expect(formatErrorForUser(error)).toBe(
-        'Translation provider error: Auth failed Check your API key',
+      expect(formatErrorForUser(error)).toBe('Auth failed Check your API key');
+    });
+
+    it('names the vendor of a provider error in plain words', () => {
+      expect(
+        formatErrorForUser(
+          normalizeProviderError(
+            new ProviderError('Quota exceeded', 456, 'deepl'),
+            'deepl',
+          ),
+        ),
+      ).toBe("DeepL's usage limit is reached. Check your DeepL plan.");
+      expect(
+        formatErrorForUser(
+          normalizeProviderError(
+            new ProviderError('Invalid API key', 401, 'yandex'),
+            'yandex',
+          ),
+        ),
+      ).toBe(
+        'Yandex rejected the API key. Check the key and its role in Yandex Cloud.',
+      );
+      expect(
+        formatErrorForUser(
+          normalizeProviderError(
+            new ProviderError('Text too long', 400, 'deepl'),
+            'deepl',
+          ),
+        ),
+      ).toBe('DeepL returned an error: Text too long.');
+    });
+
+    it('keeps the source label in the message of a thrown error, which is read again', () => {
+      const normalized = normalizeProviderError(
+        new ProviderError('Quota exceeded', 456, 'deepl'),
+        'deepl',
+      );
+      const thrown = formatErrorMessage(normalized);
+      expect(thrown).toMatch(/^Translation provider error: /);
+      // The layers above normalize it again to the same code.
+      expect(normalizeProviderError(new Error(thrown), 'deepl').code).toBe(
+        'quota',
       );
     });
 
@@ -521,8 +562,38 @@ describe('ProviderErrors.ts', () => {
 
   describe('isFatalProviderError', () => {
     it('keeps malformed output and a locale-specific unsupported language partial failures', () => {
-      expect(isFatalProviderError('openai', { source: 'provider', code: 'model', message: 'The translation provider returned an unexpected response.' })).toBe(false);
-      expect(isFatalProviderError('yandex', { source: 'provider', code: 'model', message: 'The target language is unavailable in Yandex Translate.' })).toBe(false);
+      expect(
+        isFatalProviderError('openai', {
+          source: 'provider',
+          code: 'model',
+          message: 'The translation provider returned an unexpected response.',
+        }),
+      ).toBe(false);
+      expect(
+        isFatalProviderError('yandex', {
+          source: 'provider',
+          code: 'model',
+          message: 'The target language is unavailable in Yandex Translate.',
+        }),
+      ).toBe(false);
+    });
+
+    it('stops a run on rejected DeepL style rules, and says so in plain words', () => {
+      const message =
+        'The style rules picked for English were deleted, or are for another language. Pick others in the plugin settings.';
+      const error = normalizeProviderError(
+        new ProviderError(message, 400, 'deepl'),
+        'deepl',
+      );
+      expect(isFatalProviderError('deepl', error)).toBe(true);
+      expect(formatErrorForUser(error)).toBe(message);
+      // The layers above read the thrown message again
+      const again = normalizeProviderError(
+        new ProviderError(formatErrorMessage(error), 400, 'deepl'),
+        'deepl',
+      );
+      expect(isFatalProviderError('deepl', again)).toBe(true);
+      expect(formatErrorForUser(again)).toBe(message);
     });
 
     it('treats Yandex authentication, permission, and folder errors as fatal', () => {

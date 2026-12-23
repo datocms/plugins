@@ -1,5 +1,3 @@
-import type { IconName } from '@fortawesome/fontawesome-svg-core';
-
 export type FirstInstallationParameters = Record<string, never>;
 
 type CustomHeader = {
@@ -37,6 +35,7 @@ export type Parameters = {
   defaultSidebarWidth?: string;
   previewLinksSidebarDisabled?: boolean;
   previewLinksSidebarPanelDisabled?: boolean;
+  previewLinksFormOutlet?: boolean;
   iframeAllowAttribute?: string;
   defaultViewports?: RawViewport[];
 };
@@ -45,7 +44,8 @@ export type Viewport = {
   name: string;
   width: number;
   height: number;
-  icon: IconName;
+  /** The kebab-case name of a Lucide icon, or of a legacy Font Awesome icon */
+  icon: string;
 };
 
 export type Frontend = {
@@ -70,16 +70,19 @@ export type NormalizedParameters = {
   frontends: Frontend[];
   showVisualTab: boolean;
   previewLinksSidebarPanel?: { startOpen: boolean };
+  previewLinksFormOutlet: boolean;
   previewLinksSidebar?: { defaultWidth: number };
   iframeAllowAttribute: string | undefined;
   defaultViewports: Viewport[];
 };
 
 const DEFAULT_VIEWPORTS: readonly Viewport[] = [
-  { name: 'Mobile', width: 375, height: 667, icon: 'mobile-alt' },
-  { name: 'Tablet', width: 768, height: 1024, icon: 'tablet-alt' },
-  { name: 'Desktop', width: 1280, height: 800, icon: 'desktop-alt' },
+  { name: 'Mobile', width: 375, height: 667, icon: 'smartphone' },
+  { name: 'Tablet', width: 768, height: 1024, icon: 'tablet' },
+  { name: 'Desktop', width: 1280, height: 800, icon: 'monitor' },
 ] as const;
+
+export const DEFAULT_SIDEBAR_WIDTH = 900;
 
 export const MIN_VIEWPORT_DIMENSION = 200;
 export const MAX_VIEWPORT_DIMENSION = 3840;
@@ -91,6 +94,7 @@ export function normalizeParameters({
   defaultSidebarWidth,
   previewLinksSidebarDisabled,
   previewLinksSidebarPanelDisabled,
+  previewLinksFormOutlet,
   iframeAllowAttribute,
   defaultViewports,
 }: Parameters): NormalizedParameters {
@@ -119,13 +123,18 @@ export function normalizeParameters({
       : {
           startOpen: Boolean(startOpen),
         },
+    // On unless explicitly turned off, also for installations predating it
+    previewLinksFormOutlet:
+      typeof previewLinksFormOutlet === 'boolean'
+        ? previewLinksFormOutlet
+        : true,
     // If not explicitly disabled (backwards compatible), create the sidebar config
     previewLinksSidebar: previewLinksSidebarDisabled
       ? undefined
       : {
           defaultWidth: defaultSidebarWidth
             ? Number.parseInt(defaultSidebarWidth, 10)
-            : 900,
+            : DEFAULT_SIDEBAR_WIDTH,
         },
     iframeAllowAttribute,
     defaultViewports: defaultViewports?.map((viewport) => ({
@@ -138,7 +147,7 @@ export function normalizeParameters({
         typeof viewport.height === 'number'
           ? viewport.height
           : Number.parseInt(viewport.height, 10),
-      icon: viewport.icon as IconName,
+      icon: viewport.icon,
     })) || [...DEFAULT_VIEWPORTS],
   };
 }
@@ -147,6 +156,7 @@ export function denormalizeParameters({
   frontends,
   showVisualTab,
   previewLinksSidebarPanel,
+  previewLinksFormOutlet,
   previewLinksSidebar,
   iframeAllowAttribute,
   defaultViewports,
@@ -185,6 +195,7 @@ export function denormalizeParameters({
     defaultSidebarWidth: previewLinksSidebar?.defaultWidth.toString(),
     previewLinksSidebarDisabled: !previewLinksSidebar,
     previewLinksSidebarPanelDisabled: !previewLinksSidebarPanel,
+    previewLinksFormOutlet,
     iframeAllowAttribute,
     defaultViewports: defaultViewports.map((viewport) => ({
       name: viewport.name,
@@ -199,6 +210,8 @@ export type PreviewLink = {
   url: string;
   label: string;
   reloadPreviewOnRecordUpdate: boolean | { delayInMs: number };
+  /** The page updates itself on record changes, so it needs no manual reload */
+  realtimeUpdates?: boolean;
 };
 
 export type Response = {

@@ -1,9 +1,9 @@
 import type { ModelInfo } from '@hooks/useMentions';
-import styles from '@styles/comment.module.css';
-import { cn } from '@/utils/cn';
-import { ModelMentionIcon } from './Icons';
+import ApiKey from 'datocms-react-ui/ApiKey';
+import Pill from 'datocms-react-ui/Pill';
+import { ModelIcon } from '../../../icons';
 import { MentionDropdownBase } from './shared/MentionDropdownBase';
-import { MentionDropdownOptionContent } from './shared/MentionDropdownOptionContent';
+import { repeatedTitles } from './shared/MentionDropdownOptionContent';
 
 type ModelMentionDropdownProps = {
   models: ModelInfo[];
@@ -24,51 +24,32 @@ const ModelMentionDropdown = ({
   position = 'below',
   onSelectedIndexChange,
 }: ModelMentionDropdownProps) => {
-  const emptyMessage = query
-    ? `No models matching "${query}"`
-    : 'No models available';
+  const sharedNames = repeatedTitles(models.map((model) => model.name));
 
   return (
     <MentionDropdownBase
-      items={models}
-      emptyMessage={emptyMessage}
+      emptyMessage={
+        query ? `No models match “${query}”` : 'No models available'
+      }
+      headerIcon={<ModelIcon />}
       headerText="Models"
-      selectedIndex={selectedIndex}
-      onClose={onClose}
-      position={position}
+      items={models}
       keyExtractor={(model) => model.id}
-      renderItem={(model, index, isSelected, selectedRef) => (
-        <button
-          ref={isSelected ? selectedRef : null}
-          type="button"
-          className={cn(
-            styles.mentionOption,
-            isSelected && styles.mentionOptionSelected,
-          )}
-          role="menuitem"
-          onMouseDown={(e) => {
-            // Prevent blur on textarea
-            e.preventDefault();
-          }}
-          onClick={() => onSelect(model)}
-          onMouseEnter={() => onSelectedIndexChange?.(index)}
-        >
-          <MentionDropdownOptionContent
-            leading={<ModelMentionIcon aria-hidden="true" />}
-            title={model.name}
-            trailing={
-              <span className={styles.mentionOptionMeta}>
-                {model.isBlockModel && (
-                  <span className={styles.mentionModelBadge}>Block</span>
-                )}
-                <span className={styles.mentionFieldApiKey}>
-                  ${model.apiKey}
-                </span>
-              </span>
-            }
-          />
-        </button>
-      )}
+      onClose={onClose}
+      onSelect={onSelect}
+      onSelectedIndexChange={onSelectedIndexChange}
+      position={position}
+      renderOption={(model) => ({
+        title: model.name,
+        afterTitle:
+          sharedNames.has(model.name) || model.isBlockModel ? (
+            <>
+              {sharedNames.has(model.name) && <ApiKey>{model.apiKey}</ApiKey>}
+              {model.isBlockModel && <Pill>Block</Pill>}
+            </>
+          ) : undefined,
+      })}
+      selectedIndex={selectedIndex}
     />
   );
 };

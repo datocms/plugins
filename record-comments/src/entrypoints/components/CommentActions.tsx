@@ -1,110 +1,34 @@
-import styles from '@styles/comment.module.css';
+import { Dropdown } from 'datocms-react-ui/Dropdown';
+import IconTrigger from 'datocms-react-ui/Dropdown/triggers/IconTrigger';
 import { memo } from 'react';
-import { cn } from '@/utils/cn';
-import {
-  DeleteIcon,
-  EditIcon,
-  MoreVerticalIcon,
-  ReplyIcon,
-  UpvoteIcon,
-} from './Icons';
+import { DeleteIcon, EditIcon, MoreVerticalIcon } from './Icons';
 
 type CommentActionsProps = {
-  onUpvote: () => void;
-  onReply?: () => void;
   onEdit: () => void;
   onDelete: () => void;
-  userUpvoted: boolean;
-  userIsAuthor: boolean;
-  isTopLevel: boolean;
-  hasUpvotes: boolean;
 };
 
-function arePropsEqual(
-  prev: CommentActionsProps,
-  next: CommentActionsProps,
-): boolean {
-  return (
-    prev.userUpvoted === next.userUpvoted &&
-    prev.userIsAuthor === next.userIsAuthor &&
-    prev.isTopLevel === next.isTopLevel &&
-    prev.hasUpvotes === next.hasUpvotes &&
-    prev.onUpvote === next.onUpvote &&
-    prev.onReply === next.onReply &&
-    prev.onEdit === next.onEdit &&
-    prev.onDelete === next.onDelete
-  );
-}
-
-// CSS controls visibility; expose the revealed controls as a normal labeled action group.
+/**
+ * The "⋮" of a comment, with Edit and Delete: only the author has it. The
+ * comment decides when it shows (on hover and focus, always on touch).
+ */
 const CommentActions = memo(function CommentActions({
-  onUpvote,
-  onReply,
   onEdit,
   onDelete,
-  userUpvoted,
-  userIsAuthor,
-  isTopLevel,
-  hasUpvotes,
 }: CommentActionsProps) {
   return (
-    <div className={styles.actionsWrapper}>
-      <button
-        type="button"
-        className={styles.actionsTrigger}
-        aria-label="Show comment actions"
-      >
-        <MoreVerticalIcon aria-hidden="true" />
-      </button>
-      <div className={styles.actions} role="group" aria-label="Comment actions">
-        {!hasUpvotes && (
-          <button
-            type="button"
-            className={cn(
-              styles.actionBtn,
-              userUpvoted && styles.actionBtnActive,
-            )}
-            onClick={onUpvote}
-            aria-label={userUpvoted ? 'Remove upvote' : 'Upvote'}
-          >
-            <UpvoteIcon aria-hidden="true" />
-          </button>
-        )}
-
-        {isTopLevel && onReply && (
-          <button
-            type="button"
-            className={styles.actionBtn}
-            onClick={onReply}
-            aria-label="Reply to comment"
-          >
-            <ReplyIcon aria-hidden="true" />
-          </button>
-        )}
-
-        {userIsAuthor && (
-          <>
-            <button
-              type="button"
-              className={styles.actionBtn}
-              onClick={onEdit}
-              aria-label="Edit comment"
-            >
-              <EditIcon aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className={cn(styles.actionBtn, styles.actionBtnDanger)}
-              onClick={onDelete}
-              aria-label="Delete comment"
-            >
-              <DeleteIcon aria-hidden="true" />
-            </button>
-          </>
-        )}
-      </div>
-    </div>
+    <Dropdown triggerComponent={IconTrigger} icon={MoreVerticalIcon}>
+      <Dropdown.Menu placement="bottom-end">
+        <Dropdown.Option icon={<EditIcon />} onPick={onEdit}>
+          Edit
+        </Dropdown.Option>
+        <Dropdown.Separator />
+        <Dropdown.Option icon={<DeleteIcon />} alert onPick={onDelete}>
+          Delete
+        </Dropdown.Option>
+      </Dropdown.Menu>
+    </Dropdown>
   );
-}, arePropsEqual);
+});
 
 export default CommentActions;

@@ -163,6 +163,21 @@ export async function ensureCommentsModelExistsWithClient(
   return commentsModel.id;
 }
 
+/**
+ * The comments model as the CMS already knows it. Every plugin frame gets
+ * the models of the project in its ctx, so the boot doesn't have to ask the
+ * API for the whole list of models again.
+ */
+function findCommentsModelIdInCtx(ctx: OnBootCtx): string | null {
+  for (const model of Object.values(ctx.itemTypes ?? {})) {
+    if (model?.attributes.api_key === COMMENTS_MODEL_API_KEY) {
+      return model.id;
+    }
+  }
+
+  return null;
+}
+
 export async function ensureCommentsModelExists(
   ctx: OnBootCtx,
 ): Promise<string | null> {
@@ -172,6 +187,19 @@ export async function ensureCommentsModelExists(
     ctx.cmaBaseUrl,
   );
   if (!client) return null;
+
+  const knownModelId = findCommentsModelIdInCtx(ctx);
+
+  if (knownModelId) {
+    try {
+      await ensureRequiredCommentFields(client, knownModelId);
+      return knownModelId;
+    } catch {
+      // The ctx can be behind the project (a model deleted from another
+      // session), or the fields can be wrong: the full check below decides,
+      // and reports, as it always did.
+    }
+  }
 
   return ensureCommentsModelExistsWithClient(client);
 }

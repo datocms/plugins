@@ -55,7 +55,6 @@ describe('grouping', () => {
       recordId: 'a1',
       modelId: 'article',
       modelName: 'Article',
-      title: 'Acme launches a widget',
       matchCount: 4,
       status: { kind: 'untouched' },
     });
@@ -280,7 +279,7 @@ describe('find mode and plan mode', () => {
     await searchFor(harness, 'Acme');
     harness.controller.setReplacementText('Acme Inc');
     expect(harness.snapshot().replacementCheck.warnings).toEqual([
-      { code: 'self_match' },
+      { code: 'self_match', pattern: 'Acme', replacement: 'Acme Inc' },
     ]);
 
     harness.controller.setReplacementText('Globex');
@@ -594,6 +593,7 @@ describe('snapshots', () => {
     expect(recordLink('article:a1')).toEqual({
       kind: 'href',
       href: 'https://acme.admin.datocms.com/editor/item_types/article/items/a1/edit',
+      path: '/editor/item_types/article/items/a1/edit',
     });
   });
 
@@ -610,5 +610,41 @@ describe('snapshots', () => {
     expect(harness.snapshot().body).toBe('noResults');
     harness.controller.setRemove(true);
     expect(harness.snapshot().findRow.showEraser).toBe(true);
+  });
+});
+
+describe('unpublished records', () => {
+  const records = (): FixtureRecord[] =>
+    acmeRecords().map((record) => ({
+      ...record,
+      status: record.id === 'a1' ? 'draft' : 'updated',
+    }));
+
+  it('searches drafts by default', async () => {
+    const harness = setupController({ records: records() });
+    const snapshot = await searchFor(harness, 'acme');
+
+    expect(snapshot.records.map((record) => record.key)).toContain(
+      'article:a1',
+    );
+  });
+
+  it('leaves drafts out with excludeUnpublished, and asks the API to', async () => {
+    const harness = setupController({
+      records: records(),
+      excludeUnpublished: true,
+    });
+    const snapshot = await searchFor(harness, 'acme');
+
+    expect(snapshot.records.map((record) => record.key)).toEqual([
+      'article:a2',
+      'page:p1',
+      'page:p2',
+    ]);
+    for (const query of harness.cma.pageCalls()) {
+      expect(query.filter.fields).toEqual({
+        _status: { in: ['updated', 'published'] },
+      });
+    }
   });
 });

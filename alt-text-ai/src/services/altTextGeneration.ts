@@ -34,7 +34,6 @@ const GENERATION_CONCURRENCY = 3;
 // Individual HTTP attempts still time out and abort at 30/60 seconds.
 const GENERATION_TIMEOUT_MS = 365_000;
 const GENERATION_TOAST_DURATION_MS = 5_000;
-const GENERATION_PROGRESS_INTERVAL_MS = 6_000;
 const OPENAI_MAX_OUTPUT_TOKENS = 1_000;
 const GEMINI_MAX_OUTPUT_TOKENS = 1_000;
 const MAX_DISPLAYED_ERRORS = 8;
@@ -493,52 +492,28 @@ async function generateGalleryAlts(
     processed: 0,
     stopped: false,
   };
-  let lastProgress = Date.now();
-  const report = () => {
-    const now = Date.now();
-    if (
-      targets.length <= UPLOAD_BATCH_SIZE ||
-      now - lastProgress < GENERATION_PROGRESS_INTERVAL_MS
-    )
-      return;
-    lastProgress = now;
-    showGenerationToast(
-      ctx,
-      `Generating gallery alt texts… ${state.processed} of ${targets.length} entries processed; ${state.updated} alt texts applied.`,
+  for (
+    let offset = 0;
+    offset < targets.length && !state.stopped;
+    offset += UPLOAD_BATCH_SIZE
+  ) {
+    const batch = targets.slice(offset, offset + UPLOAD_BATCH_SIZE);
+    // biome-ignore lint/performance/noAwaitInLoops: Apply each bounded gallery batch before generating another.
+    const results = await mapSettledWithConcurrency(
+      batch,
+      GENERATION_CONCURRENCY,
+      async ({ asset }) => {
+        return generateGalleryTarget(
+          asset,
+          state,
+          provider,
+          client,
+          configuration,
+          ctx.locale,
+        );
+      },
     );
-  };
-  const timer =
-    targets.length > UPLOAD_BATCH_SIZE
-      ? setInterval(report, GENERATION_PROGRESS_INTERVAL_MS)
-      : undefined;
-  try {
-    for (
-      let offset = 0;
-      offset < targets.length && !state.stopped;
-      offset += UPLOAD_BATCH_SIZE
-    ) {
-      const batch = targets.slice(offset, offset + UPLOAD_BATCH_SIZE);
-      // biome-ignore lint/performance/noAwaitInLoops: Apply each bounded gallery batch before generating another.
-      const results = await mapSettledWithConcurrency(
-        batch,
-        GENERATION_CONCURRENCY,
-        async ({ asset }) => {
-          const result = await generateGalleryTarget(
-            asset,
-            state,
-            provider,
-            client,
-            configuration,
-            ctx.locale,
-          );
-          report();
-          return result;
-        },
-      );
-      if (!(await applyGalleryBatch(ctx, assets, batch, results, state))) break;
-    }
-  } finally {
-    if (timer !== undefined) clearInterval(timer);
+    if (!(await applyGalleryBatch(ctx, assets, batch, results, state))) break;
   }
   if (state.updated > 0) {
     await ctx.notice(
@@ -736,41 +711,24 @@ async function processUpload(
   state.completed += 1;
 }
 
-function createUploadProgress(
+// One toast when the generation starts. Progress toasts every few seconds
+// piled up on screen, so the run reports again only when it ends.
+function createUploadStartToast(
   ctx: ExecuteUploadsDropdownActionCtx,
   state: UploadRunState,
   selectedCount: number,
   localeCount: number,
-): { start: () => void; report: () => void; dispose: () => void } {
-  const large = selectedCount > UPLOAD_BATCH_SIZE;
+): () => void {
   let started = false;
-  let lastUpdate = Date.now();
-  let timer: ReturnType<typeof setInterval> | undefined;
-  const report = () => {
-    const now = Date.now();
-    if (!started || now - lastUpdate < GENERATION_PROGRESS_INTERVAL_MS) return;
-    lastUpdate = now;
+  return () => {
+    if (started) return;
+    started = true;
     showGenerationToast(
       ctx,
-      `Generating alt texts… ${state.loaded} of ${selectedCount} assets checked; ${state.processedLocales} locale versions processed; ${state.completed} assets finished; ${state.summary.updatedAltCount} alt texts saved.`,
+      selectedCount > UPLOAD_BATCH_SIZE
+        ? `Generating alt texts for ${countLabel(selectedCount, 'selected asset')} across ${countLabel(localeCount, 'locale')}…`
+        : `Generating ${countLabel(state.targetCount, 'alt text')} for ${countLabel(state.targetAssets, 'asset')} across ${countLabel(localeCount, 'locale')}…`,
     );
-  };
-  return {
-    start: () => {
-      if (started) return;
-      started = true;
-      showGenerationToast(
-        ctx,
-        large
-          ? `Generating alt texts for ${countLabel(selectedCount, 'selected asset')} across ${countLabel(localeCount, 'locale')}…`
-          : `Generating ${countLabel(state.targetCount, 'alt text')} for ${countLabel(state.targetAssets, 'asset')} across ${countLabel(localeCount, 'locale')}…`,
-      );
-      timer = setInterval(report, GENERATION_PROGRESS_INTERVAL_MS);
-    },
-    report,
-    dispose: () => {
-      if (timer !== undefined) clearInterval(timer);
-    },
   };
 }
 
@@ -780,7 +738,6 @@ async function loadUploadBatch(
   mode: AltGenerationMode,
   client: Client,
   state: UploadRunState,
-  report: () => void,
 ): Promise<CmaUpload[]> {
   const loaded = await mapSettledWithConcurrency(
     batch,
@@ -794,7 +751,6 @@ async function loadUploadBatch(
         throw error;
       } finally {
         state.loaded += 1;
-        report();
       }
     },
   );
@@ -870,10 +826,10 @@ async function executeUploadRun(
   client: Client,
   configuration: PluginConfiguration,
   state: UploadRunState,
-  progress: ReturnType<typeof createUploadProgress>,
+  showStarted: () => void,
 ): Promise<void> {
   let provider: AltTextProvider | undefined;
-  if (selected.length > UPLOAD_BATCH_SIZE) progress.start();
+  if (selected.length > UPLOAD_BATCH_SIZE) showStarted();
   // No project-wide record/model/reference scan. The SDK provides the complete selection.
   for (
     let offset = 0;
@@ -887,11 +843,10 @@ async function executeUploadRun(
       mode,
       client,
       state,
-      progress.report,
     );
     if (targets.length === 0 || state.stopped) continue;
     provider ??= createAltTextProvider(providerConfig(configuration));
-    progress.start();
+    showStarted();
     const activeProvider = provider;
     await mapSettledWithConcurrency(
       targets,
@@ -911,7 +866,6 @@ async function executeUploadRun(
         } catch (error) {
           state.errors.add(`${uploadLabel(upload)}: ${getErrorMessage(error)}`);
         }
-        progress.report();
       },
     );
   }
@@ -964,7 +918,7 @@ export async function runAltGenerationForUploads(
     targetAssets: 0,
     generatedCount: 0,
   };
-  const progress = createUploadProgress(
+  const showStarted = createUploadStartToast(
     ctx,
     state,
     selected.length,
@@ -990,14 +944,13 @@ export async function runAltGenerationForUploads(
       client,
       configuration,
       state,
-      progress,
+      showStarted,
     );
   } catch (error) {
     await ctx.alert(
       `Unexpected error while generating asset alt text: ${getErrorMessage(error)}`,
     );
   } finally {
-    progress.dispose();
     activeUploadRuns.delete(scope);
   }
 }

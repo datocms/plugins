@@ -3,21 +3,23 @@ import {
   type FieldAppearanceChange,
   type RenderManualFieldExtensionConfigScreenCtx,
 } from 'datocms-plugin-sdk';
-import { FieldExtension } from './entrypoints/FieldExtension';
-import { PerFieldConfigScreen } from './entrypoints/PerFieldConfigScreen';
+import { toggleTargetFields } from './entrypoints/FieldExtension';
 import {
-  GlobalParameters,
+  type GlobalParameters,
   isValidGlobalParameters,
   isValidParameters,
   type ValidGlobalParameters,
 } from './types';
+import { mount } from './utils/mount';
 import normalizeParams from './utils/normalizeParams';
-import { render } from './utils/render';
-import "datocms-react-ui/styles.css";
 
 connect({
   async onBoot(ctx) {
-    if (isValidGlobalParameters(ctx.plugin.attributes.parameters as GlobalParameters)) {
+    if (
+      isValidGlobalParameters(
+        ctx.plugin.attributes.parameters as GlobalParameters,
+      )
+    ) {
       return;
     }
 
@@ -58,7 +60,7 @@ connect({
     ).some((x) => x);
 
     if (upgraded) {
-      ctx.notice('Plugin upgraded successfully!');
+      ctx.notice('Conditional fields settings upgraded.');
     }
 
     ctx.updatePluginParameters({
@@ -78,12 +80,24 @@ connect({
     ];
   },
   renderFieldExtension(_id, ctx) {
-    render(<FieldExtension ctx={ctx} />);
+    // The addon draws nothing, so its frame keeps its initial height of 0.
+    // Keep React, the UI kit and its stylesheet out of this file: a record
+    // form opens one of these frames per field that has the addon.
+    toggleTargetFields(ctx);
   },
   renderManualFieldExtensionConfigScreen(
     _fieldExtensionId: string,
     ctx: RenderManualFieldExtensionConfigScreenCtx,
   ) {
-    render(<PerFieldConfigScreen ctx={ctx} />);
+    mount(import('./entrypoints/PerFieldConfigScreen'), ctx);
+  },
+  validateManualFieldExtensionParameters(_fieldExtensionId, parameters) {
+    // The settings screen shows old settings in the new shape
+    const { targetFieldsApiKey } = isValidParameters(parameters)
+      ? parameters
+      : normalizeParams(parameters);
+    return targetFieldsApiKey.length > 0
+      ? {}
+      : { targetFieldsApiKey: 'Pick at least one field.' };
   },
 });

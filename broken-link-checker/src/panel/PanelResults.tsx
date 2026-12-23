@@ -1,35 +1,26 @@
+import FeedbackDot from 'datocms-react-ui/FeedbackDot';
+import RowList from 'datocms-react-ui/RowList';
+import SidebarPanel from 'datocms-react-ui/SidebarPanel';
+import Toolbar from 'datocms-react-ui/Toolbar';
+import { useMemo, useState } from 'react';
+import { ChevronRightIcon } from '../icons';
+import { countLabel } from '../report/format';
 import {
-  faCircleCheck,
-  faCircleQuestion,
-  faCircleStop,
-  type IconDefinition,
-} from '@fortawesome/free-regular-svg-icons';
-import {
-  faChevronRight,
-  faCircleExclamation,
-} from '@fortawesome/free-solid-svg-icons';
-import { useState } from 'react';
-import {
-  countLabel,
-  FACT_SEPARATOR,
-  joinFacts,
-  placeName,
-} from '../report/format';
-import {
-  ATTENTION,
   countStatuses,
   hasFragment,
+  pageSlice,
   resultExplanation,
+  resultNeedsAttention,
   type Sort,
   type StatusCounts,
+  shownStatus,
   sortGroups,
 } from '../report/view';
 import type { LinkGroup, LinkOccurrence, ScanReport } from '../types';
 import { ExternalLink } from '../ui/ExternalLink';
-import { Icon } from '../ui/Icon';
-import { LinkButton } from '../ui/LinkButton';
-import { LogStatus } from '../ui/LogStatus';
+import { LogStatus, type StatusTone } from '../ui/LogStatus';
 import { PlaceLabel } from '../ui/PlaceLabel';
+import styles from './Panel.module.css';
 
 const URLS_PER_STEP = 10;
 const PLACES_SHOWN = 5;
@@ -37,109 +28,115 @@ const LARGE_PLACE_COUNT = 200;
 const PLACES_PER_PAGE = 50;
 const BY_SEVERITY: Sort = { key: 'status', direction: 'asc' };
 
-type Tone = 'success' | 'danger' | 'warning' | 'subtle';
-
-function Mark({ tone, icon }: { tone: Tone; icon: IconDefinition }) {
-  return (
-    <span className={`blc-mark blc-mark--${tone}`}>
-      <Icon icon={icon} />
-    </span>
-  );
+/**
+ * The links with a problem. Those that weren't checked ("Not checked"), by a
+ * canceled check or a refused one, count apart: they aren't known to have one.
+ */
+function problemCount(counts: StatusCounts): number {
+  return counts.broken + counts.invalid + counts.unverified;
 }
 
-function attentionCount(counts: StatusCounts): number {
-  return counts.broken + counts.invalid + counts.unverified + counts.cancelled;
+/** The dot of the headline: the worst result that needs attention. */
+function summaryTone(counts: StatusCounts): StatusTone {
+  if (counts.broken + counts.invalid > 0) return 'danger';
+  if (counts.unverified > 0) return 'warning';
+  if (counts.cancelled > 0) return 'neutral';
+  return 'success';
 }
 
-function attentionMark(counts: StatusCounts) {
-  if (counts.broken + counts.invalid > 0)
-    return <Mark tone="danger" icon={faCircleExclamation} />;
-  if (counts.unverified > 0)
-    return <Mark tone="warning" icon={faCircleQuestion} />;
-  return <Mark tone="subtle" icon={faCircleStop} />;
-}
-
-function attentionText(attention: number, total: number, uiLocale: string) {
-  if (attention === total)
-    return countLabel(
-      attention,
-      '1 URL needs attention',
-      '{n} URLs need attention',
-      uiLocale,
-    );
-  const of = total.toLocaleString(uiLocale);
+/** "3 of 12 links need attention", or "12 links need attention" for all of them. */
+function shareText(
+  count: number,
+  total: number,
+  [one, other]: [string, string],
+  uiLocale: string,
+) {
+  if (count === total)
+    return countLabel(count, `1 link ${one}`, `{n} links ${other}`, uiLocale);
+  // Fewer than all of them: the total is at least 2.
+  const of = countLabel(total, '1 link', '{n} links', uiLocale);
   return countLabel(
-    attention,
-    `1 of ${of} URLs needs attention`,
-    `{n} of ${of} URLs need attention`,
+    count,
+    `1 of ${of} ${one}`,
+    `{n} of ${of} ${other}`,
     uiLocale,
   );
 }
+
+const NEEDS_ATTENTION: [string, string] = ['needs attention', 'need attention'];
+const NOT_CHECKED: [string, string] = ["wasn't checked", "weren't checked"];
 
 type SummaryProps = {
   report: ScanReport;
   uiLocale: string;
 };
 
-/** Null after a partial or canceled read with no URLs: the callout explains the gap instead. */
+/**
+ * What the panel says without links: none in the record, or a check canceled
+ * before it found any. Null when content couldn't be read: the callout
+ * explains the gap instead.
+ */
 function emptyText({ report }: SummaryProps) {
-  return report.state === 'complete' ? 'No links in this record' : null;
+  if (report.state === 'complete') return 'No links in this record';
+  if (report.state === 'cancelled' && report.warnings.length === 0)
+    return 'Check canceled';
+  return null;
 }
 
-/** Blocked URLs aren't problems, but they aren't verified either. */
-function blockedText(blocked: number, uiLocale: string) {
-  if (blocked === 0) return undefined;
-  return countLabel(blocked, '1 blocked', '{n} blocked', uiLocale);
-}
-
-function foundText(total: number, uiLocale: string) {
-  return countLabel(total, '1 URL found', '{n} URLs found', uiLocale);
+/**
+ * The headline and the fact under it: the links with a problem, then those
+ * that weren't checked; else those that weren't checked, then nothing; else
+ * how many were found.
+ */
+function summaryLines(report: ScanReport, uiLocale: string) {
+  const total = report.groups.length;
+  const counts = countStatuses(report.groups);
+  const problems = problemCount(counts);
+  const notChecked = counts.cancelled;
+  if (problems > 0)
+    return {
+      counts,
+      headline: shareText(problems, total, NEEDS_ATTENTION, uiLocale),
+      meta:
+        notChecked > 0
+          ? countLabel(notChecked, '1 not checked', '{n} not checked', uiLocale)
+          : undefined,
+    };
+  if (notChecked > 0)
+    return {
+      counts,
+      headline: shareText(notChecked, total, NOT_CHECKED, uiLocale),
+    };
+  return {
+    counts,
+    headline: 'Nothing needs attention',
+    meta: countLabel(total, '1 link found', '{n} links found', uiLocale),
+  };
 }
 
 /** The settled headline as plain text, for the panel's live region. */
 export function panelSummaryText(props: SummaryProps): string {
   const { report, uiLocale } = props;
-  const total = report.groups.length;
-  if (total === 0) return emptyText(props) ?? '';
-  const counts = countStatuses(report.groups);
-  const attention = attentionCount(counts);
-  const blocked = blockedText(counts.blocked, uiLocale);
-  if (attention === 0)
-    return `Nothing needs attention. ${joinFacts([foundText(total, uiLocale), blocked])}`;
-  return joinFacts([attentionText(attention, total, uiLocale), blocked]);
+  if (report.groups.length === 0) return emptyText(props) ?? '';
+  const { headline, meta } = summaryLines(report, uiLocale);
+  return meta ? `${headline}. ${meta}` : headline;
 }
 
 /** The settled headline. RecordPanel's live region announces it, so it isn't a status itself. */
 export function PanelSummary(props: SummaryProps) {
   const { report, uiLocale } = props;
-  const total = report.groups.length;
-  if (total === 0) {
+  if (report.groups.length === 0) {
     const empty = emptyText(props);
-    return empty ? <p className="dl-panel-empty">{empty}</p> : null;
+    return empty ? <SidebarPanel.Blank message={empty} /> : null;
   }
-  const counts = countStatuses(report.groups);
-  const attention = attentionCount(counts);
-  const blocked = blockedText(counts.blocked, uiLocale);
-  if (attention === 0)
-    return (
-      <p className="blc-panel-summary">
-        <Mark tone="success" icon={faCircleCheck} />
-        <span>
-          Nothing needs attention
-          <span className="blc-panel-summary__meta">
-            {joinFacts([foundText(total, uiLocale), blocked])}
-          </span>
-        </span>
-      </p>
-    );
+  const { counts, headline, meta } = summaryLines(report, uiLocale);
   return (
-    <p className="blc-panel-summary">
-      {attentionMark(counts)}
-      <span>
-        {attentionText(attention, total, uiLocale)}
-        {blocked && <span className="blc-panel-summary__meta">{blocked}</span>}
-      </span>
-    </p>
+    <div>
+      <p>
+        <FeedbackDot tone={summaryTone(counts)} /> {headline}
+      </p>
+      {meta && <p className={styles.meta}>{meta}</p>}
+    </div>
   );
 }
 
@@ -150,32 +147,36 @@ type PanelResultProps = {
   onGoToField: (occurrence: LinkOccurrence) => void;
 };
 
-/** The whole row goes to the field; its name reads the location in the order it's shown. */
-function PanelPlace({
-  occurrence,
-  showLocale,
-  uiLocale,
-  onGoToField,
-}: Omit<PanelResultProps, 'group'> & { occurrence: LinkOccurrence }) {
-  return (
-    <li>
-      <button
-        type="button"
-        className="blc-place"
-        aria-label={`Go to field: ${placeName(occurrence, uiLocale, showLocale)}`}
-        onClick={() => onGoToField(occurrence)}
-      >
-        <PlaceLabel
-          occurrence={occurrence}
-          uiLocale={uiLocale}
-          showLocale={showLocale}
-        />
-        <Icon icon={faChevronRight} className="blc-place__icon" />
-      </button>
-    </li>
-  );
+/** Where a link is, with the times it's there. */
+type Place = { occurrence: LinkOccurrence; count: number };
+
+/**
+ * The occurrences in the same field, locale and block as one place: their
+ * rows would read the same and go to the same field.
+ */
+function placesOf(occurrences: readonly LinkOccurrence[]): Place[] {
+  const places = new Map<string, Place>();
+  for (const occurrence of occurrences) {
+    // The path names the top-level field; the label, the field in its block.
+    const key = [
+      occurrence.recordId ?? '',
+      occurrence.fieldPath,
+      occurrence.locale ?? '',
+      ...occurrence.blockPath,
+      occurrence.fieldLabel,
+    ].join('\n');
+    const place = places.get(key);
+    if (place) place.count += 1;
+    else places.set(key, { occurrence, count: 1 });
+  }
+  return [...places.values()];
 }
 
+/**
+ * One link: the address, its result, and the places that hold it. Each
+ * place is a row that goes to its field. 5 places at first; above 200, the
+ * rest go in pages of 50.
+ */
 function PanelResult({
   group,
   showLocale,
@@ -183,92 +184,79 @@ function PanelResult({
   onGoToField,
 }: PanelResultProps) {
   const [allPlaces, setAllPlaces] = useState(false);
-  const [placePage, setPlacePage] = useState(1);
+  const [placePage, setPlacePage] = useState(0);
   const { result, occurrences } = group;
-  const paginated = allPlaces && occurrences.length > LARGE_PLACE_COUNT;
-  const pages = Math.ceil(occurrences.length / PLACES_PER_PAGE);
-  const currentPage = Math.min(placePage, pages);
+  const allOfThem = useMemo(() => placesOf(occurrences), [occurrences]);
+  const large = allOfThem.length > LARGE_PLACE_COUNT;
+  const paginated = allPlaces && large;
   const places = paginated
-    ? occurrences.slice(
-        (currentPage - 1) * PLACES_PER_PAGE,
-        currentPage * PLACES_PER_PAGE,
-      )
+    ? pageSlice(allOfThem, placePage + 1, PLACES_PER_PAGE)
     : allPlaces
-      ? occurrences
-      : occurrences.slice(0, PLACES_SHOWN);
-  const morePlaces = occurrences.length - places.length;
+      ? allOfThem
+      : allOfThem.slice(0, PLACES_SHOWN);
+  const morePlaces = allOfThem.length - places.length;
+  const explanation = resultExplanation(result);
   return (
-    <li className="blc-panel-result">
-      <div className="blc-panel-result__url">
+    <li className={styles.result}>
+      <div>
         <ExternalLink url={occurrences[0]?.url ?? group.prepared.url} />
       </div>
-      <div className="blc-panel-result__status">
-        <LogStatus status={result.status} />
-        {result.httpStatus !== undefined && (
-          <span className="blc-panel-result__http">
-            {`${FACT_SEPARATOR}HTTP ${result.httpStatus}`}
-          </span>
-        )}
+      <div>
+        <LogStatus status={shownStatus(result)} />
       </div>
-      {resultExplanation(result) && (
-        <div className="blc-note blc-panel-result__reason">
-          {resultExplanation(result)}
-        </div>
-      )}
+      {explanation && <div className={styles.note}>{explanation}</div>}
       {hasFragment(group) && (
-        <div className="blc-note blc-panel-result__note">
-          The #fragment is not checked
-        </div>
+        <div className={styles.note}>The #fragment is not checked</div>
       )}
-      <ul className="blc-panel-where">
-        {places.map((occurrence) => (
-          <PanelPlace
-            key={occurrence.id}
-            occurrence={occurrence}
-            showLocale={showLocale}
-            uiLocale={uiLocale}
-            onGoToField={onGoToField}
-          />
-        ))}
-      </ul>
+      <div>
+        <RowList density="compact">
+          {places.map(({ occurrence, count }) => (
+            <RowList.Item
+              key={occurrence.id}
+              onClick={() => onGoToField(occurrence)}
+            >
+              <PlaceLabel
+                occurrence={occurrence}
+                uiLocale={uiLocale}
+                showLocale={showLocale}
+                count={count}
+                trailing={<ChevronRightIcon className={styles.chevron} />}
+              />
+              {/* The row takes its name from its content, which comes first: then where it goes. */}
+              <span className="visually-hidden">, go to field</span>
+            </RowList.Item>
+          ))}
+        </RowList>
+      </div>
       {paginated && (
-        <nav className="dl-pagination" aria-label="Link places">
-          <button
-            type="button"
-            className="dl-pagination__nav"
-            disabled={currentPage <= 1}
-            onClick={() => setPlacePage(currentPage - 1)}
-          >
-            « Previous
-          </button>
-          <span>
-            {currentPage.toLocaleString(uiLocale)} of{' '}
-            {pages.toLocaleString(uiLocale)}
-          </span>
-          <button
-            type="button"
-            className="dl-pagination__nav"
-            disabled={currentPage >= pages}
-            onClick={() => setPlacePage(currentPage + 1)}
-          >
-            Next »
-          </button>
-        </nav>
+        <Toolbar>
+          <Toolbar.Pagination
+            // Each link's pages are a landmark of their own: its address tells them apart.
+            ariaLabel={`Places of ${group.prepared.url}`}
+            compact
+            currentPage={placePage}
+            perPage={PLACES_PER_PAGE}
+            totalEntries={allOfThem.length}
+            onChange={setPlacePage}
+          />
+        </Toolbar>
       )}
       {!paginated && morePlaces > 0 && (
-        <div className="blc-panel-where__more">
-          <LinkButton onClick={() => setAllPlaces(true)}>
-            {countLabel(
-              occurrences.length > LARGE_PLACE_COUNT
-                ? occurrences.length
-                : morePlaces,
-              'Show 1 more place',
-              occurrences.length > LARGE_PLACE_COUNT
-                ? 'Browse {n} places'
-                : 'Show {n} more places',
-              uiLocale,
-            )}
-          </LinkButton>
+        <div className={styles.controls}>
+          <SidebarPanel.Action
+            label={
+              large
+                ? {
+                    id: 'brokenLinkChecker.browsePlaces',
+                    values: { count: allOfThem.length },
+                  }
+                : {
+                    id: 'brokenLinkChecker.showMorePlaces',
+                    values: { count: morePlaces },
+                  }
+            }
+            onClick={() => setAllPlaces(true)}
+          />
         </div>
       )}
     </li>
@@ -276,8 +264,27 @@ function PanelResult({
 }
 
 /**
- * URLs by severity, then discovery order. Attention items stream in while a
- * check runs; the rest wait behind "Show all".
+ * The label of the toggle between the links that need attention and all of
+ * them. The status above already counts the links, so the label doesn't.
+ */
+function toggleLabel(
+  showAll: boolean,
+  attention: number,
+  total: number,
+  someNotChecked: boolean,
+): string {
+  if (showAll)
+    return attention > 0 ? 'Show only links that need attention' : 'Hide links';
+  if (attention > 0 && !someNotChecked)
+    return 'Also show links without problems';
+  return total === 1 ? 'Show the link' : 'Show all links';
+}
+
+/**
+ * Links by severity, then discovery order. Links with a problem stream in
+ * while a check runs; the rest wait behind "Also show links without
+ * problems", or "Show all links" when none has a problem or some weren't
+ * checked.
  */
 export function PanelResults({
   report,
@@ -296,12 +303,16 @@ export function PanelResults({
   if (!report) return null;
   const sorted = sortGroups(report.groups, BY_SEVERITY);
   const attention = sorted.filter((group) =>
-    ATTENTION.has(group.result.status),
+    resultNeedsAttention(group.result),
   );
   const items = showAll ? sorted : attention;
   const hidden = items.length - limit;
   const canToggle =
     report.state !== 'running' && attention.length < sorted.length;
+  // Links that weren't checked aren't known to be without problems.
+  const someNotChecked = sorted.some(
+    (group) => shownStatus(group.result) === 'cancelled',
+  );
   const toggle = () => {
     setShowAll((value) => !value);
     setLimit(URLS_PER_STEP);
@@ -309,7 +320,7 @@ export function PanelResults({
   return (
     <>
       {items.length > 0 && (
-        <ul className="blc-panel-results">
+        <ul className={styles.results}>
           {items.slice(0, limit).map((group) => (
             <PanelResult
               key={group.key}
@@ -321,32 +332,28 @@ export function PanelResults({
           ))}
         </ul>
       )}
-      {hidden > 0 && (
-        <div>
-          <LinkButton
-            onClick={() => setLimit((value) => value + URLS_PER_STEP)}
-          >
-            {countLabel(
-              Math.min(hidden, URLS_PER_STEP),
-              'Show 1 more URL',
-              'Show {n} more URLs',
-              uiLocale,
-            )}
-          </LinkButton>
-        </div>
-      )}
-      {canToggle && (
-        <div>
-          <LinkButton onClick={toggle}>
-            {showAll
-              ? 'Show only URLs that need attention'
-              : countLabel(
-                  sorted.length,
-                  'Show 1 URL',
-                  'Show all {n} URLs',
-                  uiLocale,
-                )}
-          </LinkButton>
+      {(hidden > 0 || canToggle) && (
+        <div className={styles.controls}>
+          {hidden > 0 && (
+            <SidebarPanel.Action
+              label={{
+                id: 'brokenLinkChecker.showMoreLinks',
+                values: { count: Math.min(hidden, URLS_PER_STEP) },
+              }}
+              onClick={() => setLimit((value) => value + URLS_PER_STEP)}
+            />
+          )}
+          {canToggle && (
+            <SidebarPanel.Action
+              label={toggleLabel(
+                showAll,
+                attention.length,
+                sorted.length,
+                someNotChecked,
+              )}
+              onClick={toggle}
+            />
+          )}
         </div>
       )}
     </>

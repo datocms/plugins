@@ -1,16 +1,12 @@
 import type { RenderConfigScreenCtx } from 'datocms-plugin-sdk';
-import {
-  Button,
-  Canvas,
-  CreatableSelectField,
-  FieldGroup,
-  Form,
-  Section,
-  SelectField,
-  Spinner,
-  TextareaField,
-  TextField,
-} from 'datocms-react-ui';
+import Button from 'datocms-react-ui/Button';
+import Callout from 'datocms-react-ui/Callout';
+import Canvas from 'datocms-react-ui/Canvas';
+import FieldWrapper from 'datocms-react-ui/FieldWrapper';
+import { Page } from 'datocms-react-ui/Page';
+import PasswordInput from 'datocms-react-ui/PasswordInput';
+import SelectInput from 'datocms-react-ui/SelectInput';
+import TextareaInput from 'datocms-react-ui/TextareaInput';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   activeProviderValidationError,
@@ -22,11 +18,11 @@ import {
   serializePluginConfiguration,
 } from '../config';
 import { listProviderModels } from '../providers/modelDiscovery';
-import s from './styles.module.css';
 
 const MODEL_DISCOVERY_DELAY_MS = 600;
 const ACTIONS_DOCUMENTATION_URL =
   'https://github.com/datocms/plugins/tree/master/alt-text-ai#where-to-generate-alt-text';
+const READ_ONLY_REASON = "Your role can't change the plugin settings.";
 
 type Props = {
   ctx: RenderConfigScreenCtx;
@@ -48,34 +44,40 @@ type DirectProviderId = Exclude<ProviderId, 'alttext-ai'>;
 const PROVIDER_DETAILS: Record<
   ProviderId,
   {
-    apiKeyLabel: string;
-    apiKeyPlaceholder: string;
-    apiKeyUrl: string;
-    modelLabel?: string;
+    /** What tells the provider apart from the others, under the field */
+    hint?: string;
+    apiKeyPlaceholder: string | null;
+    apiKeyDocs: { label: string; to: string };
   }
 > = {
   'alttext-ai': {
-    apiKeyLabel: 'AltText.ai API key',
-    apiKeyPlaceholder: 'Paste your AltText.ai API key',
-    apiKeyUrl: 'https://alttext.ai/account/api_keys',
+    hint: 'Uses the generation settings of your AltText.ai account.',
+    apiKeyPlaceholder: null,
+    apiKeyDocs: {
+      label: 'Get an AltText.ai API key',
+      to: 'https://alttext.ai/account/api_keys',
+    },
   },
   openai: {
-    apiKeyLabel: 'OpenAI API key',
-    apiKeyPlaceholder: 'sk-...',
-    apiKeyUrl: 'https://platform.openai.com/api-keys',
-    modelLabel: 'OpenAI model',
+    apiKeyPlaceholder: 'sk-…',
+    apiKeyDocs: {
+      label: 'Get an OpenAI API key',
+      to: 'https://platform.openai.com/api-keys',
+    },
   },
   anthropic: {
-    apiKeyLabel: 'Anthropic API key',
-    apiKeyPlaceholder: 'sk-ant-...',
-    apiKeyUrl: 'https://console.anthropic.com/settings/keys',
-    modelLabel: 'Claude model',
+    apiKeyPlaceholder: 'sk-ant-…',
+    apiKeyDocs: {
+      label: 'Get an Anthropic API key',
+      to: 'https://console.anthropic.com/settings/keys',
+    },
   },
   gemini: {
-    apiKeyLabel: 'Gemini API key',
-    apiKeyPlaceholder: 'AIza...',
-    apiKeyUrl: 'https://aistudio.google.com/app/apikey',
-    modelLabel: 'Gemini model',
+    apiKeyPlaceholder: 'AIza…',
+    apiKeyDocs: {
+      label: 'Get a Google Gemini API key',
+      to: 'https://aistudio.google.com/apikey',
+    },
   },
 };
 
@@ -141,20 +143,6 @@ function withProviderModel(
   }
 }
 
-function optionValue(value: unknown): string | null {
-  if (
-    value &&
-    !Array.isArray(value) &&
-    typeof value === 'object' &&
-    'value' in value &&
-    typeof value.value === 'string'
-  ) {
-    return value.value;
-  }
-
-  return null;
-}
-
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Unknown error';
 }
@@ -206,13 +194,6 @@ function useProviderModels(
   return state;
 }
 
-function providerOption(value: unknown): ProviderId | null {
-  const selectedValue = optionValue(value);
-  return PROVIDER_OPTIONS.some((option) => option.value === selectedValue)
-    ? (selectedValue as ProviderId)
-    : null;
-}
-
 function modelOptions(models: string[], currentModel: string): SelectOption[] {
   return Array.from(new Set([currentModel, ...models].filter(Boolean))).map(
     (model) => ({ label: model, value: model }),
@@ -224,20 +205,13 @@ function configurationFieldErrors(
   apiKey: string,
   model: string,
   prompt: string,
-  details: (typeof PROVIDER_DETAILS)[ProviderId],
 ): { apiKey?: string; model?: string; prompt?: string } {
   const directProvider = isDirectProvider(provider);
 
   return {
-    apiKey: apiKey.trim() ? undefined : `${details.apiKeyLabel} is required.`,
-    model:
-      directProvider && !model.trim()
-        ? `${details.modelLabel || 'Model'} is required.`
-        : undefined,
-    prompt:
-      directProvider && !prompt.trim()
-        ? 'Prompt is required for direct AI providers.'
-        : undefined,
+    apiKey: apiKey.trim() ? undefined : 'Enter an API key.',
+    model: directProvider && !model.trim() ? 'Select a model.' : undefined,
+    prompt: directProvider && !prompt.trim() ? 'Enter a prompt.' : undefined,
   };
 }
 
@@ -246,20 +220,35 @@ function modelDiscoveryHint(
   discovery: ModelDiscoveryState,
 ): string {
   if (!apiKey.trim()) {
-    return 'Enter an API key to load models directly from the provider.';
+    return 'Add an API key to load the models.';
   }
   if (discovery.isLoading) {
-    return 'Loading models directly from the provider…';
+    return 'Loading the models…';
   }
   if (discovery.error) {
     return discovery.error;
   }
   if (discovery.models.length === 0) {
-    return 'The provider returned no models. You can enter a model ID manually.';
+    return 'The provider returned no models. Type a model ID instead.';
   }
 
   const count = discovery.models.length;
-  return `${count} model${count === 1 ? '' : 's'} loaded directly from the provider. Select one that accepts image input and returns text, or enter a model ID manually.`;
+  return `${count} model${count === 1 ? '' : 's'} from the provider. Pick one that reads images and returns text, or type a model ID.`;
+}
+
+function saveDisabledReason(
+  canEdit: boolean,
+  hasExternalChanges: boolean,
+  missing: ReturnType<typeof configurationFieldErrors>,
+  isDirty: boolean,
+): string | null {
+  if (!canEdit) return READ_ONLY_REASON;
+  if (hasExternalChanges) return 'Load the latest settings before you save.';
+  if (missing.apiKey) return 'Enter an API key before saving.';
+  if (missing.model) return 'Select a model before saving.';
+  if (missing.prompt) return 'Enter a prompt before saving.';
+  if (!isDirty) return 'There are no changes to save.';
+  return null;
 }
 
 export default function ConfigScreen({ ctx }: Props) {
@@ -272,6 +261,7 @@ export default function ConfigScreen({ ctx }: Props) {
     useState(initialConfiguration);
   const [isSaving, setIsSaving] = useState(false);
   const [hasExternalChanges, setHasExternalChanges] = useState(false);
+  const [attemptedSave, setAttemptedSave] = useState(false);
 
   const externalConfigurationFingerprint = JSON.stringify(
     serializePluginConfiguration(initialConfiguration),
@@ -308,18 +298,25 @@ export default function ConfigScreen({ ctx }: Props) {
 
   const canEdit =
     ctx.currentRole.meta.final_permissions.can_edit_schema === true;
+  const provider = configuration.provider;
   const apiKey = getProviderApiKey(configuration);
   const model = getProviderModel(configuration);
-  const discovery = useProviderModels(configuration.provider, apiKey);
-  const validationError = activeProviderValidationError(configuration);
-  const details = PROVIDER_DETAILS[configuration.provider];
+  const discovery = useProviderModels(provider, apiKey);
+  const details = PROVIDER_DETAILS[provider];
   const controlsDisabled = !canEdit || isSaving;
-  const fieldErrors = configurationFieldErrors(
-    configuration.provider,
+  const missingValues = configurationFieldErrors(
+    provider,
     apiKey,
     model,
     configuration.prompt,
-    details,
+  );
+  // The fields show their errors once a save was attempted
+  const fieldErrors = attemptedSave ? missingValues : {};
+  const saveReason = saveDisabledReason(
+    canEdit,
+    hasExternalChanges,
+    missingValues,
+    isDirty,
   );
 
   const availableModelOptions = useMemo(
@@ -328,9 +325,8 @@ export default function ConfigScreen({ ctx }: Props) {
   );
 
   const save = async () => {
-    const currentValidationError = activeProviderValidationError(configuration);
-    if (currentValidationError) {
-      await ctx.alert(currentValidationError);
+    // The fields show what is missing
+    if (activeProviderValidationError(configuration)) {
       return;
     }
     if (hasExternalChanges) {
@@ -358,186 +354,152 @@ export default function ConfigScreen({ ctx }: Props) {
     }
   };
 
-  const modelHint = modelDiscoveryHint(apiKey, discovery);
-
+  // The host gives the frame its width and its padding, and draws the
+  // "Plugin settings" title above it: the fields start the frame, with no
+  // Page around them
   return (
     <Canvas ctx={ctx}>
-      <p className={s.intro}>
-        Choose the service that will inspect your images and generate localized
-        alt text. API requests run directly from the DatoCMS dashboard.
-      </p>
-
-      <p className={s.documentationHint}>
-        Not sure where to find the alt text actions?{' '}
-        <a
-          href={ACTIONS_DOCUMENTATION_URL}
-          target="_blank"
-          rel="noreferrer"
-          aria-label="See where the alt text actions appear in the documentation (opens in a new tab)"
-        >
-          See the illustrated usage guide ↗
-        </a>
-      </p>
-
-      {!canEdit && (
-        <div className={s.readOnlyNotice}>
-          Your role can view these settings but cannot change plugin
-          configuration.
-        </div>
-      )}
+      {!canEdit && <Callout>{READ_ONLY_REASON}</Callout>}
 
       {hasExternalChanges && (
-        <div className={s.externalChangeNotice}>
-          <span>
-            Plugin settings changed elsewhere while you were editing. Load the
-            latest settings to avoid overwriting them.
-          </span>
-          <Button
-            buttonType="muted"
-            buttonSize="s"
-            disabled={isSaving}
-            onClick={() => {
-              setConfiguration(initialConfiguration);
-              setSavedConfiguration(initialConfiguration);
-              setHasExternalChanges(false);
-            }}
-          >
-            Load latest settings
-          </Button>
-        </div>
+        <>
+          <Callout tone="warning" title="Settings changed elsewhere">
+            Someone saved these settings while you were editing.
+          </Callout>
+          <Page.Section>
+            <Page.SectionDescription>
+              Replaces your unsaved changes.
+            </Page.SectionDescription>
+            <Button
+              label="Load latest settings"
+              disabled={isSaving}
+              onClick={() => {
+                setConfiguration(initialConfiguration);
+                setSavedConfiguration(initialConfiguration);
+                setHasExternalChanges(false);
+              }}
+            />
+          </Page.Section>
+        </>
       )}
 
-      <Form onSubmit={() => void save()}>
-        <Section title="Provider">
-          <FieldGroup>
-            <SelectField
-              id="provider"
-              name="provider"
-              label="Alt text provider"
-              value={PROVIDER_OPTIONS.find(
-                (option) => option.value === configuration.provider,
-              )}
-              selectInputProps={{
-                isDisabled: controlsDisabled,
-                options: PROVIDER_OPTIONS,
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          setAttemptedSave(true);
+          // The Save button stays focusable while disabled, so Enter in a
+          // field can still submit the form
+          if (!canEdit || !isDirty || isSaving) return;
+          void save();
+        }}
+      >
+        <FieldWrapper
+          label="Provider"
+          hint={details.hint}
+          docs={{
+            label: 'Where to find the alt text actions',
+            to: ACTIONS_DOCUMENTATION_URL,
+          }}
+        >
+          <SelectInput
+            value={provider}
+            disabled={controlsDisabled}
+            options={PROVIDER_OPTIONS}
+            clearable={false}
+            isSearchable={false}
+            onChange={(_next, option) => {
+              if (option) {
+                setAttemptedSave(false);
+                setConfiguration((current) => ({
+                  ...current,
+                  provider: option.value,
+                }));
+              }
+            }}
+          />
+        </FieldWrapper>
+
+        <FieldWrapper
+          label="API key"
+          required
+          error={fieldErrors.apiKey}
+          hint={`Saved in the plugin settings. This browser sends it straight to ${PROVIDER_LABELS[provider]}.`}
+          docs={details.apiKeyDocs}
+        >
+          <PasswordInput
+            value={apiKey}
+            placeholder={details.apiKeyPlaceholder}
+            autoComplete="off"
+            spellCheck={false}
+            disabled={controlsDisabled}
+            onChange={(value) =>
+              setConfiguration((current) =>
+                withProviderApiKey(current, value ?? ''),
+              )
+            }
+          />
+        </FieldWrapper>
+
+        {isDirectProvider(provider) && (
+          <FieldWrapper
+            label="Model"
+            required
+            error={fieldErrors.model}
+            hint={modelDiscoveryHint(apiKey, discovery)}
+          >
+            <SelectInput
+              value={model || null}
+              options={availableModelOptions}
+              placeholder="Pick a model"
+              clearable={false}
+              loading={discovery.isLoading}
+              disabled={controlsDisabled}
+              creatable={{
+                onCreate: (value) =>
+                  setConfiguration((current) =>
+                    withProviderModel(current, value),
+                  ),
+                formatLabel: (value) => `Use model “${value}”`,
               }}
-              onChange={(value) => {
-                const provider = providerOption(value);
-                if (provider) {
-                  setConfiguration((current) => ({ ...current, provider }));
+              onChange={(next) => {
+                if (next) {
+                  setConfiguration((current) =>
+                    withProviderModel(current, next),
+                  );
                 }
               }}
             />
-
-            <div>
-              <TextField
-                required
-                id="providerApiKey"
-                name="providerApiKey"
-                label={details.apiKeyLabel}
-                error={fieldErrors.apiKey}
-                placeholder={details.apiKeyPlaceholder}
-                value={apiKey}
-                textInputProps={{
-                  autoComplete: 'off',
-                  disabled: controlsDisabled,
-                  monospaced: true,
-                  type: 'password',
-                }}
-                onChange={(value) =>
-                  setConfiguration((current) =>
-                    withProviderApiKey(current, value),
-                  )
-                }
-              />
-              <p className={s.fieldHelp}>
-                Create or manage keys in the{' '}
-                <a href={details.apiKeyUrl} target="_blank" rel="noreferrer">
-                  {PROVIDER_LABELS[configuration.provider]} dashboard
-                </a>
-                . The key is stored in this plugin's settings and used by
-                browser requests.
-              </p>
-            </div>
-
-            {isDirectProvider(configuration.provider) && (
-              <CreatableSelectField
-                required
-                id="providerModel"
-                name="providerModel"
-                label={details.modelLabel || 'Model'}
-                error={fieldErrors.model}
-                hint={modelHint}
-                value={model ? { label: model, value: model } : null}
-                selectInputProps={{
-                  formatCreateLabel: (inputValue) =>
-                    `Use model “${inputValue}”`,
-                  isDisabled: controlsDisabled,
-                  isLoading: discovery.isLoading,
-                  options: availableModelOptions,
-                }}
-                onChange={(value) => {
-                  const selectedModel = optionValue(value);
-                  if (selectedModel) {
-                    setConfiguration((current) =>
-                      withProviderModel(current, selectedModel),
-                    );
-                  }
-                }}
-              />
-            )}
-          </FieldGroup>
-        </Section>
-
-        <Section title="Generation instructions">
-          {configuration.provider === 'alttext-ai' ? (
-            <p className={s.sectionHelp}>
-              AltText.ai applies the generation settings configured in your
-              AltText.ai account. The prompt below is used when you select a
-              direct model provider.
-            </p>
-          ) : (
-            <p className={s.sectionHelp}>
-              The prompt is sent with each image. Keep the output instruction
-              strict so the response contains only usable alt text.
-            </p>
-          )}
-          <TextareaField
-            required={configuration.provider !== 'alttext-ai'}
-            id="prompt"
-            name="prompt"
-            label="Prompt template"
-            error={fieldErrors.prompt}
-            hint="Available placeholders: {locale} and {filename}."
-            value={configuration.prompt}
-            textareaInputProps={{
-              disabled: controlsDisabled,
-              rows: 7,
-            }}
-            onChange={(prompt) =>
-              setConfiguration((current) => ({ ...current, prompt }))
-            }
-          />
-        </Section>
-
-        {canEdit && (
-          <Button
-            type="submit"
-            buttonType="primary"
-            buttonSize="l"
-            disabled={
-              !isDirty ||
-              isSaving ||
-              hasExternalChanges ||
-              validationError !== null
-            }
-            fullWidth
-          >
-            {isSaving ? 'Saving…' : 'Save settings'}
-            {isSaving && <Spinner size={24} />}
-          </Button>
+          </FieldWrapper>
         )}
-      </Form>
+
+        {isDirectProvider(provider) && (
+          <FieldWrapper
+            label="Prompt"
+            required
+            error={fieldErrors.prompt}
+            hint="Sent with each image. {locale} and {filename} stand for the locale and the file name. Ask for the alt text alone."
+          >
+            <TextareaInput
+              value={configuration.prompt}
+              disabled={controlsDisabled}
+              onChange={(prompt) =>
+                setConfiguration((current) => ({
+                  ...current,
+                  prompt: prompt ?? '',
+                }))
+              }
+            />
+          </FieldWrapper>
+        )}
+        <Button
+          submit
+          tone="primary"
+          label="Save"
+          busy={isSaving}
+          disabled={saveReason ? { reason: saveReason } : undefined}
+        />
+      </form>
     </Canvas>
   );
 }

@@ -1,0 +1,18 @@
+/* The detail of an open link. The kit's panel, its sections and its rows
+   give the layout; these classes only place the plugin's own lines. */
+
+/* A short note under the value of an info row. */
+.note {
+  margin-top: var(--spacing-s);
+  font-size: var(--font-size-xs);
+  color: var(--color--ink-subtle);
+}
+
+/* A line under the title of a record: a place that holds the link, or how
+   many more there are. Each place is a line of its own, cut with an
+   ellipsis as the row's own lines are. */
+.line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

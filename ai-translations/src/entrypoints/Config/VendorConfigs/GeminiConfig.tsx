@@ -1,17 +1,23 @@
 /**
  * GeminiConfig.tsx
- * Configuration component for Google Gemini vendor settings.
+ * Configuration component for Google Gemini vendor settings: the API
+ * key and the model, right under the vendor choice.
  */
 
-import { FieldGroup, TextField } from 'datocms-react-ui';
-import ModelSelectField from './ModelSelectField';
+import FieldWrapper from 'datocms-react-ui/FieldWrapper';
+import PasswordInput from 'datocms-react-ui/PasswordInput';
+import { apiKeyDocs, apiKeyHint } from '../configConstants';
+import ModelSelectField, {
+  type ModelList,
+  modelListKeyError,
+} from './ModelSelectField';
 
 export interface GeminiConfigProps {
   googleApiKey: string;
   setGoogleApiKey: (value: string) => void;
   geminiModel: string;
   setGeminiModel: (value: string) => void;
-  listOfGeminiModels: string[];
+  modelList: ModelList;
 }
 
 export default function GeminiConfig({
@@ -19,26 +25,31 @@ export default function GeminiConfig({
   setGoogleApiKey,
   geminiModel,
   setGeminiModel,
-  listOfGeminiModels,
+  modelList,
 }: GeminiConfigProps) {
   return (
-    <FieldGroup>
-      <TextField
+    <>
+      <FieldWrapper
+        label="API key"
         required
-        name="googleApiKey"
-        id="googleApiKey"
-        label="Google API Key"
-        value={googleApiKey}
-        onChange={(newValue) => setGoogleApiKey(newValue)}
-        placeholder="AIza..."
-      />
+        hint={apiKeyHint('google')}
+        docs={apiKeyDocs('google')}
+        error={modelListKeyError(modelList.status, 'Google')}
+      >
+        <PasswordInput
+          name="googleApiKey"
+          value={googleApiKey}
+          onChange={(value) => setGoogleApiKey(value ?? '')}
+          placeholder="AIza…"
+          autoComplete="off"
+          spellCheck={false}
+        />
+      </FieldWrapper>
       <ModelSelectField
-        id="geminiModel"
-        label="Gemini Model"
         value={geminiModel}
         onChange={setGeminiModel}
-        models={listOfGeminiModels}
+        modelList={modelList}
       />
-    </FieldGroup>
+    </>
   );
 }

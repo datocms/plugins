@@ -1,9 +1,9 @@
 import type { RenderItemFormSidebarPanelCtx } from 'datocms-plugin-sdk';
-import { Canvas } from 'datocms-react-ui';
-import { useEffect, useMemo, useRef } from 'react';
+import Canvas from 'datocms-react-ui/Canvas';
+import { type CSSProperties, useEffect, useMemo, useRef } from 'react';
 import { readFormRecord } from '../data/formRecord';
 import { createSchemaLoader } from '../data/schema';
-import { extractLinks } from '../extraction/extract';
+import styles from '../panel/Panel.module.css';
 import { PanelControls, PanelProgress } from '../panel/PanelControls';
 import { PanelNotes } from '../panel/PanelNotes';
 import {
@@ -14,7 +14,9 @@ import {
 import { formatWarning, hasWarningRewrite } from '../report/format';
 import type { ScanSession } from '../state/session';
 import { useScan } from '../state/useScan';
+import { TEXTS } from '../texts';
 import type { LinkOccurrence, ScanReport } from '../types';
+import { useFrameSizedToContent } from '../ui/useFrameSizedToContent';
 import { contextKey } from '../utils/contextKey';
 
 const FIELDS_FAILED =
@@ -46,6 +48,9 @@ async function checkForm(
     );
     if (signal.aborted) return;
     for (const warning of warnings) session.warn(warning);
+    // The parser stack loads when a check starts, not when the panel mounts.
+    const { extractLinks } = await import('../extraction/extract');
+    if (signal.aborted) return;
     session.addRecord(extractLinks(record, schema, locales));
   } catch (error) {
     if (signal.aborted) return;
@@ -80,8 +85,11 @@ function announcement(
   // Nothing could be read: the reason is the whole story.
   if (report.recordsScanned === 0 && report.warnings.length > 0)
     return formatWarning(report.warnings[0], uiLocale);
+  // A cancel before any link was found: the summary says it.
+  const nothingFound =
+    report.groups.length === 0 && report.warnings.length === 0;
   return [
-    report.state === 'cancelled' && 'Check canceled',
+    report.state === 'cancelled' && !nothingFound && 'Check canceled',
     report.warnings.length > 0 && "Some content couldn't be read",
     panelSummaryText({ report, uiLocale }),
   ]
@@ -94,6 +102,7 @@ export default function RecordPanel({
 }: {
   ctx: RenderItemFormSidebarPanelCtx;
 }) {
+  useFrameSizedToContent();
   const { itemTypes, loadItemTypeFields, currentRole, environment } = ctx;
   const loader = useMemo(
     () =>
@@ -109,8 +118,13 @@ export default function RecordPanel({
     `${contextKey(ctx)}:${ctx.item?.id ?? 'new'}:${ctx.itemType.id}`,
   );
   // Every locale is checked, so only content changes make results stale.
-  const source = JSON.stringify(ctx.formValues);
   const scannedSource = useRef<string | undefined>(undefined);
+  // Nothing can be stale before a check has started, so the form is only
+  // serialised once there is a scanned source to compare it with.
+  const source =
+    scannedSource.current === undefined
+      ? undefined
+      : JSON.stringify(ctx.formValues);
   const uiLocale = ctx.ui.locale;
   const multiLocale = ctx.site.attributes.locales.length > 1;
 
@@ -120,7 +134,7 @@ export default function RecordPanel({
   }, [source, scan.markStale]);
 
   const start = () => {
-    scannedSource.current = source;
+    scannedSource.current = JSON.stringify(ctx.formValues);
     const locales = recordLocales(ctx);
     void scan.start('Current form', (session, signal) =>
       checkForm(ctx, loader, locales, session, signal),
@@ -140,14 +154,17 @@ export default function RecordPanel({
       );
     } catch (error) {
       console.error(error);
-      void ctx.alert("Couldn't open the field!");
+      void ctx.alert("Couldn't open the field.");
     }
   };
 
   const report = scan.report;
+  const [, , , left = 0] = ctx.bodyPadding;
+  // The frame's left padding: the focus ring of an action goes out into it (see the CSS module).
+  const frameInsets = { '--frame-inset-left': `${left}px` } as CSSProperties;
   return (
-    <Canvas ctx={ctx}>
-      <div className="dl-kit-form-parity blc-panel">
+    <Canvas ctx={ctx} texts={TEXTS}>
+      <div className={styles.panel} style={frameInsets}>
         <PanelControls
           running={scan.running}
           submitting={ctx.isSubmitting}
@@ -173,10 +190,10 @@ export default function RecordPanel({
           uiLocale={uiLocale}
           onGoToField={(occurrence) => void goToField(occurrence)}
         />
-        {/* Mounted from the start, so screen readers announce the result when a check settles */}
-        <div role="status" className="blc-visually-hidden">
-          {announcement(report, scan.running, uiLocale)}
-        </div>
+      </div>
+      {/* Mounted from the start, so screen readers announce the result when a check settles */}
+      <div role="status" className="visually-hidden">
+        {announcement(report, scan.running, uiLocale)}
       </div>
     </Canvas>
   );

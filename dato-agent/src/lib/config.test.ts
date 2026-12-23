@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  type AgentConfig,
   ANTHROPIC_REASONING_EFFORTS,
   activeApiKey,
+  activeEndpoint,
   activeFastMode,
   activeModel,
   activeModelMaxOutputTokens,
   activeReasoningEffort,
   DEFAULT_CONFIG,
+  diagnosticConfiguration,
   normalizeConfig,
   providerLabel,
   REASONING_EFFORTS,
@@ -63,6 +66,84 @@ describe('normalizeConfig', () => {
 
     expect(normalizeConfig({ provider: 'ChatGPT' }).provider).toBe('openai');
     expect(normalizeConfig({ provider: 'unknown' }).provider).toBe('openai');
+  });
+
+  it('keeps the key, model and test of each gateway apart', () => {
+    const capabilities = {
+      maxOutputTokens: 64_000,
+      reasoning: true,
+      promptCaching: false,
+    };
+    const config = normalizeConfig({
+      provider: 'vercel',
+      gateways: {
+        vercel: { apiKey: ' vck_1 ', model: 'a/b', capabilities },
+        openrouter: { apiKey: 'sk-or-1', model: 7 },
+      },
+    });
+    expect(activeApiKey(config)).toBe('vck_1');
+    expect(activeModel(config)).toBe('a/b');
+    expect(activeEndpoint(config)).toEqual({
+      baseUrl: 'https://ai-gateway.vercel.sh',
+      authHeader: 'bearer',
+      useCorsProxy: false,
+      capabilities,
+    });
+
+    const other: AgentConfig = { ...config, provider: 'openrouter' };
+    expect(activeApiKey(other)).toBe('sk-or-1');
+    expect(activeModel(other)).toBe('');
+    expect(activeEndpoint(other)).toBeUndefined();
+
+    // Another model needs another test, and the other gateway keeps its own
+    const changed = withActiveModel(config, 'a/c');
+    expect(changed.gateways.vercel).toEqual({
+      apiKey: 'vck_1',
+      model: 'a/c',
+      capabilities: null,
+    });
+    expect(changed.gateways.openrouter).toEqual(config.gateways.openrouter);
+
+    const diagnostics = JSON.stringify(diagnosticConfiguration(config));
+    expect(diagnostics).not.toContain('vck_1');
+    expect(diagnostics).not.toContain('sk-or-1');
+  });
+
+  it('normalizes a custom endpoint, and drops an unusable test result', () => {
+    const saved = {
+      provider: 'anthropic-compatible',
+      customEndpointUrl: ' https://llm.example.com/anthropic ',
+      customEndpointApiKey: ' gateway-key ',
+      customEndpointAuthHeader: 'x-api-key',
+      customEndpointUseCorsProxy: true,
+      customEndpointModel: ' vendor/model ',
+      customEndpointCapabilities: { maxOutputTokens: 16_000, reasoning: true },
+    };
+    expect(normalizeConfig(saved)).toMatchObject({
+      provider: 'anthropic-compatible',
+      customEndpointUrl: 'https://llm.example.com/anthropic',
+      customEndpointApiKey: 'gateway-key',
+      customEndpointAuthHeader: 'x-api-key',
+      customEndpointUseCorsProxy: true,
+      customEndpointModel: 'vendor/model',
+      customEndpointCapabilities: {
+        maxOutputTokens: 16_000,
+        reasoning: true,
+        promptCaching: false,
+      },
+    });
+    expect(
+      normalizeConfig({
+        ...saved,
+        customEndpointAuthHeader: 'cookie',
+        customEndpointUseCorsProxy: 'yes',
+        customEndpointCapabilities: { maxOutputTokens: 0, reasoning: true },
+      }),
+    ).toMatchObject({
+      customEndpointAuthHeader: 'bearer',
+      customEndpointUseCorsProxy: false,
+      customEndpointCapabilities: null,
+    });
   });
 
   it('falls back when either provider effort is unsupported', () => {

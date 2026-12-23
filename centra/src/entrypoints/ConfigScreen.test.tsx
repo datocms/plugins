@@ -1,7 +1,14 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import type { RenderConfigScreenCtx } from 'datocms-plugin-sdk';
-import type { FormEvent, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { canvasCtx } from '../../tests/canvasCtx';
+import { CentraClientError } from '../lib/centraClient';
 import type { CentraPluginParametersV2 } from '../types';
 import ConfigScreen from './ConfigScreen';
 
@@ -12,7 +19,8 @@ const clientMocks = vi.hoisted(() => ({
   searchDisplayItems: vi.fn(),
 }));
 
-vi.mock('../lib/centraClient', () => ({
+vi.mock('../lib/centraClient', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/centraClient')>()),
   CentraClient: class {
     constructor(connection: unknown) {
       clientMocks.constructor(connection);
@@ -22,58 +30,6 @@ vi.mock('../lib/centraClient', () => ({
       return clientMocks.searchDisplayItems(options);
     }
   },
-}));
-
-vi.mock('datocms-react-ui', () => ({
-  Canvas: ({ children }: { children: ReactNode }) => <>{children}</>,
-  FieldGroup: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  Form: ({
-    children,
-    onSubmit,
-  }: {
-    children: ReactNode;
-    onSubmit?: (event: FormEvent<HTMLFormElement>) => void;
-  }) => <form onSubmit={onSubmit}>{children}</form>,
-  TextField: ({
-    id,
-    label,
-    value,
-    onChange,
-    error,
-    textInputProps,
-  }: {
-    id: string;
-    label: ReactNode;
-    value: string;
-    onChange: (value: string, event: unknown) => void;
-    error?: ReactNode;
-    textInputProps?: { type?: string; disabled?: boolean };
-  }) => (
-    <div>
-      <label htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        type={textInputProps?.type ?? 'text'}
-        disabled={textInputProps?.disabled}
-        value={value}
-        onChange={(event) => onChange(event.target.value, event)}
-      />
-      {error && <span>{error}</span>}
-    </div>
-  ),
-  Button: ({
-    children,
-    type = 'button',
-    disabled,
-  }: {
-    children: ReactNode;
-    type?: 'button' | 'submit';
-    disabled?: boolean;
-  }) => (
-    <button type={type} disabled={disabled}>
-      {children}
-    </button>
-  ),
 }));
 
 const VALID_PARAMETERS: CentraPluginParametersV2 = {
@@ -89,20 +45,28 @@ function createCtx({
   parameters?: Record<string, unknown> | CentraPluginParametersV2;
   canEditSchema?: boolean;
 } = {}) {
-  const updatePluginParameters = vi.fn().mockResolvedValue(undefined);
-  const notice = vi.fn();
-  const alert = vi.fn().mockResolvedValue(undefined);
+  const base = canvasCtx();
+  const updatePluginParameters = vi.fn(async () => undefined);
   const ctx = {
-    plugin: { attributes: { parameters } },
+    ...base,
+    mode: 'renderConfigScreen',
+    plugin: { id: 'plugin-id', attributes: { parameters } },
     currentRole: {
       meta: { final_permissions: { can_edit_schema: canEditSchema } },
     },
     updatePluginParameters,
-    notice,
-    alert,
   } as unknown as RenderConfigScreenCtx;
 
-  return { ctx, updatePluginParameters, notice, alert };
+  return {
+    ctx,
+    updatePluginParameters,
+    notice: base.notice,
+    alert: base.alert,
+  };
+}
+
+function saveButton() {
+  return screen.getByRole('button', { name: 'Save' });
 }
 
 describe('ConfigScreen', () => {
@@ -120,13 +84,14 @@ describe('ConfigScreen', () => {
     const { ctx } = createCtx();
     render(<ConfigScreen ctx={ctx} />);
 
-    expect(screen.getByLabelText('Storefront API URL')).toHaveValue(
+    expect(screen.getByLabelText(/Storefront API URL/)).toHaveValue(
       VALID_PARAMETERS.endpoint,
     );
-    expect(screen.getByLabelText('API token')).toHaveAttribute(
+    expect(screen.getByLabelText(/API token/)).toHaveAttribute(
       'type',
       'password',
     );
+    expect(saveButton()).toBeInTheDocument();
     expect(screen.queryByText('Market')).not.toBeInTheDocument();
     expect(screen.queryByText('Pricelist')).not.toBeInTheDocument();
     expect(screen.queryByText('Language overrides')).not.toBeInTheDocument();
@@ -150,7 +115,7 @@ describe('ConfigScreen', () => {
     });
     render(<ConfigScreen ctx={ctx} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save and connect' }));
+    fireEvent.click(saveButton());
 
     await waitFor(() => expect(updatePluginParameters).toHaveBeenCalledOnce());
     expect(clientMocks.constructor).toHaveBeenCalledWith(VALID_PARAMETERS);
@@ -159,43 +124,109 @@ describe('ConfigScreen', () => {
       limit: 1,
     });
     expect(updatePluginParameters).toHaveBeenCalledWith(VALID_PARAMETERS);
-    expect(notice).toHaveBeenCalledWith('Centra connected successfully.');
+    expect(notice).toHaveBeenCalledWith(
+      'Centra connected. Add the Centra editor to a JSON field to use it.',
+    );
   });
 
   it('keeps invalid credentials unsaved and shows field-level guidance', async () => {
     const { ctx, updatePluginParameters } = createCtx({ parameters: {} });
     render(<ConfigScreen ctx={ctx} />);
 
-    fireEvent.change(screen.getByLabelText('Storefront API URL'), {
+    const endpoint = screen.getByLabelText(/Storefront API URL/);
+    fireEvent.change(endpoint, {
       target: { value: 'http://shop.example.com/graphql' },
     });
-    fireEvent.change(screen.getByLabelText('API token'), {
+    fireEvent.change(screen.getByLabelText(/API token/), {
       target: { value: 'catalog-token' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Save and connect' }));
+    fireEvent.click(saveButton());
 
-    expect(await screen.findByText(/Use an HTTPS endpoint/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText('The URL must start with https://.'),
+    ).toBeInTheDocument();
+    // The error is the field's: the input gets the invalid state
+    expect(endpoint).toHaveAttribute('aria-invalid', 'true');
+
+    // A value that isn't a URL gets the field's error too, not the browser's
+    fireEvent.change(endpoint, { target: { value: 'shop.example.com' } });
+    fireEvent.click(saveButton());
+
+    expect(
+      await screen.findByText('Enter a full URL, starting with https://.'),
+    ).toBeInTheDocument();
     expect(updatePluginParameters).not.toHaveBeenCalled();
     expect(clientMocks.searchDisplayItems).not.toHaveBeenCalled();
   });
 
-  it('does not save when Centra rejects the connection', async () => {
+  it('does not save when Centra refuses the token, and says so on the token', async () => {
     clientMocks.searchDisplayItems.mockRejectedValue(
-      new Error(`Invalid token ${VALID_PARAMETERS.token}`),
+      new CentraClientError(
+        'http',
+        `Centra returned HTTP 401: Invalid token ${VALID_PARAMETERS.token}`,
+        { status: 401 },
+      ),
     );
     const { ctx, updatePluginParameters, alert } = createCtx({
       parameters: { ...VALID_PARAMETERS, paramsVersion: '1' },
     });
     render(<ConfigScreen ctx={ctx} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save and connect' }));
+    fireEvent.click(saveButton());
 
-    await waitFor(() => expect(alert).toHaveBeenCalledOnce());
-    expect(alert).toHaveBeenCalledWith('Invalid token [redacted]');
+    expect(
+      await screen.findByText("Centra didn't accept this token."),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/API token/)).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    expect(alert).not.toHaveBeenCalled();
     expect(updatePluginParameters).not.toHaveBeenCalled();
   });
 
-  it('leaves the connecting state while the failure alert is still open', async () => {
+  it('says so on the URL when Centra cannot be reached', async () => {
+    clientMocks.searchDisplayItems.mockRejectedValue(
+      new CentraClientError('network', 'Could not reach Centra: offline'),
+    );
+    const { ctx, updatePluginParameters } = createCtx({
+      parameters: { ...VALID_PARAMETERS, paramsVersion: '1' },
+    });
+    render(<ConfigScreen ctx={ctx} />);
+
+    fireEvent.click(saveButton());
+
+    expect(
+      await screen.findByText("Couldn't reach Centra at this URL."),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/Storefront API URL/)).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    expect(updatePluginParameters).not.toHaveBeenCalled();
+  });
+
+  it('alerts without the raw reply when the failure has no field', async () => {
+    clientMocks.searchDisplayItems.mockRejectedValue(
+      new CentraClientError('http', 'Centra returned HTTP 500: {"errors":[]}', {
+        status: 500,
+      }),
+    );
+    const { ctx, updatePluginParameters, alert } = createCtx({
+      parameters: { ...VALID_PARAMETERS, paramsVersion: '1' },
+    });
+    render(<ConfigScreen ctx={ctx} />);
+
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(alert).toHaveBeenCalledOnce());
+    expect(alert).toHaveBeenCalledWith(
+      "Couldn't connect to Centra. Check the URL and the token, then save again.",
+    );
+    expect(updatePluginParameters).not.toHaveBeenCalled();
+  });
+
+  it('leaves the saving state while the failure alert is still open', async () => {
     clientMocks.searchDisplayItems.mockRejectedValue(
       new Error('Centra is unavailable'),
     );
@@ -205,21 +236,49 @@ describe('ConfigScreen', () => {
     alert.mockReturnValue(new Promise(() => undefined));
     render(<ConfigScreen ctx={ctx} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save and connect' }));
+    fireEvent.click(saveButton());
 
     await waitFor(() => expect(alert).toHaveBeenCalledOnce());
-    expect(
-      screen.getByRole('button', { name: 'Save and connect' }),
-    ).toBeEnabled();
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-busy'));
+    expect(saveButton()).toBeEnabled();
+    expect(saveButton()).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('saves only changes, and Enter in a field submits them', async () => {
+    const { ctx, updatePluginParameters } = createCtx();
+    render(<ConfigScreen ctx={ctx} />);
+    const token = screen.getByLabelText(/API token/);
+    const form = token.closest('form');
+    if (!form) throw new Error('The settings are not in a form');
+
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.submit(form);
+    expect(clientMocks.searchDisplayItems).not.toHaveBeenCalled();
+
+    fireEvent.change(token, { target: { value: ' another-token ' } });
+
+    expect(saveButton()).not.toHaveAttribute('aria-disabled');
+    fireEvent.submit(form);
+
+    await waitFor(() => expect(updatePluginParameters).toHaveBeenCalledOnce());
+    expect(updatePluginParameters).toHaveBeenCalledWith({
+      ...VALID_PARAMETERS,
+      token: 'another-token',
+    });
   });
 
   it('renders read-only credentials without a save action', () => {
     const { ctx } = createCtx({ canEditSchema: false });
     render(<ConfigScreen ctx={ctx} />);
 
-    expect(screen.getByText(/can view these settings/i)).toBeInTheDocument();
-    expect(screen.getByLabelText('Storefront API URL')).toBeDisabled();
-    expect(screen.getByLabelText('API token')).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Save and connect' })).toBeDisabled();
+    expect(
+      screen.getByText("Your role can't change the plugin settings."),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/Storefront API URL/)).toBeDisabled();
+    expect(screen.getByLabelText(/API token/)).toBeDisabled();
+    expect(
+      screen.queryByRole('button', { name: 'Save' }),
+    ).not.toBeInTheDocument();
+    expect(clientMocks.searchDisplayItems).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,18 @@
+import {
+  GATEWAY_PROVIDERS,
+  GATEWAYS,
+  type GatewayProvider,
+  isGatewayProvider,
+} from './gateways';
+
 export const DEFAULT_MODEL = 'gpt-5.6-terra';
 
-export const AGENT_PROVIDERS = ['openai', 'anthropic'] as const;
+export const AGENT_PROVIDERS = [
+  'openai',
+  'anthropic',
+  ...GATEWAY_PROVIDERS,
+  'anthropic-compatible',
+] as const;
 
 export type AgentProvider = (typeof AGENT_PROVIDERS)[number];
 
@@ -26,6 +38,27 @@ export const ANTHROPIC_REASONING_EFFORTS = [
 export type AnthropicReasoningEffort =
   (typeof ANTHROPIC_REASONING_EFFORTS)[number];
 
+export const ENDPOINT_AUTH_HEADERS = ['bearer', 'x-api-key'] as const;
+
+/** `bearer` sends `Authorization: Bearer <key>`. */
+export type EndpointAuthHeader = (typeof ENDPOINT_AUTH_HEADERS)[number];
+
+/** What the connection test found that a custom endpoint accepts. */
+export type EndpointCapabilities = {
+  maxOutputTokens: number;
+  /** Adaptive thinking and an effort level. */
+  reasoning: boolean;
+  promptCaching: boolean;
+};
+
+/** The settings of one gateway: each has its own key, sent only to it. */
+export type GatewaySettings = {
+  apiKey: string;
+  model: string;
+  /** `null` until this key and model pass the connection test. */
+  capabilities: EndpointCapabilities | null;
+};
+
 export type AgentConfig = {
   provider: AgentProvider;
   openAiApiKey: string;
@@ -46,6 +79,15 @@ export type AgentConfig = {
   anthropicModelMaxOutputTokens: number | null;
   anthropicReasoningEffort: AnthropicReasoningEffort;
   anthropicFastMode: boolean;
+  gateways: Record<GatewayProvider, GatewaySettings>;
+  /** The custom endpoint has its own key: no other key is ever sent to it. */
+  customEndpointUrl: string;
+  customEndpointApiKey: string;
+  customEndpointAuthHeader: EndpointAuthHeader;
+  customEndpointUseCorsProxy: boolean;
+  customEndpointModel: string;
+  /** `null` until these exact connection settings pass the connection test. */
+  customEndpointCapabilities: EndpointCapabilities | null;
   additionalInstructions: string;
   readOnly: boolean;
   enableRecordSidebar: boolean;
@@ -54,6 +96,12 @@ export type AgentConfig = {
    * allowed separately. `null` means this setting has not been configured yet.
    */
   allowedRoleIds: string[] | null;
+};
+
+const EMPTY_GATEWAY: GatewaySettings = {
+  apiKey: '',
+  model: '',
+  capabilities: null,
 };
 
 export const DEFAULT_CONFIG: AgentConfig = {
@@ -67,6 +115,13 @@ export const DEFAULT_CONFIG: AgentConfig = {
   anthropicModelMaxOutputTokens: null,
   anthropicReasoningEffort: 'high',
   anthropicFastMode: false,
+  gateways: { vercel: EMPTY_GATEWAY, openrouter: EMPTY_GATEWAY },
+  customEndpointUrl: '',
+  customEndpointApiKey: '',
+  customEndpointAuthHeader: 'bearer',
+  customEndpointUseCorsProxy: false,
+  customEndpointModel: '',
+  customEndpointCapabilities: null,
   additionalInstructions: '',
   readOnly: false,
   enableRecordSidebar: true,
@@ -107,11 +162,44 @@ function normalizeProvider(value: unknown): AgentProvider {
   if (candidate === 'anthropic' || candidate === 'claude') {
     return 'anthropic';
   }
+  if (candidate === 'anthropic-compatible' || isGatewayProvider(candidate)) {
+    return candidate;
+  }
   if (candidate === 'openai' || candidate === 'chatgpt') {
     return 'openai';
   }
 
   return DEFAULT_CONFIG.provider;
+}
+
+function normalizeEndpointCapabilities(
+  value: unknown,
+): EndpointCapabilities | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const maxOutputTokens = positiveSafeInteger(value.maxOutputTokens);
+  return maxOutputTokens === null
+    ? null
+    : {
+        maxOutputTokens,
+        reasoning: value.reasoning === true,
+        promptCaching: value.promptCaching === true,
+      };
+}
+
+function normalizeGateway(
+  gateways: unknown,
+  provider: GatewayProvider,
+): GatewaySettings {
+  const source = isRecord(gateways) ? gateways[provider] : undefined;
+  return isRecord(source)
+    ? {
+        apiKey: trimmedString(source.apiKey),
+        model: trimmedString(source.model),
+        capabilities: normalizeEndpointCapabilities(source.capabilities),
+      }
+    : EMPTY_GATEWAY;
 }
 
 export function normalizeConfig(parameters: unknown): AgentConfig {
@@ -164,6 +252,21 @@ export function normalizeConfig(parameters: unknown): AgentConfig {
     anthropicModelMaxOutputTokens,
     anthropicReasoningEffort,
     anthropicFastMode,
+    gateways: {
+      vercel: normalizeGateway(source.gateways, 'vercel'),
+      openrouter: normalizeGateway(source.gateways, 'openrouter'),
+    },
+    customEndpointUrl: trimmedString(source.customEndpointUrl),
+    customEndpointApiKey: trimmedString(source.customEndpointApiKey),
+    customEndpointAuthHeader:
+      ENDPOINT_AUTH_HEADERS.find(
+        (header) => header === source.customEndpointAuthHeader,
+      ) ?? DEFAULT_CONFIG.customEndpointAuthHeader,
+    customEndpointUseCorsProxy: source.customEndpointUseCorsProxy === true,
+    customEndpointModel: trimmedString(source.customEndpointModel),
+    customEndpointCapabilities: normalizeEndpointCapabilities(
+      source.customEndpointCapabilities,
+    ),
     additionalInstructions,
     readOnly,
     enableRecordSidebar,
@@ -177,6 +280,10 @@ export function providerLabel(provider: AgentProvider): string {
       return 'OpenAI (ChatGPT)';
     case 'anthropic':
       return 'Anthropic (Claude)';
+    case 'anthropic-compatible':
+      return 'Custom endpoint';
+    default:
+      return GATEWAYS[provider].name;
   }
 }
 
@@ -186,6 +293,10 @@ export function activeApiKey(config: AgentConfig): string {
       return config.openAiApiKey;
     case 'anthropic':
       return config.anthropicApiKey;
+    case 'anthropic-compatible':
+      return config.customEndpointApiKey;
+    default:
+      return config.gateways[config.provider].apiKey;
   }
 }
 
@@ -195,6 +306,10 @@ export function activeModel(config: AgentConfig): string {
       return config.model;
     case 'anthropic':
       return config.anthropicModel;
+    case 'anthropic-compatible':
+      return config.customEndpointModel;
+    default:
+      return config.gateways[config.provider].model;
   }
 }
 
@@ -206,6 +321,8 @@ export function activeModelMaxOutputTokens(
       return undefined;
     case 'anthropic':
       return config.anthropicModelMaxOutputTokens ?? undefined;
+    default:
+      return endpointCapabilities(config)?.maxOutputTokens;
   }
 }
 
@@ -215,6 +332,8 @@ export function activeReasoningEffort(config: AgentConfig): ReasoningEffort {
       return config.reasoningEffort;
     case 'anthropic':
       return config.anthropicReasoningEffort;
+    default:
+      return 'high';
   }
 }
 
@@ -224,7 +343,102 @@ export function activeFastMode(config: AgentConfig): boolean {
       return config.openAiFastMode;
     case 'anthropic':
       return config.anthropicFastMode;
+    default:
+      return false;
   }
+}
+
+/** Whether the provider is called as a Messages endpoint, after a test. */
+export function usesEndpoint(
+  provider: AgentProvider,
+): provider is Exclude<AgentProvider, 'openai' | 'anthropic'> {
+  return provider !== 'openai' && provider !== 'anthropic';
+}
+
+/** Where the active endpoint is and how to sign in, tested or not. */
+export function endpointAddress(config: AgentConfig) {
+  if (config.provider === 'anthropic-compatible') {
+    return {
+      baseUrl: config.customEndpointUrl,
+      authHeader: config.customEndpointAuthHeader,
+      useCorsProxy: config.customEndpointUseCorsProxy,
+    };
+  }
+  return isGatewayProvider(config.provider)
+    ? {
+        baseUrl: GATEWAYS[config.provider].baseUrl,
+        authHeader: 'bearer' as const,
+        useCorsProxy: false,
+      }
+    : undefined;
+}
+
+/** What the test of the active endpoint found, or null before it passes. */
+export function endpointCapabilities(
+  config: AgentConfig,
+): EndpointCapabilities | null {
+  if (config.provider === 'anthropic-compatible') {
+    return config.customEndpointCapabilities;
+  }
+  return isGatewayProvider(config.provider)
+    ? config.gateways[config.provider].capabilities
+    : null;
+}
+
+/** Keeps the result of the test of the active endpoint. */
+export function withEndpointCapabilities(
+  config: AgentConfig,
+  capabilities: EndpointCapabilities | null,
+): AgentConfig {
+  if (config.provider === 'anthropic-compatible') {
+    return { ...config, customEndpointCapabilities: capabilities };
+  }
+  if (!isGatewayProvider(config.provider)) {
+    return config;
+  }
+  const gateway = { ...config.gateways[config.provider], capabilities };
+  return {
+    ...config,
+    gateways: { ...config.gateways, [config.provider]: gateway },
+  };
+}
+
+/** The tested endpoint, or undefined for OpenAI, Anthropic or no test yet. */
+export function activeEndpoint(config: AgentConfig) {
+  const address = endpointAddress(config);
+  const capabilities = endpointCapabilities(config);
+  return address && capabilities ? { ...address, capabilities } : undefined;
+}
+
+/** Changes a gateway, which must then pass the test again if it's different. */
+export function withGateway(
+  config: AgentConfig,
+  provider: GatewayProvider,
+  changes: Partial<Pick<GatewaySettings, 'apiKey' | 'model'>>,
+): AgentConfig {
+  const previous = config.gateways[provider];
+  const gateway = { ...previous, ...changes, capabilities: null };
+  if (gateway.apiKey === previous.apiKey && gateway.model === previous.model) {
+    return config;
+  }
+  return { ...config, gateways: { ...config.gateways, [provider]: gateway } };
+}
+
+/** Changes the custom endpoint, which must then pass the test again. */
+export function withCustomEndpoint(
+  config: AgentConfig,
+  changes: Partial<
+    Pick<
+      AgentConfig,
+      | 'customEndpointUrl'
+      | 'customEndpointApiKey'
+      | 'customEndpointAuthHeader'
+      | 'customEndpointUseCorsProxy'
+      | 'customEndpointModel'
+    >
+  >,
+): AgentConfig {
+  return { ...config, ...changes, customEndpointCapabilities: null };
 }
 
 export function withActiveApiKey(
@@ -236,6 +450,10 @@ export function withActiveApiKey(
       return { ...config, openAiApiKey: apiKey };
     case 'anthropic':
       return { ...config, anthropicApiKey: apiKey };
+    case 'anthropic-compatible':
+      return withCustomEndpoint(config, { customEndpointApiKey: apiKey });
+    default:
+      return withGateway(config, config.provider, { apiKey });
   }
 }
 
@@ -253,6 +471,10 @@ export function withActiveModel(
         anthropicModel: model,
         anthropicModelMaxOutputTokens: positiveSafeInteger(maxOutputTokens),
       };
+    case 'anthropic-compatible':
+      return withCustomEndpoint(config, { customEndpointModel: model });
+    default:
+      return withGateway(config, config.provider, { model });
   }
 }
 
@@ -268,6 +490,8 @@ export function withActiveReasoningEffort(
         return config;
       }
       return { ...config, anthropicReasoningEffort: effort };
+    default:
+      return config;
   }
 }
 
@@ -280,6 +504,8 @@ export function withActiveFastMode(
       return { ...config, openAiFastMode: fastMode };
     case 'anthropic':
       return { ...config, anthropicFastMode: fastMode };
+    default:
+      return config;
   }
 }
 
@@ -294,5 +520,44 @@ export function serializeConfig(
   return {
     ...currentParameters,
     ...normalizeConfig(next),
+  };
+}
+
+/**
+ * The configuration as it may appear in copied diagnostics: an explicit allowlist of non-secret
+ * settings. API keys are reported only as present or missing, so a new secret field never leaks
+ * by default.
+ */
+export function diagnosticConfiguration(config: AgentConfig) {
+  return {
+    provider: config.provider,
+    model: config.model,
+    reasoningEffort: config.reasoningEffort,
+    openAiFastMode: config.openAiFastMode,
+    anthropicModel: config.anthropicModel,
+    anthropicModelMaxOutputTokens: config.anthropicModelMaxOutputTokens,
+    anthropicReasoningEffort: config.anthropicReasoningEffort,
+    anthropicFastMode: config.anthropicFastMode,
+    gateways: Object.fromEntries(
+      GATEWAY_PROVIDERS.map((provider) => {
+        const { apiKey, model, capabilities } = config.gateways[provider];
+        return [
+          provider,
+          { model, capabilities, hasApiKey: apiKey.trim() !== '' },
+        ];
+      }),
+    ),
+    customEndpointUrl: config.customEndpointUrl,
+    customEndpointAuthHeader: config.customEndpointAuthHeader,
+    customEndpointUseCorsProxy: config.customEndpointUseCorsProxy,
+    customEndpointModel: config.customEndpointModel,
+    customEndpointCapabilities: config.customEndpointCapabilities,
+    additionalInstructions: config.additionalInstructions,
+    readOnly: config.readOnly,
+    enableRecordSidebar: config.enableRecordSidebar,
+    allowedRoleIds: config.allowedRoleIds,
+    hasOpenAiApiKey: config.openAiApiKey.trim() !== '',
+    hasAnthropicApiKey: config.anthropicApiKey.trim() !== '',
+    hasCustomEndpointApiKey: config.customEndpointApiKey.trim() !== '',
   };
 }

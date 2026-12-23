@@ -100,6 +100,8 @@ export interface BatchTranslationOptions {
   splittingTags?: string[];
   /** Glossary ID for terminology consistency. */
   glossaryId?: string;
+  /** DeepL style rule list to apply. */
+  styleId?: string;
   /** Optional timeout in milliseconds. */
   timeoutMs?: number;
   /** Original DatoCMS source locale before normalization (for error messages). */

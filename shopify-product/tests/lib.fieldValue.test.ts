@@ -5,6 +5,7 @@ import {
   adminSearchUrl,
   arrangeByKeys,
   buildRowModel,
+  connectionProblemCause,
   convertProblem,
   countKept,
   emptyLabel,
@@ -29,23 +30,22 @@ import {
   notVisibleMessage,
   pickerTitle,
   pluginSettingsPath,
-  previewText,
   rawValueText,
   readPickerResult,
-  reorderUnavailableReason,
   replaceEntryAt,
   rowMeta,
   selectionChangeMessage,
   selectionWithPrimaryHandles,
   serializeEntries,
+  settingsStep,
   storedDocumentShop,
   toPickerSelected,
   UNRESOLVED_COLLECTION_MESSAGE,
   UNRESOLVED_MESSAGE,
-  unresolvedMessage,
+  unresolvedSummary,
+  type WriteTarget,
   withEntryHandle,
   withPrimaryHandle,
-  type WriteTarget,
 } from '../src/lib/fieldValue';
 import {
   buildLegacyProductJson,
@@ -192,11 +192,14 @@ describe('copy', () => {
     expect(isFormatMismatch(null, 'reference')).toBe(false);
     expect(isFormatMismatch('reference', 'reference')).toBe(false);
     expect(isFormatMismatch('handle', 'gid')).toBe(true);
-    expect(formatMismatchMessage('handle', 'reference')).toBe(
-      'Saved as a Shopify handle. This field now saves a reference document.',
+    expect(formatMismatchMessage('handle', 'product', 1)).toBe(
+      'This product was saved in an older format: convert it to the one this field uses now.',
     );
-    expect(formatMismatchMessage('legacyProductJson', 'gid')).toBe(
-      'Saved as legacy product JSON. This field now saves a Shopify ID.',
+    expect(formatMismatchMessage('legacyProductJson', 'product', 1)).toBe(
+      'This product was saved in an older format: convert it to the one this field uses now.',
+    );
+    expect(formatMismatchMessage('gid', 'collection', 2)).toBe(
+      'These collections were saved in a different format: convert them to the one this field uses now.',
     );
   });
 
@@ -226,58 +229,69 @@ describe('limitsSummary', () => {
     });
   });
 
+  // The field editor words the counter through its ICU texts (the
+  // FieldExtension tests check the line): here, only its numbers and nouns.
   it('counts against the maximum and explains why Add is disabled', () => {
-    expect(limitsSummary(params({ max: 10 }), 3).counter).toBe('3 of 10');
+    expect(limitsSummary(params({ max: 10 }), 3).counter).toEqual({
+      count: 3,
+      max: 10,
+      one: 'product',
+      many: 'products',
+    });
+    expect(
+      limitsSummary(params({ max: 1, kind: 'variant' }), 1).counter,
+    ).toMatchObject({ count: 1, max: 1, one: 'variant', many: 'variants' });
     const full = limitsSummary(params({ max: 3 }), 3);
     expect(full.atMax).toBe(true);
-    expect(full.atMaxReason).toBe(
-      'You cannot add more products, as this field holds up to 3',
-    );
+    expect(full.atMaxReason).toBe('The field is full.');
   });
 
   it('asks for the minimum while below it', () => {
+    expect(limitsSummary(params({ min: 2 }), 0).belowMin).toBe(
+      'Add at least 2 products.',
+    );
     expect(limitsSummary(params({ min: 2 }), 1).belowMin).toBe(
-      'Add at least 2 products',
+      'Add 1 more product: this field needs at least 2.',
+    );
+    expect(limitsSummary(params({ min: 5 }), 2).belowMin).toBe(
+      'Add 3 more products: this field needs at least 5.',
     );
     expect(limitsSummary(params({ min: 1, kind: 'variant' }), 0).belowMin).toBe(
-      'Add at least 1 variant',
+      'Add at least 1 variant.',
     );
     expect(limitsSummary(params({ min: 2 }), 2).belowMin).toBeNull();
     expect(limitsSummary(params(), 0).counter).toBeNull();
   });
 
-  it('counts against the minimum when the field sets no maximum', () => {
-    expect(limitsSummary(params({ min: 2 }), 1).counter).toBe(
-      '1 selected · at least 2',
+  it('counts only against a maximum', () => {
+    expect(limitsSummary(params({ min: 2 }), 1).counter).toBeNull();
+    expect(limitsSummary(params({ min: 2, max: 5 }), 4).counter).toEqual({
+      count: 4,
+      max: 5,
+      one: 'product',
+      many: 'products',
+    });
+  });
+
+  it("writes the numbers of the sentences in the editor's locale", () => {
+    const over = limitsSummary(params({ max: 1000 }), 1002, 'de');
+    expect(over.aboveMax).toBe(
+      'Remove 2 products: this field holds up to 1.000.',
     );
-    expect(limitsSummary(params({ min: 2 }), 4).counter).toBe(
-      '4 selected · at least 2',
+    expect(limitsSummary(params({ min: 1500 }), 0, 'en').belowMin).toBe(
+      'Add at least 1,500 products.',
     );
-    expect(limitsSummary(params({ min: 2, max: 5 }), 4).counter).toBe('4 of 5');
   });
 
   it('asks to remove the extra items above the maximum', () => {
     const over = limitsSummary(params({ max: 3 }), 5);
-    expect(over.counter).toBe('5 of 3');
-    expect(over.aboveMax).toBe(
-      'Remove 2 products, as this field holds up to 3',
-    );
+    expect(over.counter).toMatchObject({ count: 5, max: 3 });
+    expect(over.aboveMax).toBe('Remove 2 products: this field holds up to 3.');
     expect(over.atMax).toBe(true);
     expect(
       limitsSummary(params({ max: 2, kind: 'collection' }), 3).aboveMax,
-    ).toBe('Remove 1 collection, as this field holds up to 2');
+    ).toBe('Remove 1 collection: this field holds up to 2.');
     expect(limitsSummary(params({ max: 3 }), 3).aboveMax).toBeNull();
-  });
-});
-
-describe('reorderUnavailableReason', () => {
-  it('names the kind', () => {
-    expect(reorderUnavailableReason('product')).toBe(
-      'Add another product to reorder',
-    );
-    expect(reorderUnavailableReason('variant')).toBe(
-      'Add another variant to reorder',
-    );
   });
 });
 
@@ -310,11 +324,11 @@ describe('entryFallback', () => {
     expect(fallback.imageUrl).toBe('https://cdn.shopify.com/board_200x200.jpg');
   });
 
-  it('falls back to the handle, then the GID, in monospace', () => {
+  it('falls back to the handle, then the GID, in monospace, without a GID line', () => {
     expect(entryFallback(entry())).toMatchObject({
       label: 'the-complete-snowboard',
       labelIsCode: true,
-      identity: PRODUCT_ID,
+      identity: null,
     });
     expect(entryFallback(entry({ handle: null }))).toMatchObject({
       label: PRODUCT_ID,
@@ -333,7 +347,20 @@ describe('entryFallback', () => {
           productId: PRODUCT_ID,
         }),
       ),
-    ).toMatchObject({ label: VARIANT_ID, identity: 'the-complete-snowboard' });
+    ).toMatchObject({ label: VARIANT_ID, identity: null });
+    expect(
+      entryFallback(
+        entry({
+          key: VARIANT_ID,
+          kind: 'variant',
+          id: VARIANT_ID,
+          snapshot: {
+            title: 'Board — Ice',
+            capturedAt: '2026-06-01T12:00:00Z',
+          },
+        }),
+      ),
+    ).toMatchObject({ label: 'Board — Ice', identity: null });
   });
 });
 
@@ -449,7 +476,7 @@ describe('rowMeta', () => {
     expect(rowMeta(variant())).toBe('Snowboard Vendor · SKU BOARD-ICE');
     expect(rowMeta(variant({ sku: null }))).toBe('Snowboard Vendor');
     expect(rowMeta(product())).toBe('Snowboard Vendor · snowboard');
-    expect(rowMeta(collection())).toBe(collection().handle);
+    expect(rowMeta(collection())).toBe('');
   });
 });
 
@@ -711,10 +738,10 @@ describe('convertProblem', () => {
       'This field holds one product, but the value has 2.',
     );
     expect(convertProblem(single, [unresolved])).toBe(
-      "You cannot convert the value while a product isn't visible to the storefront",
+      "You can't convert the value while a product isn't visible to the storefront.",
     );
     expect(convertProblem(single, [pending])).toBe(
-      'You cannot convert the value until the Shopify data has loaded',
+      "You can't convert the value until the Shopify data has loaded.",
     );
   });
 });
@@ -795,19 +822,6 @@ describe('invalid values', () => {
     expect(rawValueText('{"broken"')).toBe('{"broken"');
     expect(rawValueText({ a: 1 })).toBe('{\n  "a": 1\n}');
     expect(rawValueText(42)).toBe('42');
-  });
-
-  it('previews long values by length and by lines', () => {
-    expect(previewText('short')).toEqual({ text: 'short', truncated: false });
-    const long = 'x'.repeat(300);
-    expect(previewText(long).truncated).toBe(true);
-    expect(previewText(long).text).toHaveLength(241);
-    const tall = Array.from({ length: 10 }, (_, line) => `line ${line}`).join(
-      '\n',
-    );
-    const preview = previewText(tall);
-    expect(preview.truncated).toBe(true);
-    expect(preview.text.split('\n')).toHaveLength(6);
   });
 
   it('reads the shop of a saved document', () => {
@@ -919,30 +933,32 @@ describe('editor feedback', () => {
     expect(escapeHtml('Tee <XL> & Co')).toBe('Tee &lt;XL&gt; &amp; Co');
   });
 
-  it('describes unresolved entries, leading with a renamed handle', () => {
-    expect(unresolvedMessage(entry())).toBe(UNRESOLVED_MESSAGE);
+  it('says once why items are missing, leading with a renamed handle', () => {
+    expect(unresolvedSummary([], 2)).toBeNull();
+    expect(unresolvedSummary([entry()], 1)).toBe(
+      "This product isn't visible in your store: it may have been unpublished, archived or deleted in Shopify.",
+    );
+    expect(unresolvedSummary([entry(), entry({ key: 'x', id: 'x' })], 3)).toBe(
+      "2 products aren't visible in your store: they may have been unpublished, archived or deleted in Shopify.",
+    );
     expect(
-      unresolvedMessage(entry({ key: 'handle:x', id: null, handle: 'x' })),
+      unresolvedSummary([entry({ key: 'handle:x', id: null, handle: 'x' })], 3),
     ).toBe(
-      'No product with this handle is visible to the storefront: the handle may have changed in Shopify, or the product may be unpublished from the Headless channel, archived, or deleted.',
+      "1 product isn't visible in your store: its web address may have changed, or it may have been unpublished, archived or deleted in Shopify.",
     );
   });
 
   it("doesn't say collections may be archived, which only products can be", () => {
     expect(
-      unresolvedMessage(
-        entry({ key: COLLECTION_ID, id: COLLECTION_ID, kind: 'collection' }),
-      ),
-    ).toBe(UNRESOLVED_COLLECTION_MESSAGE);
-    expect(UNRESOLVED_COLLECTION_MESSAGE).toBe(
-      'Not visible to the storefront: it may be unpublished from the Headless channel, or deleted.',
-    );
-    expect(
-      unresolvedMessage(
-        entry({ key: 'handle:x', id: null, handle: 'x', kind: 'collection' }),
+      unresolvedSummary(
+        [entry({ key: COLLECTION_ID, id: COLLECTION_ID, kind: 'collection' })],
+        1,
       ),
     ).toBe(
-      'No collection with this handle is visible to the storefront: the handle may have changed in Shopify, or the collection may be unpublished from the Headless channel, or deleted.',
+      "This collection isn't visible in your store: it may have been unpublished or deleted in Shopify.",
+    );
+    expect(UNRESOLVED_COLLECTION_MESSAGE).toBe(
+      'Not visible in your store: it may have been unpublished or deleted in Shopify.',
     );
     expect(notVisibleMessage('variant')).toBe(UNRESOLVED_MESSAGE);
     expect(notVisibleMessage('collection')).toBe(UNRESOLVED_COLLECTION_MESSAGE);
@@ -966,7 +982,7 @@ describe('editor feedback', () => {
       'Shopify rejected the Storefront access token. Update it in the plugin settings.',
     );
     expect(loadErrorMessage(rejected, false)).toBe(
-      'Shopify rejected the Storefront access token. Ask an administrator to check the Shopify connection.',
+      'Shopify refused the connection. Ask an administrator to check the plugin settings.',
     );
     expect(
       loadErrorMessage(
@@ -976,11 +992,26 @@ describe('editor feedback', () => {
         false,
       ),
     ).toBe(
-      'No Shopify store found at acme.myshopify.com. Ask an administrator to check the Shopify connection.',
+      'No Shopify store found at acme.myshopify.com. Ask an administrator to check the plugin settings.',
     );
     expect(loadErrorMessage(offline, false)).toBe(
       "Couldn't reach Shopify. Check your connection or ad-blocker.",
     );
+  });
+
+  it('splits a connection problem into its cause and the step in the settings', () => {
+    const rejected = new ShopifyClientError('unauthorized', 'HTTP 401');
+    expect(connectionProblemCause(rejected)).toBe(
+      'Shopify rejected the Storefront access token.',
+    );
+    expect(settingsStep(rejected)).toBe('to update it');
+    const missing = new ShopifyClientError('shop-not-found', 'HTTP 404', {
+      shop: 'acme.myshopify.com',
+    });
+    expect(connectionProblemCause(missing)).toBe(
+      'No Shopify store found at acme.myshopify.com.',
+    );
+    expect(settingsStep(missing)).toBe('to check the address');
   });
 
   it('says what a pick changed', () => {
@@ -990,6 +1021,9 @@ describe('editor feedback', () => {
       'Added 1 collection and removed 2 collections',
     );
     expect(selectionChangeMessage('product', 0, 0)).toBeNull();
+    expect(selectionChangeMessage('product', 1200, 0, 'en')).toBe(
+      'Added 1,200 products',
+    );
     const a = entry();
     const b = entry({ key: PRODUCT_2_ID, id: PRODUCT_2_ID });
     expect(countKept([b], [a, b])).toBe(1);

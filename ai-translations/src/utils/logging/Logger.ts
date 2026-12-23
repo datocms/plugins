@@ -4,7 +4,7 @@
  * Logs are only displayed when debugging is enabled in the plugin settings.
  */
 
-import type { ctxParamsType } from '../../entrypoints/Config/ConfigScreen';
+import type { ctxParamsType } from '@/entrypoints/Config/ConfigScreen';
 
 /**
  * Type for data that can be logged

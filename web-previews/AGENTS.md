@@ -76,7 +76,7 @@ Content-Security-Policy: frame-ancestors 'self' https://your-project.admin.datoc
 Use the custom DatoCMS admin origin instead when applicable. If `frame-ancestors` is absent, do not add it solely for Web Previews.
 
 ### State Persistence
-- Sidebar width persists via `utils/persistedWidth.ts` (localStorage keyed by site ID)
+- Sidebar width persists via `utils/persistedWidth.ts` (localStorage keyed by site ID; no React, so `main.tsx` can read it at boot) and the `utils/usePersistedSidebarWidth.ts` hook
 - Plugin parameters are stored in DatoCMS, not locally
 
 ## Common Patterns
@@ -88,9 +88,10 @@ Use the custom DatoCMS admin origin instead when applicable. If `frame-ancestors
 4. `ViewportSelector` component automatically picks up normalized viewports
 
 ### Adding a New Toolbar Action
-1. Add new `ToolbarButton` in `SidebarFrame/index.tsx` or `Inspector/UI/index.tsx`
-2. Use FontAwesome icons from `@fortawesome/free-solid-svg-icons` (library loaded in `main.tsx`)
-3. Follow pattern: `<ToolbarButton icon={...} tooltip="..." onClick={...} />`
+1. Add a `Toolbar.Button` in `SidebarFrame/WebsitePreview.tsx` or `Inspector/UI/index.tsx`
+2. Use Lucide icons from `lucide-react`, exported under a plugin name from `src/icons.tsx` (`utils/render.tsx` draws them at 1em through a `LucideProvider`)
+3. Follow pattern: `<Toolbar.Button iconOnly icon={...} label="..." onClick={...} />`
+4. In the bar of the Visual tab every control has a cell of its own, with a `Toolbar.Divider` between two cells. The comment at the top of `Inspector/UI/styles.module.css` gives the one rule for every empty space of that bar: keep it. The distances count from what shows (the stroke of an icon, a letter), not from a box: a button goes in a `ButtonCell`, which measures the drawing of its button (`src/utils/ink.ts`)
 
 ### Fetching Preview Links
 See `utils/common.ts` `useStatusByFrontend()`:
@@ -125,7 +126,7 @@ const { frontends } = normalizeParameters(ctx.plugin.attributes.parameters);
 The plugin **never** builds preview URLs itself. Always call the configured API endpoint. The frontend knows its routing, the plugin doesn't.
 
 ### Don't Share State Between Entry Points
-Each entry point is isolated (separate React render). Use `ctx.parameters` or `ctx.notice()` to coordinate, not global state.
+Each entry point is isolated (separate React render). Use `ctx.parameters` or `ctx.notice()` to coordinate, not global state. The form outlet shows a link in the sidebar through the host: `ctx.openItemFormSidebar('webPreviews', { parameters })`, and the sidebar reads the link from `ctx.parameters` (`requestedPreviewLinkOf` in `src/entrypoints/SidebarFrame/previewLinkSelection.ts`).
 
 ### Don't Mutate ctx.item
 The context object is read-only. To update records, use DatoCMS SDK methods on `ctx.item.meta`.
@@ -174,7 +175,7 @@ The plugin is loaded into DatoCMS via iframe from `dist/index.html` after build.
 
 ### Global Invariants
 - All DatoCMS SDK interactions go through the `ctx` object passed to entry points
-- FontAwesome icons are globally available via library setup in `main.tsx:14`
+- Icons come only from `lucide-react`: the fixed ones through `src/icons.tsx`, the by-name lookup through `src/iconRegistry.ts`, which pulls in the whole Lucide set and so must be imported only by the screens that need it (viewport menu, icon picker), never by `main.tsx`. A viewport stores the kebab-case name of a Lucide icon (`smartphone`, `monitor`); `iconByName()` also maps the Font Awesome device names that older settings stored (`mobile-alt`, `desktop-alt`)
 - React 18 with TypeScript, using Vite for bundling
 - UI components from `datocms-react-ui` should be preferred for consistency
 - Plugin runs in sandboxed iframe, no direct localStorage access (use `ctx` methods)

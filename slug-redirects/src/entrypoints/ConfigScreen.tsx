@@ -1,7 +1,10 @@
-import type { RenderConfigScreenCtx } from 'datocms-plugin-sdk';
-import { Canvas, FieldGroup, Form, SwitchField } from 'datocms-react-ui';
-import { useEffect, useState } from 'react';
 import 'datocms-react-ui/styles.css';
+import type { RenderConfigScreenCtx } from 'datocms-plugin-sdk';
+import Canvas from 'datocms-react-ui/Canvas';
+import FieldWrapper from 'datocms-react-ui/FieldWrapper';
+import { Page } from 'datocms-react-ui/Page';
+import SwitchInput from 'datocms-react-ui/SwitchInput';
+import { useEffect, useState } from 'react';
 
 type Props = {
   ctx: RenderConfigScreenCtx;
@@ -14,25 +17,25 @@ export default function ConfigScreen({ ctx }: Props) {
   useEffect(() => {
     ctx.updatePluginParameters({ installed: true, onPublish });
   }, [onPublish, ctx.updatePluginParameters]);
+  // The host gives the frame its width and its padding, and draws the
+  // "Plugin settings" title above it: the section starts the frame, with no
+  // Page around it
   return (
     <Canvas ctx={ctx}>
-      <p>
-        Add it to the slug field you want as a field addon. From then on, all of
-        the changes made to that slug field will be logged and saved with a
-        "source" and "destination" rule on the "Slug Redirects" model.
-      </p>
-      <Form>
-        <FieldGroup>
-          <SwitchField
-            name="onPublish"
-            id="onPublish"
-            label="Add redirect rule only uppon record publication"
-            hint="Ignores record saves, only adds a redirect rule when the record is published for models with the Draft/Publish system"
+      <Page.Section>
+        <Page.SectionDescription>
+          Add “Slug Redirects” to a slug field as an add-on. Each change of that
+          slug then adds a redirect rule, with the old slug as source and the
+          new one as destination, to the “Slug Redirects” model.
+        </Page.SectionDescription>
+        <FieldWrapper hint="Saves are ignored: a rule is added when the record is published. For models with the draft/published system.">
+          <SwitchInput
+            label="Add redirect rules only on publish"
             value={onPublish}
-            onChange={() => setOnPublish((previousValue) => !previousValue)}
+            onChange={(value) => setOnPublish(Boolean(value))}
           />
-        </FieldGroup>
-      </Form>
+        </FieldWrapper>
+      </Page.Section>
     </Canvas>
   );
 }

@@ -1,356 +1,252 @@
 import type { RenderConfigScreenCtx } from 'datocms-plugin-sdk';
-import { Button, Canvas, Form, SelectField, TextField } from 'datocms-react-ui';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ASPECT_RATIO_OPTIONS, DEFAULT_WIDTH } from '../constants';
-import type { ValidGlobalParams } from '../types';
-import { validateCustomAspectRatio } from '../utils/aspectRatio';
+import Button from 'datocms-react-ui/Button';
+import FieldWrapper from 'datocms-react-ui/FieldWrapper';
+import SelectInput from 'datocms-react-ui/SelectInput';
+import TableList, {
+  type TableListChange,
+  type TableListColumn,
+  type TableListRowTouched,
+} from 'datocms-react-ui/TableList';
+import { type FormEvent, useMemo, useState } from 'react';
+import { ASPECT_RATIO_OPTIONS } from '../constants';
+import type { Format } from '../types';
+import { isValidAspectRatio } from '../utils/aspectRatio';
 import { normalizeGlobalParams } from '../utils/fieldParams';
-import {
-  buildWidthOptions,
-  MAX_WIDTH,
-  MIN_WIDTH,
-  parseCustomWidth,
-  validateCustomWidth,
-} from '../utils/width';
-import styles from './ConfigScreen.module.css';
+import { MAX_WIDTH, MIN_WIDTH } from '../utils/width';
 
 type Props = {
   ctx: RenderConfigScreenCtx;
 };
 
-export default function ConfigScreen({ ctx }: Props) {
-  const [formValues, setFormValues] = useState<ValidGlobalParams>(() =>
-    normalizeGlobalParams(ctx.plugin.attributes.parameters),
+type FormatRow = {
+  name: string | null;
+  aspectRatio: string | null;
+  width: string | null;
+};
+
+const RATIO_OPTIONS = ASPECT_RATIO_OPTIONS.map((option) => ({
+  value: option.value,
+  label: option.label,
+}));
+
+function formatToRow(format: Format): FormatRow {
+  return {
+    name: format.name,
+    aspectRatio: format.aspectRatio,
+    width: format.width === 'original' ? '' : String(format.width),
+  };
+}
+
+const newRow = (): FormatRow => ({ name: '', aspectRatio: '16:9', width: '' });
+
+/** An empty width is the original width of the image */
+function parseWidth(text: string): number | 'original' | null {
+  const trimmed = text.trim();
+  if (!trimmed) return 'original';
+  const parsed = Number(trimmed);
+  if (!Number.isInteger(parsed) || parsed < MIN_WIDTH || parsed > MAX_WIDTH) {
+    return null;
+  }
+  return parsed;
+}
+
+/**
+ * The errors of a row. A name that an earlier row already has is an error:
+ * images refer to their format by its name.
+ */
+function validateRow(row: FormatRow, index: number, rows: FormatRow[]) {
+  const name = (row.name ?? '').trim();
+  const taken = rows
+    .slice(0, index)
+    .some((other) => (other.name ?? '').trim() === name);
+  let nameError: string | undefined;
+  if (!name) nameError = 'Enter a name';
+  else if (taken) nameError = 'Enter a name that no other format has';
+  return {
+    name: nameError,
+    aspectRatio: isValidAspectRatio(row.aspectRatio ?? '')
+      ? undefined
+      : 'Enter the ratio as width:height, like 2.35:1',
+    width:
+      parseWidth(row.width ?? '') === null
+        ? `Enter a width from ${MIN_WIDTH} to ${MAX_WIDTH}, or leave it empty`
+        : undefined,
+  };
+}
+
+/** The format of a row, or null while the row is not valid */
+function parseRow(row: FormatRow): Format | null {
+  const name = (row.name ?? '').trim();
+  const aspectRatio = (row.aspectRatio ?? '').trim();
+  const width = parseWidth(row.width ?? '');
+  if (!name || !isValidAspectRatio(aspectRatio) || width === null) return null;
+  return { name, aspectRatio, width };
+}
+
+function sameFormats(a: (Format | null)[], b: Format[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (format, i) =>
+        format?.name === b[i].name &&
+        format?.aspectRatio === b[i].aspectRatio &&
+        format?.width === b[i].width,
+    )
   );
+}
 
-  const update = useCallback(
-    <K extends keyof ValidGlobalParams>(
-      field: K,
-      value: ValidGlobalParams[K],
-    ) => {
-      const newParameters = { ...formValues, [field]: value };
-      setFormValues(newParameters);
-      ctx.updatePluginParameters(newParameters);
-    },
-    [formValues, ctx],
-  );
-
-  const presetAspectRatioOptions = ASPECT_RATIO_OPTIONS.filter(
-    (opt) => opt.value !== 'custom',
-  ).map((opt) => ({
-    value: opt.value,
-    label: opt.label,
-  }));
-
-  const aspectRatioOptions = [
-    ...presetAspectRatioOptions,
-    { value: 'custom', label: 'Custom...' },
-  ];
-
-  const presetAspectRatioValues = presetAspectRatioOptions.map(
-    (opt) => opt.value,
-  );
-  const isCustomAspectRatio =
-    formValues.defaultAspectRatio === 'custom' ||
-    !presetAspectRatioValues.includes(formValues.defaultAspectRatio);
-  const customAspectRatioValue =
-    formValues.defaultAspectRatio === 'custom'
-      ? ''
-      : isCustomAspectRatio
-        ? formValues.defaultAspectRatio
-        : '';
-  const customAspectRatioError = isCustomAspectRatio
-    ? validateCustomAspectRatio(customAspectRatioValue)
-    : undefined;
-
-  const presetWidthOptions = useMemo(
-    () => buildWidthOptions(formValues.widthPresets),
-    [formValues.widthPresets],
-  );
-  const widthOptions = useMemo(
-    () => [...presetWidthOptions, { value: 'custom', label: 'Custom...' }],
-    [presetWidthOptions],
-  );
-  const presetWidthValues = useMemo(
-    () => presetWidthOptions.map((opt) => opt.value),
-    [presetWidthOptions],
-  );
-
-  const isCustomWidthValue =
-    typeof formValues.defaultWidth === 'number' &&
-    !presetWidthValues.includes(formValues.defaultWidth);
-  const [customWidthActive, setCustomWidthActive] =
-    useState(isCustomWidthValue);
-  const [customWidthInput, setCustomWidthInput] = useState(
-    isCustomWidthValue ? String(formValues.defaultWidth) : '',
-  );
-  const customWidthError = customWidthActive
-    ? validateCustomWidth(customWidthInput)
-    : undefined;
-
-  useEffect(() => {
-    const shouldUseCustom =
-      typeof formValues.defaultWidth === 'number' &&
-      !presetWidthValues.includes(formValues.defaultWidth);
-    if (shouldUseCustom) {
-      setCustomWidthActive(true);
-      setCustomWidthInput(String(formValues.defaultWidth));
-      return;
-    }
-    setCustomWidthActive(false);
-    setCustomWidthInput('');
-  }, [formValues.defaultWidth, presetWidthValues]);
-
-  const selectedAspectRatio = aspectRatioOptions.find(
-    (opt) =>
-      opt.value ===
-      (isCustomAspectRatio ? 'custom' : formValues.defaultAspectRatio),
-  );
-
-  const selectedWidth = widthOptions.find(
-    (opt) =>
-      opt.value === (customWidthActive ? 'custom' : formValues.defaultWidth),
-  );
-
-  const [presetDrafts, setPresetDrafts] = useState(() =>
-    formValues.widthPresets.map((preset, i) => ({
-      id: `preset-init-${i}-${Date.now()}`,
-      label: preset.label,
-      width: String(preset.value),
-    })),
-  );
-
-  useEffect(() => {
-    setPresetDrafts((existingDrafts) =>
-      formValues.widthPresets.map((preset, i) => {
-        const existingDraft = existingDrafts[i];
-        return {
-          id: existingDraft?.id ?? `preset-sync-${i}-${Date.now()}`,
-          label: preset.label,
-          width: String(preset.value),
-        };
-      }),
-    );
-  }, [formValues.widthPresets]);
-
-  const handlePresetChange = useCallback(
-    (index: number, next: { label?: string; width?: string }) => {
-      setPresetDrafts((drafts) => {
-        const updated = drafts.map((draft, i) =>
-          i === index ? { ...draft, ...next } : draft,
-        );
-        return updated;
-      });
-
-      const draft = {
-        ...presetDrafts[index],
-        ...next,
-      };
-      const label = draft.label.trim();
-      const widthError = validateCustomWidth(draft.width);
-      const parsed = parseCustomWidth(draft.width);
-
-      if (!label || widthError || parsed === null) return;
-
-      const updatedPresets = formValues.widthPresets.map((preset, i) =>
-        i === index ? { ...preset, label, value: parsed } : preset,
-      );
-      update('widthPresets', updatedPresets);
-    },
-    [formValues.widthPresets, presetDrafts, update],
-  );
-
-  const handleAddPreset = useCallback(() => {
-    const nextPreset = {
-      label: `Preset ${formValues.widthPresets.length + 1}`,
-      value: DEFAULT_WIDTH,
+/** Why Save is off, if it is */
+function saveDisabledReason(dirty: boolean, invalid: boolean) {
+  if (invalid)
+    return {
+      reason: 'Give each format a name of its own, a crop and a width.',
     };
-    const updatedPresets = [...formValues.widthPresets, nextPreset];
-    setPresetDrafts((drafts) => [
-      ...drafts,
-      {
-        id: `preset-new-${Date.now()}`,
-        label: nextPreset.label,
-        width: String(nextPreset.value),
-      },
-    ]);
-    update('widthPresets', updatedPresets);
-  }, [formValues.widthPresets, update]);
+  if (!dirty) return { reason: 'There are no changes to save.' };
+  return undefined;
+}
 
-  const handleRemovePreset = useCallback(
-    (index: number) => {
-      const updatedPresets = formValues.widthPresets.filter(
-        (_, i) => i !== index,
-      );
-      setPresetDrafts((drafts) => drafts.filter((_, i) => i !== index));
-      update('widthPresets', updatedPresets);
-    },
-    [formValues.widthPresets, update],
+/**
+ * The plugin settings: the formats that editors pick for their images, each
+ * a name, a crop and an output width. The host draws the "Plugin settings"
+ * title above the frame, so the list starts it.
+ */
+export default function ConfigScreen({ ctx }: Props) {
+  const saved = useMemo(
+    () => normalizeGlobalParams(ctx.plugin.attributes.parameters).formats,
+    [ctx.plugin.attributes.parameters],
   );
+  const [rows, setRows] = useState<FormatRow[]>(() => saved.map(formatToRow));
+  const [saving, setSaving] = useState(false);
+  // The cells that the user left: their errors show (an empty new row has
+  // no error until then)
+  const [touched, setTouched] = useState<(TableListRowTouched | undefined)[]>(
+    [],
+  );
+
+  const columns = useMemo<TableListColumn<FormatRow>[]>(
+    () => [
+      { id: 'name', field: 'name', label: 'Name', grow: 2 },
+      {
+        id: 'aspectRatio',
+        field: 'aspectRatio',
+        label: 'Crop',
+        // The class of the cell input is for a text input: the select does
+        // not take it
+        render: ({
+          index,
+          value,
+          onChange,
+          onBlur,
+          inputProps: { className: _, ...inputProps },
+        }) => (
+          <SelectInput
+            {...inputProps}
+            name={`aspectRatio-${index}`}
+            value={(value as string) || null}
+            onChange={onChange}
+            onBlur={onBlur}
+            options={RATIO_OPTIONS}
+            clearable={false}
+            variant="embedded"
+            classNamePrefix="TableList__select"
+            // The frame ends under the list: the menu of a low row opens
+            // upward, or its options would be cut off
+            menuPlacement="auto"
+            // A custom ratio, like 2.35:1, that the user typed
+            acceptValueNotIncludedInOptions={(custom: string) => ({
+              value: custom,
+              label: custom,
+            })}
+            creatable={{
+              onCreate: (text) => onChange(text.trim()),
+              formatLabel: (text) => `Use “${text}”`,
+            }}
+          />
+        ),
+      },
+      {
+        id: 'width',
+        field: 'width',
+        label: 'Width in px',
+        render: ({ value, onChange, onBlur, inputProps }) => (
+          <input
+            {...inputProps}
+            type="text"
+            inputMode="numeric"
+            placeholder="Original"
+            value={(value as string) ?? ''}
+            onChange={(event) => onChange(event.target.value)}
+            onBlur={onBlur}
+          />
+        ),
+      },
+    ],
+    [],
+  );
+
+  const errors = rows.map(validateRow);
+  const formats = rows.map(parseRow);
+  const invalid = errors.some(
+    (error) => error.name || error.aspectRatio || error.width,
+  );
+  const dirty = !sameFormats(formats, saved);
+
+  const handleChange = (nextRows: FormatRow[], change: TableListChange) => {
+    setRows(nextRows);
+    if (change.type === 'remove') {
+      setTouched((current) => current.filter((_, i) => i !== change.index));
+    }
+  };
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!dirty || invalid || saving) return;
+    setSaving(true);
+    try {
+      await ctx.updatePluginParameters({
+        paramsVersion: '2',
+        formats: formats.flatMap((format) => (format ? [format] : [])),
+      });
+      ctx.notice('Settings saved.');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
-    <Canvas ctx={ctx}>
-      <Form>
-        <SelectField
-          id="defaultAspectRatio"
-          name="defaultAspectRatio"
-          label="Default Aspect Ratio"
-          hint="The default aspect ratio for new assets"
-          selectInputProps={{
-            options: aspectRatioOptions,
-          }}
-          value={selectedAspectRatio}
-          onChange={(option) => {
-            if (option && 'value' in option) {
-              if (option.value === 'custom') {
-                update('defaultAspectRatio', customAspectRatioValue || '');
-              } else {
-                update('defaultAspectRatio', option.value);
-              }
-            }
-          }}
+    <form onSubmit={handleSubmit}>
+      <FieldWrapper
+        label="Formats"
+        hint="Editors pick one format for each image. An empty width keeps the width of the image."
+      >
+        <TableList<FormatRow>
+          value={rows}
+          onChange={handleChange}
+          errors={errors}
+          touched={touched}
+          onCellBlur={({ index, field }) =>
+            setTouched((current) => {
+              const next = [...current];
+              const row = next[index];
+              next[index] = {
+                ...(typeof row === 'object' ? row : {}),
+                [field]: true,
+              };
+              return next;
+            })
+          }
+          columns={columns}
+          emptyMessage="No formats yet"
+          add={{ label: 'Add format', newItem: newRow }}
         />
-
-        {isCustomAspectRatio && (
-          <TextField
-            id="defaultCustomAspectRatio"
-            name="defaultCustomAspectRatio"
-            label="Custom Aspect Ratio"
-            hint="Use W:H (e.g., 2.35:1)"
-            placeholder="2.35:1"
-            value={customAspectRatioValue}
-            onChange={(value) => update('defaultAspectRatio', value)}
-            error={customAspectRatioError}
-          />
-        )}
-
-        <SelectField
-          id="defaultWidth"
-          name="defaultWidth"
-          label="Default Width"
-          hint="The default width for new assets"
-          selectInputProps={{
-            options: widthOptions,
-          }}
-          value={selectedWidth}
-          onChange={(option) => {
-            if (option && 'value' in option) {
-              if (option.value === 'custom') {
-                const fallback =
-                  typeof formValues.defaultWidth === 'number'
-                    ? formValues.defaultWidth
-                    : DEFAULT_WIDTH;
-                setCustomWidthActive(true);
-                setCustomWidthInput(String(fallback));
-                update('defaultWidth', fallback);
-              } else {
-                setCustomWidthActive(false);
-                setCustomWidthInput('');
-                update(
-                  'defaultWidth',
-                  option.value as ValidGlobalParams['defaultWidth'],
-                );
-              }
-            }
-          }}
-        />
-
-        {customWidthActive && (
-          <TextField
-            id="defaultCustomWidth"
-            name="defaultCustomWidth"
-            label="Custom Width"
-            hint={`Pixels (${MIN_WIDTH}–${MAX_WIDTH})`}
-            placeholder={String(DEFAULT_WIDTH)}
-            value={customWidthInput}
-            onChange={(value) => {
-              setCustomWidthInput(value);
-              const parsed = parseCustomWidth(value);
-              if (parsed !== null && !validateCustomWidth(value)) {
-                update('defaultWidth', parsed);
-              }
-            }}
-            error={customWidthError}
-            textInputProps={{
-              type: 'number',
-              min: MIN_WIDTH,
-              max: MAX_WIDTH,
-            }}
-          />
-        )}
-
-        <div className={styles.presetsSection}>
-          <div className={styles.presetsHeader}>
-            <div>
-              <div className={styles.presetsTitle}>Width presets</div>
-              <div className={styles.presetsHint}>
-                Add custom width options to guide editors with named sizes.
-              </div>
-            </div>
-            <Button
-              type="button"
-              buttonSize="xs"
-              buttonType="muted"
-              onClick={handleAddPreset}
-            >
-              + Add preset
-            </Button>
-          </div>
-
-          {presetDrafts.length === 0 ? (
-            <div className={styles.presetsEmpty}>No custom presets yet.</div>
-          ) : (
-            <div className={styles.presetsList}>
-              {presetDrafts.map((preset, index) => {
-                const labelError = preset.label.trim()
-                  ? undefined
-                  : 'Label is required';
-                const widthError = validateCustomWidth(preset.width);
-                return (
-                  <div key={preset.id} className={styles.presetRow}>
-                    <div className={styles.presetFields}>
-                      <TextField
-                        id={`preset-label-${index}`}
-                        name={`preset-label-${index}`}
-                        label="Label"
-                        placeholder="e.g., Hero image"
-                        value={preset.label}
-                        onChange={(value) =>
-                          handlePresetChange(index, { label: value })
-                        }
-                        error={labelError}
-                      />
-                      <TextField
-                        id={`preset-width-${index}`}
-                        name={`preset-width-${index}`}
-                        label="Width (px)"
-                        placeholder={String(DEFAULT_WIDTH)}
-                        value={preset.width}
-                        onChange={(value) =>
-                          handlePresetChange(index, { width: value })
-                        }
-                        error={widthError}
-                        textInputProps={{
-                          type: 'number',
-                          min: MIN_WIDTH,
-                          max: MAX_WIDTH,
-                        }}
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      className={styles.removePresetButton}
-                      onClick={() => handleRemovePreset(index)}
-                    >
-                      Remove
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </Form>
-    </Canvas>
+      </FieldWrapper>
+      <Button
+        submit
+        tone="primary"
+        label="Save"
+        busy={saving}
+        disabled={saveDisabledReason(dirty, invalid)}
+      />
+    </form>
   );
 }

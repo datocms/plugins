@@ -4,13 +4,15 @@ import {
   type OnBootCtx,
   type RenderFieldExtensionCtx,
 } from 'datocms-plugin-sdk';
-import 'datocms-react-ui/styles.css';
+
+// The plugin draws nothing, so it loads no stylesheet and no UI code: a
+// record form opens one frame per field that has the addon.
 
 const FIELD_EXTENSION_ID = 'disableField';
 
 connect({
   async onBoot(ctx: OnBootCtx) {
-    if (ctx.plugin.attributes.parameters.migratedFromLegacyPlugin) {
+    if (ctx.plugin.attributes.parameters?.migratedFromLegacyPlugin) {
       return;
     }
 
@@ -54,14 +56,14 @@ connect({
     });
 
     if (someUpgraded) {
-      ctx.notice('Plugin settings upgraded successfully!');
+      ctx.notice('Disabled field settings upgraded.');
     }
   },
   manualFieldExtensions() {
     return [
       {
         id: FIELD_EXTENSION_ID,
-        name: 'Disabled Field',
+        name: 'Disabled field',
         type: 'addon',
         fieldTypes: 'all',
         initialHeight: 0,

@@ -21,6 +21,15 @@ import type {
 import type { InclusionMatch } from './inclusion';
 import { recordKeyOf } from './links';
 
+/** Fields whose texts (SEO title and description, asset alt and title, link URLs) are listed apart. */
+const SUBFIELD_TYPES: ReadonlySet<string> = new Set([
+  'seo',
+  'file',
+  'gallery',
+  'text',
+  'structured_text',
+]);
+
 export type MatchEntry = InclusionMatch & {
   modelId: string;
   target: DiscoveredTarget;
@@ -28,7 +37,7 @@ export type MatchEntry = InclusionMatch & {
 };
 
 export type FieldEntry = {
-  /** fieldValueIdentity (plus the subfield for SEO, whose title and description are listed apart). */
+  /** fieldValueIdentity (plus the subfield for SEO and assets, whose texts are listed apart). */
   key: string;
   path: ReadonlyArray<string>;
   locale: string | null;
@@ -42,8 +51,6 @@ export type RecordEntry = {
   recordId: string;
   modelId: string;
   modelName: string;
-  /** As found by the search (null → "Record #{id}"). */
-  title: string | null;
   fields: FieldEntry[];
   matchCount: number;
 };
@@ -163,7 +170,6 @@ export class ResultSet {
       recordId: record.id,
       modelId: model.id,
       modelName: model.name,
-      title: record.title,
       fields: [],
       matchCount: 0,
     };
@@ -180,10 +186,9 @@ export class ResultSet {
     target: DiscoveredTarget,
   ): FieldEntry {
     const { field } = target.presentation;
-    const key =
-      ref.fieldValue.fieldType === 'seo'
-        ? `${identity}|${field.pathSegments[field.pathSegments.length - 1] ?? ''}`
-        : identity;
+    const key = SUBFIELD_TYPES.has(ref.fieldValue.fieldType)
+      ? `${identity}|${field.pathSegments.join('|')}`
+      : identity;
     const existing = this.fieldsByKey.get(key);
     if (existing) return existing;
 
@@ -222,7 +227,6 @@ export type MatchState = {
 
 /** How one record renders right now (besides its matches). */
 export type RecordState = {
-  title: string | null;
   selectable: boolean;
   status: RecordRunStatus;
   publish: RecordPublishStatus;
@@ -314,7 +318,6 @@ function sameRecordState(
   inclusion: RecordView['inclusion'],
 ): boolean {
   return (
-    previous.title === state.title &&
     previous.selectable === state.selectable &&
     previous.status === state.status &&
     previous.publish === state.publish &&
@@ -362,7 +365,6 @@ export function recordView(
     recordId: entry.recordId,
     modelId: entry.modelId,
     modelName: entry.modelName,
-    title: state.title,
     matchCount: entry.matchCount,
     inclusion,
     selectable: state.selectable,

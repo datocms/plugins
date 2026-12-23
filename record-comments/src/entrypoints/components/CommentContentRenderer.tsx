@@ -2,13 +2,29 @@ import type { CommentSegment, Mention, UserMention } from '@ctypes/mentions';
 import { areSegmentsEqual } from '@utils/comparisonHelpers';
 import type { NavigableUserType } from '@utils/navigationHelpers';
 import { memo, useCallback, useMemo } from 'react';
-import { useNavigationContext } from '@/entrypoints/contexts/NavigationCallbacksContext';
+import {
+  type NavigationCallbacks,
+  useNavigationContext,
+} from '@/entrypoints/contexts/NavigationCallbacksContext';
 import { useProjectDataContext } from '@/entrypoints/contexts/ProjectDataContext';
+import styles from './CommentContentRenderer.module.css';
 import { MentionDisplay } from './shared/MentionDisplay';
 
 type CommentContentRendererProps = {
   segments: CommentSegment[];
 };
+
+/** The closing punctuation at the start of a text */
+const LEADING_PUNCTUATION = /^[.,;:!?)\]}…]+/;
+
+/**
+ * The punctuation right after a mention ("?" in "check the Title?"): it
+ * stays on the line of the pill, so a line never starts with it
+ */
+function getLeadingPunctuation(segment: CommentSegment | undefined): string {
+  if (segment?.type !== 'text') return '';
+  return segment.content.match(LEADING_PUNCTUATION)?.[0] ?? '';
+}
 
 function arePropsEqual(
   prev: CommentContentRendererProps,
@@ -96,13 +112,22 @@ const CommentContentRenderer = memo(function CommentContentRenderer({
       {segments.map((segment, index) => {
         if (segment.type === 'text') {
           const key = `text-${index}`;
-          return <span key={key}>{segment.content}</span>;
+          // The mention before it already shows its punctuation
+          const taken =
+            segments[index - 1]?.type === 'mention'
+              ? getLeadingPunctuation(segment).length
+              : 0;
+          return <span key={key}>{segment.content.slice(taken)}</span>;
         }
 
         const { mention } = segment;
         const mentionKey = getMentionKey(mention, index);
-        const tooltipId = getTooltipId(mention, index);
-        const clickHandler = createMentionClickHandler(mention);
+        // A field that needs no scroll to a locale only opens a CMS path:
+        // it is a link, thus a middle click opens it in a new tab
+        const to = getMentionLinkPath(mention, nav);
+        const clickHandler = to
+          ? undefined
+          : createMentionClickHandler(mention);
 
         let isClickable = true;
         let isProjectOwner = false;
@@ -115,27 +140,48 @@ const CommentContentRenderer = memo(function CommentContentRenderer({
           isClickable = !isProjectOwner;
         }
 
-        return (
+        const display = (
           <MentionDisplay
             key={mentionKey}
             mention={mention}
+            to={to}
             onClick={clickHandler}
             isClickable={isClickable}
             isProjectOwner={isProjectOwner}
-            tooltipId={tooltipId}
             projectUsers={projectUsers}
           />
+        );
+        const punctuation = getLeadingPunctuation(segments[index + 1]);
+
+        if (!punctuation) return display;
+
+        return (
+          <span key={mentionKey} className={styles.keepTogether}>
+            {display}
+            {punctuation}
+          </span>
         );
       })}
     </>
   );
 }, arePropsEqual);
 
-function getMentionIdentifier(
+/**
+ * The CMS path that a mention opens as a link. Only a field that is not
+ * localized: a localized field also scrolls the form to its locale, and the
+ * other mentions open pickers or new tabs, thus they stay actions.
+ */
+function getMentionLinkPath(
   mention: Mention,
-  index: number,
-  prefix: string,
-): string {
+  nav: NavigationCallbacks,
+): string | undefined {
+  if (mention.type !== 'field' || mention.localized) return undefined;
+  if (!nav.handleScrollToField) return undefined;
+  return nav.getFieldLinkPath?.(mention.fieldPath ?? mention.apiKey);
+}
+
+// The key of a mention: what it points to, and its place in the text
+function getMentionKey(mention: Mention, index: number): string {
   const base = (() => {
     switch (mention.type) {
       case 'user':
@@ -155,15 +201,7 @@ function getMentionIdentifier(
     }
   })();
 
-  return prefix ? `${base}-${prefix}-${index}` : `${base}-${index}`;
-}
-
-function getMentionKey(mention: Mention, index: number): string {
-  return getMentionIdentifier(mention, index, '');
-}
-
-function getTooltipId(mention: Mention, index: number): string {
-  return getMentionIdentifier(mention, index, 'tooltip');
+  return `${base}-${index}`;
 }
 
 export default CommentContentRenderer;

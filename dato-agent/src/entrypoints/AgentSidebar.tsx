@@ -3,7 +3,7 @@ import type {
   ItemType,
   RenderItemFormSidebarCtx,
 } from 'datocms-plugin-sdk';
-import { Canvas } from 'datocms-react-ui';
+import Canvas from 'datocms-react-ui/Canvas';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   FieldReferenceInput,
@@ -25,9 +25,10 @@ import {
 } from '../lib/hostContext';
 import { resolveFieldsWithinDeadline } from '../lib/hostContextDeadline';
 import { createAgentMentionHost } from '../lib/mentionHost';
-import { createSidebarNavigator } from '../lib/navigation';
+import { createSidebarNavigator, pluginSettingsPath } from '../lib/navigation';
 import { canRoleUseDatoAgent } from '../lib/permissions';
 import { usePersistedSidebarWidth } from '../lib/persistedWidth';
+import { TEXTS } from '../texts';
 import AgentFrame, { type AgentFrameProps } from './AgentFrame';
 import AgentUnavailableFrame from './AgentUnavailableFrame';
 
@@ -489,10 +490,15 @@ function AuthorizedAgentSidebar({ ctx }: Props) {
   });
 
   return (
-    <Canvas ctx={ctx} noAutoResizer>
+    <Canvas ctx={ctx} noAutoResizer texts={TEXTS}>
       <ScopeMigratingAgentFrame
         key={frameKey}
         pluginId={ctx.plugin.id}
+        onOpenPluginSettings={
+          ctx.currentRole.meta.final_permissions.can_edit_schema
+            ? () => void ctx.navigateTo(pluginSettingsPath(ctx, ctx.plugin.id))
+            : undefined
+        }
         siteId={ctx.site.id}
         siteName={ctx.site.attributes.name}
         environment={ctx.environment}
@@ -524,6 +530,9 @@ function AuthorizedAgentSidebar({ ctx }: Props) {
             siteName: ctx.site.attributes.name,
           })
         }
+        onAlert={(message) => {
+          void ctx.alert(message);
+        }}
       />
     </Canvas>
   );

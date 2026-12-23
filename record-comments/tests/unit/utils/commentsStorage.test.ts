@@ -86,6 +86,69 @@ describe('ensureCommentsModelExists', () => {
       'https://example.com',
     );
   });
+
+  it('takes the comments model from the ctx without listing the models', async () => {
+    const client = createClientMock();
+    client.fields.list.mockResolvedValue(
+      createFieldList([
+        COMMENT_FIELDS.MODEL_ID,
+        COMMENT_FIELDS.RECORD_ID,
+        COMMENT_FIELDS.CONTENT,
+      ]),
+    );
+    vi.mocked(createApiClient).mockReturnValue(client as never);
+
+    const result = await ensureCommentsModelExists({
+      currentUserAccessToken: 'token',
+      environment: 'main',
+      cmaBaseUrl: 'https://example.com',
+      itemTypes: {
+        'other-model': { id: 'other-model', attributes: { api_key: 'post' } },
+        'comments-model': {
+          id: 'comments-model',
+          attributes: { api_key: COMMENTS_MODEL_API_KEY },
+        },
+      },
+    } as never);
+
+    expect(result).toBe('comments-model');
+    expect(client.itemTypes.list).not.toHaveBeenCalled();
+    expect(client.fields.list).toHaveBeenCalledTimes(1);
+    expect(client.fields.list).toHaveBeenCalledWith('comments-model');
+  });
+
+  it('runs the full check when the model of the ctx is gone', async () => {
+    const client = createClientMock();
+    client.fields.list
+      .mockRejectedValueOnce(new Error('not found'))
+      .mockResolvedValue(
+        createFieldList([
+          COMMENT_FIELDS.MODEL_ID,
+          COMMENT_FIELDS.RECORD_ID,
+          COMMENT_FIELDS.CONTENT,
+        ]),
+      );
+    client.itemTypes.list.mockResolvedValue([
+      { id: 'new-comments-model', api_key: COMMENTS_MODEL_API_KEY },
+    ]);
+    vi.mocked(createApiClient).mockReturnValue(client as never);
+
+    const result = await ensureCommentsModelExists({
+      currentUserAccessToken: 'token',
+      environment: 'main',
+      cmaBaseUrl: 'https://example.com',
+      itemTypes: {
+        'stale-model': {
+          id: 'stale-model',
+          attributes: { api_key: COMMENTS_MODEL_API_KEY },
+        },
+      },
+    } as never);
+
+    expect(result).toBe('new-comments-model');
+    expect(client.itemTypes.list).toHaveBeenCalledTimes(1);
+    expect(client.fields.list).toHaveBeenLastCalledWith('new-comments-model');
+  });
 });
 
 describe('ensureCommentsModelExistsWithClient', () => {

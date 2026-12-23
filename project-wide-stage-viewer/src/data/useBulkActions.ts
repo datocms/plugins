@@ -1,18 +1,16 @@
 import type { Client } from '@datocms/cma-client-browser';
 import type { RenderPageCtx } from 'datocms-plugin-sdk';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type {
-  SelectionAction as BarAction,
-  SelectionActionId,
-} from '../components/types';
+import { MAX_BULK_ITEMS } from '../constants';
+import type { RecordRow } from '../lib/records';
 import {
   availableMoveDestinationIds,
   evaluateSelection,
   getMoveSelectionContext,
   potentialMoveDestinationIds,
 } from '../operations/candidates';
-import { buildBatches, executeBulkOperation } from '../operations/execute';
-import { bulkErrorMessage } from '../operations/results';
+import { executeBulkOperation } from '../operations/execute';
+import { bulkErrorMessage, selectionGoneMessage } from '../operations/results';
 import type {
   BulkOperationProgress,
   BulkOperationRequest,
@@ -22,7 +20,6 @@ import type {
   SelectionEvaluation,
   SelectionInput,
 } from '../operations/types';
-import type { RecordRow } from '../lib/records';
 import type { ModelSummary, RawItem, WorkflowStageOption } from '../types';
 import {
   confirmSelectionAction,
@@ -34,6 +31,9 @@ import {
 import { invertPageSelection, setPageSelection } from './selection';
 
 type Selection = ReadonlyMap<string, RawItem>;
+
+/** The bulk action that runs now */
+export type BusyAction = SelectionAction | 'move';
 
 /** The selected records and whether only they are listed. Owned by the page. */
 export function useSelectionState() {
@@ -84,18 +84,37 @@ function syncSelection(current: Selection, rows: readonly RecordRow[]) {
   return next;
 }
 
-function barAction(
+/** The action, when at least one selected record allows it */
+function whenEligible(
   evaluation: SelectionEvaluation,
-  onClick: () => void,
-): BarAction | undefined {
-  if (evaluation.eligibleCount === 0) return undefined;
-  return { disabledReason: evaluation.disabledReason ?? undefined, onClick };
+  run: () => Promise<void>,
+): (() => Promise<void>) | undefined {
+  return evaluation.eligibleCount > 0 ? run : undefined;
 }
 
-function progressLabel(progress: BulkOperationProgress | null) {
-  return progress
-    ? `${progress.completed} of ${progress.requested} processed; ${progress.successful} succeeded; ${progress.failed} failed`
-    : undefined;
+const PROGRESS_VERB: Record<BusyAction, string> = {
+  delete: 'Deleting',
+  publish: 'Publishing',
+  unpublish: 'Unpublishing',
+  move: 'Moving',
+};
+
+// "Publishing 200 of 452…", with the failures only when there are some. The
+// numbers have the separators of the locale of the user ("1,234"), as the
+// count of the title bar.
+function progressLabel(
+  locale: string,
+  action: BusyAction | null,
+  progress: BulkOperationProgress | null,
+) {
+  if (!action || !progress) return undefined;
+  const numbers = new Intl.NumberFormat(locale);
+  const n = (value: number) => numbers.format(value);
+  const verb = PROGRESS_VERB[action];
+  if (progress.completed === 0)
+    return `${verb} ${n(progress.requested)} records…`;
+  const failed = progress.failed > 0 ? `, ${n(progress.failed)} failed` : '';
+  return `${verb} ${n(progress.completed)} of ${n(progress.requested)}${failed}…`;
 }
 
 /**
@@ -111,7 +130,7 @@ export function useBulkActions(args: Args) {
     showingSelected,
     setShowingSelected,
   } = args.selection;
-  const [busyAction, setBusyAction] = useState<SelectionActionId | null>(null);
+  const [busyAction, setBusyAction] = useState<BusyAction | null>(null);
   const [progress, setProgress] = useState<BulkOperationProgress | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
 
@@ -163,6 +182,12 @@ export function useBulkActions(args: Args) {
     () => ({ items: selectedItems, modelsById, permissions }),
     [modelsById, permissions, selectedItems],
   );
+  // Publish applies while a selected record has something to publish, and
+  // Unpublish while one is published
+  const statuses = useMemo(
+    () => new Set(selectedItems.map((item) => item.meta.status ?? 'published')),
+    [selectedItems],
+  );
   const evaluations = useMemo(
     () => ({
       delete: evaluateSelection({ ...selectionInput, action: 'delete' }),
@@ -183,11 +208,12 @@ export function useBulkActions(args: Args) {
     [selectionInput, args.stages, permissions],
   );
 
-  function begin(action: SelectionActionId): AbortController | null {
+  // The page shows the action as running (busyAction) only once the user
+  // has confirmed it
+  function begin(): AbortController | null {
     if (controllerRef.current) return null;
     const controller = new AbortController();
     controllerRef.current = controller;
-    setBusyAction(action);
     return controller;
   }
 
@@ -223,6 +249,7 @@ export function useBulkActions(args: Args) {
     controller: AbortController,
     selection: SelectionInput,
     request: BulkOperationRequest,
+    destination: string | undefined,
   ) {
     setShowingSelected(false);
     const modelOf = new Map(
@@ -242,15 +269,14 @@ export function useBulkActions(args: Args) {
       {
         signal: controller.signal,
         batchKey,
-        // Progress and "Cancel remaining" whenever there's more than one job.
+        // Progress and "Stop" when the records take more than one job of
+        // the API, not for a few records split by model.
         onProgress:
-          buildBatches(request.itemIds, batchKey).length > 1
-            ? setProgress
-            : undefined,
+          request.itemIds.length > MAX_BULK_ITEMS ? setProgress : undefined,
       },
     );
     if (controllerRef.current !== controller) return;
-    reportBulkResult(ctx, result);
+    reportBulkResult(ctx, result, destination);
     // Keep what wasn't submitted, or was in a batch that didn't fully succeed.
     const retained = new Set(result.remainingItemIds);
     const submitted = new Set(request.itemIds);
@@ -274,24 +300,32 @@ export function useBulkActions(args: Args) {
   async function perform(
     client: Client,
     controller: AbortController,
+    action: BusyAction,
     prepare: Prepare,
+    operation: SelectionAction | 'move_to_stage',
+    destination: string | undefined,
   ) {
+    const selectedCount = selectedItems.length;
     const selection = await currentSelection(client, controller);
     if (!isActive(controller)) return;
     if (selection.items.length === 0) {
-      void ctx.alert('The selected records are no longer in this stage.');
+      void ctx.alert(
+        selectionGoneMessage(operation, selectedCount, destination),
+      );
       args.reload();
       return;
     }
     const request = await prepare(selection, client, controller.signal);
     if (!request || !isActive(controller)) return;
-    await execute(client, controller, selection, request);
+    setBusyAction(action);
+    await execute(client, controller, selection, request, destination);
   }
 
   async function run(
-    action: SelectionActionId,
+    action: BusyAction,
     prepare: Prepare,
     operation: SelectionAction | 'move_to_stage',
+    destination?: string,
   ) {
     const client = args.getClient();
     if (!client) {
@@ -300,10 +334,17 @@ export function useBulkActions(args: Args) {
       );
       return;
     }
-    const controller = begin(action);
+    const controller = begin();
     if (!controller) return;
     try {
-      await perform(client, controller, prepare);
+      await perform(
+        client,
+        controller,
+        action,
+        prepare,
+        operation,
+        destination,
+      );
     } catch (error) {
       if (isActive(controller)) {
         void ctx.alert(bulkErrorMessage(operation, error));
@@ -314,8 +355,9 @@ export function useBulkActions(args: Args) {
     }
   }
 
+  // The promise ends with the action: the button of the bar shows a spinner
   function runSelectionAction(action: SelectionAction) {
-    void run(
+    return run(
       action,
       async (selection) => {
         const evaluation = evaluateSelection({ ...selection, action });
@@ -332,8 +374,9 @@ export function useBulkActions(args: Args) {
     );
   }
 
-  function runMoveToStage() {
-    void run(
+  /** Moves the selection to the stage picked in the menu of the bar. */
+  function moveToStage(destination: WorkflowStageOption) {
+    return run(
       'move',
       async (selection, client, signal) => {
         const context = getMoveSelectionContext(selection);
@@ -346,24 +389,30 @@ export function useBulkActions(args: Args) {
         if (signal.aborted) return null;
         return prepareMoveOperation({
           ctx,
+          destination,
           stages: workflow.stages.map(({ id, name }) => ({ id, name })),
           selectionInput: selection,
-          signal,
         });
       },
       'move_to_stage',
+      destination.name,
     );
   }
 
-  const actions: Partial<Record<SelectionActionId, BarAction>> = {
-    delete: barAction(evaluations.delete, () => runSelectionAction('delete')),
-    publish: barAction(evaluations.publish, () =>
-      runSelectionAction('publish'),
+  const actions: Partial<Record<SelectionAction, () => Promise<void>>> = {
+    delete: whenEligible(evaluations.delete, () =>
+      runSelectionAction('delete'),
     ),
-    unpublish: barAction(evaluations.unpublish, () =>
-      runSelectionAction('unpublish'),
-    ),
-    move: evaluations.move ? { onClick: runMoveToStage } : undefined,
+    publish:
+      statuses.has('draft') || statuses.has('updated')
+        ? whenEligible(evaluations.publish, () => runSelectionAction('publish'))
+        : undefined,
+    unpublish:
+      statuses.has('published') || statuses.has('updated')
+        ? whenEligible(evaluations.unpublish, () =>
+            runSelectionAction('unpublish'),
+          )
+        : undefined,
   };
 
   // The selection is exactly the matching records already.
@@ -378,8 +427,14 @@ export function useBulkActions(args: Args) {
     showingSelected,
     busyAction,
     actions,
-    progressText: progressLabel(progress),
-    onCancel: progress ? () => controllerRef.current?.abort() : undefined,
+    /** Move to stage applies: the selection may go to another stage. */
+    canMove: evaluations.move,
+    /** The selection, for the stages that the move menu offers */
+    selectionInput,
+    moveToStage,
+    progressText: progressLabel(ctx.ui.locale, busyAction, progress),
+    /** Stops the jobs that did not start yet */
+    onCancel: () => controllerRef.current?.abort(),
     toggleRow: (row: RecordRow) =>
       setSelectedById((current) => {
         const next = new Map(current);

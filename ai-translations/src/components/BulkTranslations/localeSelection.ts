@@ -4,7 +4,7 @@
  * Target-locale selection rules shared by the bulk page and the
  * records-action picker modal.
  */
-import { ALL_LOCALES_VALUE } from '../../utils/translation/BulkTranslationHelpers';
+import { ALL_LOCALES_VALUE } from '@/utils/translation/BulkTranslationHelpers';
 import type { ChipOption } from './chipOption';
 
 /**

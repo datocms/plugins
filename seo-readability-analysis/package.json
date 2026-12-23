@@ -1,7 +1,7 @@
 {
   "name": "datocms-plugin-seo-readability-analysis",
   "homepage": "https://github.com/datocms/plugins/tree/master/seo-readability-analysis#readme",
-  "version": "2.2.5",
+  "version": "5.1.1",
   "description": "Run SEO/Readability analysis using YoastSEO.js on your frontend everytime you make a change to the content of a record",
   "author": "DatoCMS <support@datocms.com>",
   "license": "GPLv3",
@@ -22,21 +22,18 @@
   "private": false,
   "datoCmsPlugin": {
     "title": "SEO/Readability Analysis",
-    "previewImage": "docs/video.mp4",
+    "previewImage": "docs/preview.mp4",
     "coverImage": "docs/cover.png",
     "entryPoint": "dist/index.html"
   },
   "dependencies": {
     "@types/lodash-es": "^4.17.12",
-    "datocms-plugin-sdk": "^2.3.0",
-    "datocms-react-ui": "^2.2.7",
-    "final-form": "^5.0.0",
-    "final-form-arrays": "^4.0.1",
+    "datocms-plugin-sdk": "^3.0.0",
+    "datocms-react-ui": "^3.4.0",
     "lodash-es": "^4.17.23",
+    "lucide-react": "^1.74.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
-    "react-final-form": "^7.0.0",
-    "react-final-form-arrays": "^5.0.0",
     "yoastseo": "^3.6.0"
   },
   "scripts": {
@@ -53,9 +50,10 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.2.0",
     "buffer": "^6.0.3",
-    "esbuild": "^0.27.4",
+    "esbuild": "^0.28.1",
     "events": "^3.3.0",
     "globals": "^17.4.0",
+    "tokenizer2": "file:vendor/tokenizer2",
     "typescript": "^5.9.3",
     "url": "^0.11.4",
     "vite": "^7.3.1",
@@ -63,14 +61,16 @@
   },
   "overrides": {
     "@babel/runtime": "^7.28.6",
-    "datocms-react-ui": {
-      "react-intersection-observer": "^9.16.0",
-      "react": "$react",
-      "react-dom": "$react-dom"
+    "yoastseo": {
+      "@wordpress/i18n": "^6.0.0"
     }
   },
   "engines": {
     "node": "^20.0.0 || >=22.0.0"
   },
-  "type": "module"
+  "type": "module",
+  "allowScripts": {
+    "esbuild": true,
+    "fsevents": true
+  }
 }

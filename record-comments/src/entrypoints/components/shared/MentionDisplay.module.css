@@ -1,0 +1,5 @@
+/* An emoji of the data, in the place of the icon of a pill */
+.emoji {
+  flex: none;
+  line-height: 1;
+}

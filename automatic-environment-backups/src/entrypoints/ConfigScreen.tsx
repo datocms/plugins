@@ -1,39 +1,38 @@
 import type { RenderConfigScreenCtx } from 'datocms-plugin-sdk';
-import { Canvas } from 'datocms-react-ui';
-import { useEffect, useRef, useState } from 'react';
+import Callout from 'datocms-react-ui/Callout';
+import Canvas from 'datocms-react-ui/Canvas';
+import { Page } from 'datocms-react-ui/Page';
+import Pill from 'datocms-react-ui/Pill';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { AdvancedSettings } from '../config/AdvancedSettings';
 import {
   deriveStepStatuses,
   type SetupStepId,
   type StepStatus,
 } from '../config/deriveStepStatuses';
-import { InstallationSection } from '../config/InstallationSection';
-import { readEnabledCadences } from '../config/pluginParams';
-import { StatusBox } from '../config/StatusBox';
 import { StatusOverview } from '../config/StatusOverview';
 import { StepConnect } from '../config/StepConnect';
 import { StepDeploy } from '../config/StepDeploy';
 import { StepSchedule } from '../config/StepSchedule';
 import { StepSecret } from '../config/StepSecret';
-import { StepSection } from '../config/StepSection';
-import { StepTimeline } from '../config/StepTimeline';
 import { useBackupsConfig } from '../config/useBackupsConfig';
-import { getCadenceLabel } from '../utils/backupSchedule';
-import styles from './ConfigScreen.module.css';
 
 type CurrentFocus = {
   step: SetupStepId | null;
   status: StepStatus | null;
 };
 
+const STATUS_PILLS: Partial<Record<StepStatus, ReactNode>> = {
+  ok: <Pill tone="success">Done</Pill>,
+  error: <Pill tone="danger">Failed</Pill>,
+};
+
 /** Four-step setup wizard plus the operational backup status. */
 export default function ConfigScreen({ ctx }: { ctx: RenderConfigScreenCtx }) {
   const config = useBackupsConfig(ctx);
-  const { params } = config;
-  const statuses = deriveStepStatuses(params);
+  const statuses = deriveStepStatuses(config.params);
   const { currentStep } = statuses;
   const currentStatus = currentStep ? statuses[currentStep] : null;
-  const isSetupComplete = currentStep === null;
 
   // Automatically focus only the active step. The Set remains multi-open so a
   // user can reopen completed steps without collapsing the active one or
@@ -41,12 +40,10 @@ export default function ConfigScreen({ ctx }: { ctx: RenderConfigScreenCtx }) {
   const [openSteps, setOpenSteps] = useState<Set<SetupStepId>>(
     () => new Set(currentStep ? [currentStep] : []),
   );
-  const [isInstallationExpanded, setIsInstallationExpanded] = useState(false);
   const previousFocusRef = useRef<CurrentFocus>({
     step: currentStep,
     status: currentStatus,
   });
-  const previousSetupCompleteRef = useRef(isSetupComplete);
 
   useEffect(() => {
     const previous = previousFocusRef.current;
@@ -57,15 +54,6 @@ export default function ConfigScreen({ ctx }: { ctx: RenderConfigScreenCtx }) {
     previousFocusRef.current = { step: currentStep, status: currentStatus };
     setOpenSteps(new Set<SetupStepId>(currentStep ? [currentStep] : []));
   }, [currentStatus, currentStep]);
-
-  useEffect(() => {
-    const wasSetupComplete = previousSetupCompleteRef.current;
-    previousSetupCompleteRef.current = isSetupComplete;
-
-    if (!wasSetupComplete && isSetupComplete) {
-      setIsInstallationExpanded(false);
-    }
-  }, [isSetupComplete]);
 
   const toggleStep = (step: SetupStepId) => {
     setOpenSteps((previous) => {
@@ -79,101 +67,52 @@ export default function ConfigScreen({ ctx }: { ctx: RenderConfigScreenCtx }) {
     });
   };
 
-  const enabledCadences = readEnabledCadences(params);
-  const scheduleSummary = enabledCadences.map(getCadenceLabel).join(', ');
+  // A step not reached yet stays closed: its chevron is disabled.
+  const sectionOf = (step: SetupStepId) =>
+    statuses[step] === 'disabled'
+      ? {
+          status: <Pill tooltip="Finish the steps above first.">Locked</Pill>,
+          collapse: { open: false },
+        }
+      : {
+          status: STATUS_PILLS[statuses[step]],
+          collapse: {
+            open: openSteps.has(step),
+            onToggle: () => toggleStep(step),
+          },
+        };
 
-  const setupFlow = (
-    <>
-      {!config.canEdit && (
-        <StatusBox
-          variant="neutral"
-          style={{ marginBottom: 'var(--spacing-l)' }}
-        >
-          You can review this setup, but your role cannot change plugin
-          settings.
-        </StatusBox>
-      )}
-
-      <StepTimeline statuses={statuses} />
-
-      <StepSection
-        stepNumber={1}
-        title="Create a secret"
-        description="Generate the shared secret used by this plugin and the backup service."
-        status={statuses.secret}
-        isExpanded={openSteps.has('secret')}
-        onToggle={() => toggleStep('secret')}
-        summary="Secret saved."
-      >
-        <StepSecret config={config} />
-      </StepSection>
-
-      <StepSection
-        stepNumber={2}
-        title="Deploy the backup service"
-        description="Add the required environment variables, deploy the service, and save its public URL."
-        status={statuses.deploy}
-        isExpanded={openSteps.has('deploy')}
-        onToggle={() => toggleStep('deploy')}
-        summary={config.savedUrl || 'Deployment URL saved.'}
-      >
-        <StepDeploy config={config} />
-      </StepSection>
-
-      <StepSection
-        stepNumber={3}
-        title="Test the connection"
-        description="Verify that the deployed service is reachable and uses the same shared secret."
-        status={statuses.connect}
-        isExpanded={openSteps.has('connect')}
-        onToggle={() => toggleStep('connect')}
-        summary="Connection verified."
-      >
-        <StepConnect config={config} />
-      </StepSection>
-
-      <StepSection
-        stepNumber={4}
-        title="Choose a backup schedule"
-        description="Select which automatic backup environments the service should maintain."
-        status={statuses.schedule}
-        isExpanded={openSteps.has('schedule')}
-        onToggle={() => toggleStep('schedule')}
-        summary={scheduleSummary}
-      >
-        <StepSchedule
-          config={config}
-          onFinish={() => setIsInstallationExpanded(false)}
-        />
-      </StepSection>
-    </>
-  );
-
+  // The host gives the frame its width and its padding, and draws the
+  // "Plugin settings" title above it: the introduction starts the frame, with
+  // no Page around it, and each step is a section under it
   return (
     <Canvas ctx={ctx}>
-      <main className={styles.wrapper}>
-        {isSetupComplete ? (
-          <InstallationSection
-            isOpen={isInstallationExpanded}
-            onOpenChange={setIsInstallationExpanded}
-          >
-            {setupFlow}
-          </InstallationSection>
-        ) : (
-          setupFlow
-        )}
-
-        <StatusOverview
-          config={config}
-          isConfiguredAndReady={isSetupComplete}
-        />
-
-        <AdvancedSettings
-          canEdit={config.canEdit}
-          debugEnabled={config.debugEnabled}
-          onToggleDebug={config.saveDebug}
-        />
-      </main>
+      {!config.canEdit && (
+        <Callout>Your role can view this setup but can't change it.</Callout>
+      )}
+      <Page.Section>
+        <Page.SectionDescription>
+          A service on Vercel, Netlify or Cloudflare runs the backups on a
+          schedule. Set it up in four steps.
+        </Page.SectionDescription>
+      </Page.Section>
+      <StepSecret config={config} section={sectionOf('secret')} />
+      <StepDeploy config={config} section={sectionOf('deploy')} />
+      <StepConnect config={config} section={sectionOf('connect')} />
+      <StepSchedule
+        config={config}
+        section={sectionOf('schedule')}
+        onFinish={() => setOpenSteps(new Set())}
+      />
+      <StatusOverview
+        config={config}
+        isConfiguredAndReady={currentStep === null}
+      />
+      <AdvancedSettings
+        canEdit={config.canEdit}
+        debugEnabled={config.debugEnabled}
+        onToggleDebug={config.saveDebug}
+      />
     </Canvas>
   );
 }
