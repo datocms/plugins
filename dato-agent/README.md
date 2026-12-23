@@ -9,7 +9,7 @@ Work with DatoCMS in plain words. Ask Dato Agent to find records, explain how yo
 - **Changes wait for you:** every write shows what it will do, in which project and environment, before you approve it.
 - **In every record:** a sidebar chat that knows the record you're editing and points you to its fields.
 - **Your role, your limits:** the agent can never do more than your DatoCMS role allows, and admins can make it read-only.
-- **Bring your own model:** OpenAI or Anthropic, with the model and reasoning effort you pick.
+- **Bring your own model:** OpenAI, Anthropic, or any model with tool use through Vercel AI Gateway or OpenRouter.
 
 ## Before you use it
 
@@ -20,12 +20,24 @@ For now, use it on a sandbox environment or a test project, never on production 
 ## Installation
 
 1. Install the plugin from the marketplace and grant it the **currentUserAccessToken** permission. The plugin uses it to list the project's roles in its settings and to look up the records, assets and models you mention in a message.
-2. In the plugin settings, pick a **Provider** (OpenAI, Anthropic or a [custom endpoint](#custom-anthropic-compatible-endpoints)), paste an **API key** and choose a **Model** from the list the provider returns. **Reasoning effort** trades speed for care, and **Fast mode** appears for the models that offer it.
+2. In the plugin settings, pick a **Provider** (OpenAI, Anthropic, [Vercel AI Gateway or OpenRouter](#vercel-ai-gateway-and-openrouter), or a [custom endpoint](#custom-anthropic-compatible-endpoints)), paste an **API key** and choose a **Model** from the list the provider returns. **Reasoning effort** trades speed for care, and **Fast mode** appears for the models that offer it.
 3. Click **Save**.
 
 ![The Plugin settings section: OpenAI as provider, a masked API key, the gpt-6.1-sol model, High reasoning effort and Fast mode, which isn't available for that model](docs/plugin-settings.png)
 
 The API key is shared by the whole project and sent from each user's browser straight to the provider, unless you turn on the CORS proxy for a custom endpoint. Only users who can edit the schema can change these settings.
+
+### Vercel AI Gateway and OpenRouter
+
+Both give you models from many providers with one key, billed to your account there:
+
+1. Pick **Vercel AI Gateway** or **OpenRouter** as the **Provider** and paste an **API key** ([Vercel](https://vercel.com/docs/ai-gateway/authentication-and-byok/api-keys), [OpenRouter](https://openrouter.ai/settings/keys)). Give the key a spending limit if you can: it's used by the browser of everyone who uses the agent.
+2. Choose a **Model**. The recommended ones come first, and you can search the others. Only models that can use tools are listed.
+3. Click **Test connection**, then **Save**. The test sends a few short requests, without project data. Change the key or the model, and it must pass again.
+
+Your messages and project content go to the gateway and to the provider of the model. How they handle your data depends on your account there and on the model. Each gateway keeps its own key, which is never sent to another provider.
+
+As with custom endpoints, file attachments and Fast mode aren't available, and you can't choose the reasoning effort.
 
 ### Custom Anthropic-compatible endpoints
 

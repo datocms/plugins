@@ -40,9 +40,11 @@ const acknowledge = () => ({ presented: true });
  * script the model proposes, until the turn ends. Usage goes to the spend ledger.
  */
 export async function runTask(options: RunTaskOptions): Promise<TaskRun> {
-  assertUnderCap(
-    options.config.provider === 'anthropic' ? 'anthropic' : 'openai',
-  );
+  const { provider } = options.config;
+  // The ledger doesn't cover gateways: their keys need a cap of their own.
+  if (provider === 'anthropic' || provider === 'openai') {
+    assertUnderCap(provider);
+  }
   const tap = installProviderTap(options.rewrite);
   const approvals: AgentApprovalRequest[] = [];
   let text = '';

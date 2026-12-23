@@ -4,6 +4,7 @@ import {
   REASONING_EFFORTS,
   type ReasoningEffort,
 } from './config';
+import { formatTokenCount } from './formatTokenCount';
 
 const OPENAI_MODELS_ENDPOINT = 'https://api.openai.com/v1/models';
 const ANTHROPIC_MODELS_ENDPOINT = 'https://api.anthropic.com/v1/models';
@@ -130,7 +131,7 @@ export function providerModelSupportsFastMode(
       return /^(?:claude-opus-5|claude-opus-4-8)(?:-\d{8}|-\d{4}-\d{2}-\d{2})?$/.test(
         normalizedModelId,
       );
-    case 'anthropic-compatible':
+    default:
       return false;
   }
 }
@@ -428,8 +429,9 @@ export async function listProviderModels(
       return listOpenAiProviderModels(apiKey, signal, fetchModels);
     case 'anthropic':
       return listAnthropicProviderModels(apiKey, signal, fetchModels);
-    case 'anthropic-compatible':
-      // `/v1/models` is optional for gateways: the model ID is typed instead.
+    default:
+      // Gateways list their models without a key (`listGatewayModels`), and the
+      // model ID of a custom endpoint is typed.
       return [];
   }
 }
@@ -446,14 +448,6 @@ export function preferredProviderModel(
   }
 
   return models.find((model) => model.id === DEFAULT_MODEL) ?? models[0];
-}
-
-/** Compact token count for labels: 1000000 → "1M", 128000 → "128K". */
-export function formatTokenCount(tokens: number): string {
-  if (tokens >= 1_000_000 && tokens % 100_000 === 0)
-    return `${tokens / 1_000_000}M`;
-  if (tokens >= 1_000 && tokens % 1_000 === 0) return `${tokens / 1_000}K`;
-  return tokens.toLocaleString('en');
 }
 
 /** Model selector label with the limits developers rarely know offhand. */

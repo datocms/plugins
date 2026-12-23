@@ -373,6 +373,8 @@ describe('ConfigScreen', () => {
     expect(await menuOptions(combobox('Provider'))).toEqual([
       'OpenAI',
       'Anthropic',
+      'Vercel AI Gateway',
+      'OpenRouter',
       'Anthropic-compatible endpoint',
     ]);
   });
@@ -440,6 +442,83 @@ describe('ConfigScreen', () => {
         }),
       ),
     );
+    vi.unstubAllGlobals();
+  });
+
+  it('sets up a gateway: loads its models, tests, and saves its own key', async () => {
+    const requests: Array<{ url: string; key: string | null }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const headers = new Headers(init?.headers);
+        requests.push({ url, key: headers.get('authorization') });
+        return url.endsWith('/v1/models')
+          ? Response.json({
+              data: [
+                {
+                  id: 'vendor/other',
+                  name: 'Other',
+                  supported_parameters: ['tools'],
+                },
+                {
+                  id: 'anthropic/claude-sonnet-5.6',
+                  name: 'Claude Sonnet 5.6',
+                  supported_parameters: ['tools'],
+                },
+              ],
+            })
+          : mockGatewayResponse(headers, JSON.parse(String(init?.body)));
+      }),
+    );
+    const { ctx, updatePluginParameters } = createCtx();
+    render(<ConfigScreen ctx={ctx} />);
+    await finishModelDiscovery();
+    await pickOption(combobox('Provider'), 'OpenRouter');
+    vi.useRealTimers();
+
+    // The key of the other provider isn't carried over
+    expect(screen.getByLabelText('API key*')).toHaveValue('');
+    // The recommended model is the default
+    await screen.findByText('Claude Sonnet 5.6');
+    fireEvent.change(screen.getByLabelText('API key*'), {
+      target: { value: 'gateway-key' },
+    });
+    expect(saveButton('Model provider')).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+    await screen.findByText('Connection test passed');
+    fireEvent.click(saveButton('Model provider'));
+    await vi.waitFor(() =>
+      expect(updatePluginParameters).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: 'openrouter',
+          openAiApiKey: 'sk-project',
+          gateways: {
+            vercel: { apiKey: '', model: '', capabilities: null },
+            openrouter: {
+              apiKey: 'gateway-key',
+              model: 'anthropic/claude-sonnet-5.6',
+              capabilities: {
+                maxOutputTokens: 64_000,
+                reasoning: true,
+                promptCaching: true,
+              },
+            },
+          },
+        }),
+      ),
+    );
+    expect(
+      requests.every(({ url, key }) =>
+        url.endsWith('/v1/models')
+          ? key === null
+          : url === 'https://openrouter.ai/api/v1/messages' &&
+            key === 'Bearer gateway-key',
+      ),
+    ).toBe(true);
     vi.unstubAllGlobals();
   });
 

@@ -15,8 +15,9 @@ import {
 import {
   type AgentConfig,
   activeApiKey,
+  activeEndpoint,
   activeModel,
-  customEndpoint,
+  usesEndpoint,
 } from './config';
 
 export const MAX_CHANGE_SUMMARY_SOURCE_CHARACTERS = 100_000;
@@ -130,7 +131,7 @@ function endpointClient(
   config: AgentConfig,
   apiKey: string,
 ): ChangeSummaryAnthropicClient | undefined {
-  const endpoint = customEndpoint(config);
+  const endpoint = activeEndpoint(config);
   if (!endpoint) {
     return undefined;
   }
@@ -302,8 +303,8 @@ async function generateAnthropicSummary(
   model: string,
   signal: AbortSignal,
 ): Promise<string> {
-  const endpoint = customEndpoint(options.config);
-  if (options.config.provider === 'anthropic-compatible' && !endpoint) {
+  const endpoint = activeEndpoint(options.config);
+  if (usesEndpoint(options.config.provider) && !endpoint) {
     throw new ChangeSummaryError('invalid_configuration');
   }
   const client =

@@ -83,24 +83,33 @@ const DIRECT_HEADERS = [
   'x-api-key',
   'anthropic-version',
 ];
+/** Hosts whose CORS rules leave `anthropic-version` out. They don't need it. */
+const HOSTS_WITHOUT_VERSION_HEADER = new Set(['openrouter.ai']);
 /** The only headers that the CORS proxy lets a browser send. */
 const PROXIED_HEADERS = ['authorization', 'content-type'];
 
 class EndpointRedirectError extends Error {}
 
+/** The headers that a browser may send to the endpoint. */
+function allowedHeaders(
+  source: HeadersInit | undefined,
+  target: string,
+  useCorsProxy: boolean,
+): Headers {
+  const names = new Set(useCorsProxy ? PROXIED_HEADERS : DIRECT_HEADERS);
+  if (HOSTS_WITHOUT_VERSION_HEADER.has(new URL(target).hostname)) {
+    names.delete('anthropic-version');
+  }
+  return new Headers(
+    [...new Headers(source)].filter(([name]) => names.has(name)),
+  );
+}
+
 /** A `fetch` for the SDK that sends few headers and never follows redirects. */
 function endpointFetch(useCorsProxy: boolean): typeof fetch {
   return async (input, init) => {
-    const source = new Headers(init?.headers);
-    const headers = new Headers();
-    for (const name of useCorsProxy ? PROXIED_HEADERS : DIRECT_HEADERS) {
-      const value = source.get(name);
-      if (value !== null) {
-        headers.set(name, value);
-      }
-    }
-
     const target = input instanceof Request ? input.url : String(input);
+    const headers = allowedHeaders(init?.headers, target, useCorsProxy);
     const response = await fetch(
       useCorsProxy
         ? `${CORS_PROXY_URL}?url=${encodeURIComponent(target)}`
@@ -277,6 +286,9 @@ function describeAnswer(
   }
   if (cause.status === 401 || cause.status === 403) {
     return `The endpoint refused the API key${status}: ${detail}`;
+  }
+  if (cause.status === 402) {
+    return `The account has no credit left, or not enough for this request${status}: ${detail}`;
   }
   return cause.status === 404
     ? `Nothing found at this URL, or no such model${status}: ${detail}`

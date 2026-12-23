@@ -11,6 +11,7 @@ Neither one runs in `npm test`, and neither one gates commits, pushes or release
 
 1. Put the provider test keys in the monorepo's root `.env`:
    `ANTHROPIC_PLUGIN_TESTING_KEY=…` and `OPENAI_PLUGIN_TESTING_KEY=…`. Give each key a spend cap in the provider's console.
+   For the gateway tests, add `VERCEL_PLUGIN_TESTING_KEY=…` or `OPENROUTER_PLUGIN_TESTING_KEY=…`. Each one runs only when its key is set. The spend ledger doesn't cover gateways.
 2. Put the seed project in `e2e/.env.local` (git-ignored): `E2E_PROJECT_ID`, and `E2E_CMA_TOKEN` (a full-access API token of that project).
 3. Run `npm run e2e:seed` to create the schema the tests expect. It only adds what is missing.
 4. Run `npm run e2e:login`. In the browser window:

@@ -33,14 +33,17 @@ import {
   activeModel,
   activeModelMaxOutputTokens,
   activeReasoningEffort,
+  endpointCapabilities,
   normalizeConfig,
   type ReasoningEffort,
   serializeConfig,
+  usesEndpoint,
   withActiveApiKey,
   withActiveFastMode,
   withActiveModel,
   withActiveReasoningEffort,
 } from '../lib/config';
+import { GATEWAYS, isGatewayProvider } from '../lib/gateways';
 import { ACCOUNT_ROLE_ID } from '../lib/permissions';
 import {
   listProviderModels,
@@ -50,9 +53,9 @@ import {
   providerModelSupportsFastMode,
 } from '../lib/providerModels';
 import { TEXTS } from '../texts';
-import CustomEndpointFields, {
-  customEndpointFieldsError,
-} from './CustomEndpointFields';
+import { endpointFieldsError } from './ConnectionTest';
+import CustomEndpointFields from './CustomEndpointFields';
+import GatewayFields from './GatewayFields';
 
 type Props = {
   ctx: RenderConfigScreenCtx;
@@ -132,6 +135,7 @@ const PROVIDER_DETAILS: Record<
       to: 'https://console.anthropic.com/settings/keys',
     },
   },
+  ...GATEWAYS,
   'anthropic-compatible': {
     name: 'Anthropic-compatible endpoint',
     apiKeyPlaceholder: '',
@@ -205,7 +209,7 @@ function configFingerprint(config: AgentConfig): string {
 }
 
 function providerConfigurationFingerprint(config: AgentConfig): string {
-  if (config.provider === 'anthropic-compatible') {
+  if (usesEndpoint(config.provider)) {
     return groupFingerprint(config, 'provider');
   }
   return JSON.stringify(
@@ -445,6 +449,7 @@ const SETTINGS_GROUP_KEYS: Record<
     'anthropicModelMaxOutputTokens',
     'anthropicReasoningEffort',
     'anthropicFastMode',
+    'gateways',
     'customEndpointUrl',
     'customEndpointApiKey',
     'customEndpointAuthHeader',
@@ -629,12 +634,10 @@ function configurationValidationError(
   config: AgentConfig,
   discovery: ModelDiscoveryState,
 ): string | undefined {
-  if (config.provider === 'anthropic-compatible') {
+  if (usesEndpoint(config.provider)) {
     return (
-      customEndpointFieldsError(config) ??
-      (config.customEndpointCapabilities
-        ? undefined
-        : ENDPOINT_NOT_TESTED_REASON)
+      endpointFieldsError(config) ??
+      (endpointCapabilities(config) ? undefined : ENDPOINT_NOT_TESTED_REASON)
     );
   }
 
@@ -993,18 +996,28 @@ function ProviderConfigurationFields({
     </FieldWrapper>
   );
 
-  if (config.provider === 'anthropic-compatible') {
+  if (usesEndpoint(config.provider)) {
+    const fieldsProps = {
+      attempted: attemptedSave,
+      canEdit: canEditSchema,
+      config,
+      saving,
+      setAttempted: setAttemptedSave,
+      setConfig,
+    };
     return (
       <>
         {providerField}
-        <CustomEndpointFields
-          attempted={attemptedSave}
-          canEdit={canEditSchema}
-          config={config}
-          saving={saving}
-          setAttempted={setAttemptedSave}
-          setConfig={setConfig}
-        />
+        {isGatewayProvider(config.provider) ? (
+          // The key resets the fields and the test for another gateway
+          <GatewayFields
+            key={config.provider}
+            provider={config.provider}
+            {...fieldsProps}
+          />
+        ) : (
+          <CustomEndpointFields {...fieldsProps} />
+        )}
       </>
     );
   }
@@ -1274,11 +1287,11 @@ export default function ConfigScreen({ ctx }: Props) {
     ctx.currentRole.meta.final_permissions.can_manage_users;
   const apiKey = activeApiKey(config);
   const model = activeModel(config);
-  const isCustomEndpoint = config.provider === 'anthropic-compatible';
+  const isEndpoint = usesEndpoint(config.provider);
   const modelDiscovery = useProviderModels(
     config.provider,
-    // The model of a custom endpoint is typed: there is no list to load
-    isCustomEndpoint ? '' : apiKey,
+    // Gateways load their own list, and the model of a custom endpoint is typed
+    isEndpoint ? '' : apiKey,
     modelRetryAttempt,
   );
   const roleDiscovery = useProjectRoles(
@@ -1405,7 +1418,7 @@ export default function ConfigScreen({ ctx }: Props) {
     // A failed load keeps the select open to its Retry
     (!modelDiscovery.loaded && !modelDiscovery.error);
   const waitingForModelDiscovery =
-    !isCustomEndpoint &&
+    !isEndpoint &&
     providerConfigurationFingerprint(config) !==
       providerConfigurationFingerprint(savedConfig) &&
     (modelDiscovery.loading ||
@@ -1419,9 +1432,9 @@ export default function ConfigScreen({ ctx }: Props) {
     }
     if (
       group === 'provider' &&
-      isCustomEndpoint &&
+      isEndpoint &&
       isDirty(group) &&
-      !config.customEndpointCapabilities
+      !endpointCapabilities(config)
     ) {
       return ENDPOINT_NOT_TESTED_REASON;
     }
