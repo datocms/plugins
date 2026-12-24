@@ -1,5 +1,6 @@
 # Changelog
 
+- 5.2.1: Fixed the settings page scrolling back to the top in Chrome when you open a select in **Locale regional mappings**.
 - 5.2.0:
   - **DeepL locale mappings:** the settings show which DeepL language each project locale is translated into, and let you pick a regional variant. A region that DeepL doesn't have, such as `en-AU`, starts on the closest variant, with a warning until you save it.
   - **DeepL style rules:** pick a style rule list from your DeepL account for each project locale. A list that was deleted or doesn't fit its locale blocks **Save**, and stops whole-record and bulk translations before they start.
