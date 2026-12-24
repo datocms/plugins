@@ -15,3 +15,12 @@ html,
 body {
   height: auto;
 }
+
+/*
+ * react-select puts the hidden input of a select without search 100px to the
+ * left, which is outside the frame. When it gets the focus, Chrome then
+ * scrolls the DatoCMS page back to the top.
+ */
+.SelectInput__value-container > input[aria-readonly='true'] {
+  left: 0;
+}
