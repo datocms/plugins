@@ -1,0 +1,13 @@
+/* Cuts a long prefix at its start, so the part next to the slug stays visible */
+.prefix {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  cursor: text;
+}
+
+.regenerate {
+  margin-right: 4px;
+}

@@ -1,0 +1,4 @@
+/* The kit draws the "add" line of a table (z-index 3) over an open menu */
+.replacements :global(.TableList__cell):focus-within {
+  z-index: 5;
+}
