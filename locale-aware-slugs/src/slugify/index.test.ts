@@ -133,6 +133,17 @@ describe('slugify', () => {
     expect(slugify('$ 5', { locale: 'en', customReplacements })).toBe('usd-5');
   });
 
+  it.each([...'!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~', 'Wi-Fi'])(
+    'accepts %s in a custom replacement',
+    (find) => {
+      const customReplacements = [{ find, replaceWith: 'ok' }];
+
+      expect(slugify(`a ${find} b`, { locale: 'en', customReplacements })).toBe(
+        'a-ok-b',
+      );
+    },
+  );
+
   it('converts the letters of custom replacements', () => {
     const customReplacements = [{ find: 'str.', replaceWith: 'Straße' }];
 

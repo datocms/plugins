@@ -32,7 +32,7 @@ const latinLetters = /\p{Script=Latin}/gu;
 const otherLetters = /(?![\p{Script=Latin}\p{Script=Common}])\p{L}/gu;
 
 const escapeRegExp = (text: string) =>
-  text.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&');
+  text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 
 const normalize = (text: string) => text.normalize('NFC').toLowerCase();
 

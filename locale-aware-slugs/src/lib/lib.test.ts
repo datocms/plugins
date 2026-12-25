@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { locateField } from './fieldLocation';
 import { generateSlug } from './generateSlug';
 import { isNonLatinAllowed, isNonLatinLocale } from './slugFormat';
@@ -73,6 +73,20 @@ describe('generateSlug', () => {
         validators: webpageSlug,
       }),
     ).toBe('');
+  });
+
+  it('gives an empty slug when something goes wrong', () => {
+    const consoleError = vi.spyOn(console, 'error').mockReturnValue();
+    const options = {
+      title: 'Title',
+      validators: {},
+      shouldKeepNonLatin: false,
+      customReplacements: [],
+    };
+
+    expect(generateSlug({ ...options, locale: 'not a locale' })).toBe('');
+    expect(consoleError).toHaveBeenCalledOnce();
+    consoleError.mockRestore();
   });
 
   it('limits a replacement to its languages', () => {

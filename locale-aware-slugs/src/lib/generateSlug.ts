@@ -14,7 +14,7 @@ type GenerateSlugOptions = {
  * Makes a slug that the field accepts. If a slug in the original script would
  * be rejected, falls back to romanization, and to an empty slug after that.
  */
-export const generateSlug = ({
+const makeSlug = ({
   title,
   locale,
   validators,
@@ -37,4 +37,17 @@ export const generateSlug = ({
   }
 
   return slugify(title, options);
+};
+
+/**
+ * Same as `makeSlug`, but an unexpected error gives an empty slug: the field
+ * stays usable and asks the editor to type one.
+ */
+export const generateSlug = (options: GenerateSlugOptions): string => {
+  try {
+    return makeSlug(options);
+  } catch (error) {
+    console.error('Locale-aware slugs: could not make a slug', error);
+    return '';
+  }
 };
