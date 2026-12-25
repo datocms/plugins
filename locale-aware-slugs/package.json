@@ -1,0 +1,52 @@
+{
+  "name": "datocms-plugin-locale-aware-slugs",
+  "homepage": "https://github.com/datocms/plugins/tree/master/locale-aware-slugs#readme",
+  "version": "0.0.1",
+  "author": "DatoCMS <support@datocms.com>",
+  "license": "MIT",
+  "description": "A slug field editor that follows the spelling conventions of each language (public alpha)",
+  "keywords": [
+    "datocms",
+    "datocms-plugin",
+    "slug",
+    "transliteration",
+    "i18n"
+  ],
+  "type": "module",
+  "datoCmsPlugin": {
+    "title": "Locale-aware slugs (Alpha)",
+    "coverImage": "docs/cover-1200x800.png",
+    "previewImage": "docs/preview.mp4",
+    "entryPoint": "dist/index.html",
+    "permissions": []
+  },
+  "files": [
+    "dist",
+    "docs"
+  ],
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "prepublishOnly": "npm run lint && npm run test && npm run build",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check src vite.config.ts",
+    "lint:fix": "biome check --write src vite.config.ts"
+  },
+  "dependencies": {
+    "datocms-plugin-sdk": "^3.0.0",
+    "datocms-react-ui": "^3.4.0",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.4.10",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.2.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.1",
+    "vitest": "^4.1.11"
+  }
+}

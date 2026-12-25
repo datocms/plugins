@@ -1,0 +1,13 @@
+{
+  "name": "slugify-benchmark",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node run.ts" },
+  "dependencies": {
+    "@sindresorhus/slugify": "4.0.1",
+    "limax": "4.2.3",
+    "slugify": "1.6.6",
+    "speakingurl": "14.0.1",
+    "transliteration": "2.7.0"
+  }
+}
