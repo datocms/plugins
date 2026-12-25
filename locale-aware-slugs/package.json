@@ -1,10 +1,10 @@
 {
   "name": "datocms-plugin-locale-aware-slugs",
   "homepage": "https://github.com/datocms/plugins/tree/master/locale-aware-slugs#readme",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.0.1",
   "author": "DatoCMS <support@datocms.com>",
-  "description": "A slug field editor that follows the spelling conventions of each language",
+  "license": "MIT",
+  "description": "A slug field editor that follows the spelling conventions of each language (public alpha)",
   "keywords": [
     "datocms",
     "datocms-plugin",
@@ -14,8 +14,8 @@
   ],
   "type": "module",
   "datoCmsPlugin": {
-    "title": "Locale-aware slugs",
-    "coverImage": "docs/cover.png",
+    "title": "Locale-aware slugs (Alpha)",
+    "coverImage": "docs/cover-1200x800.png",
     "previewImage": "docs/preview.mp4",
     "entryPoint": "dist/index.html",
     "permissions": []
