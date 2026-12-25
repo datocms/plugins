@@ -70,6 +70,9 @@ describe('slugify', () => {
     ['de', '3,5 Millionen', '3-5-millionen'],
     ['de', 'Am 24.12.2026', 'am-24-12-2026'],
     ['de-CH', '1’000 Tipps', '1000-tipps'],
+    ['fr', '1 000 trucs', '1-000-trucs'],
+    ['fr', '1\u202f000 trucs', '1-000-trucs'],
+    ['sv', '1\u00a0000 tips', '1-000-tips'],
     // Nothing to work with
     ['en', '', ''],
     ['en', '!!!', ''],

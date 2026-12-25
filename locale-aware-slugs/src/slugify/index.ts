@@ -70,13 +70,16 @@ const ampersandRules = (locale: string): Rule[] => {
   return word ? [['(?<=\\s)&(?=\\s)', word]] : [];
 };
 
-/** Joins thousands (1.000 → 1000) but not the locale's decimals (3,5 → 3-5). */
+/**
+ * Joins thousands (1.000 → 1000) but not the locale's decimals (3,5 → 3-5).
+ * Spaces stay hyphens (1 000 → 1-000): they can also separate two numbers.
+ */
 const thousandsRule = (locale: string): Rule => {
   const isSupported = Intl.NumberFormat.supportedLocalesOf(locale).length > 0;
   const decimal = new Intl.NumberFormat(isSupported ? locale : 'en')
     .formatToParts(1.5)
     .find(({ type }) => type === 'decimal')?.value;
-  const separators = ['.', ',', "'", '’', '\u00a0', '\u202f']
+  const separators = ['.', ',', "'", '’']
     .filter((separator) => separator !== decimal)
     .join('');
 
