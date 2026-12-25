@@ -28,6 +28,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "prepublishOnly": "npm run lint && npm run test && npm run build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "biome check src vite.config.ts",
