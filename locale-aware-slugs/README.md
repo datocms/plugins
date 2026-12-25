@@ -52,7 +52,7 @@ These slugs are often percent-encoded in URLs, so your website may have to decod
 
 ### Custom replacements
 
-For the whole project, in the plugin settings. Use them for names and terms, such as `C++` → `cpp`. They run before all the other rules, and can be limited to some languages.
+For the whole project, in the plugin settings. Use your own spelling for names and terms, such as `Müller` → `muller` instead of the German `mueller`. These override the built-in language rules, and can be limited to some languages.
 
 ## Good to know
 

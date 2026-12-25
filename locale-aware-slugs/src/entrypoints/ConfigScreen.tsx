@@ -116,7 +116,7 @@ export default function ConfigScreen({ ctx }: Props) {
       >
         <FieldWrapper
           label="Custom replacements"
-          hint="Applied before each language’s rules, for names and terms such as C++ → cpp. Case is ignored."
+          hint="Use your own spelling for names and terms, such as Müller → muller. These override the built-in language rules. Case is ignored."
         >
           <div className={s.replacements}>
             <TableList<LocalizedReplacement>
