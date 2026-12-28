@@ -31,6 +31,8 @@ export type AssetDownloadOptions = {
   /** The upload's MD5, checked when present. */
   md5?: string | null;
   onRetry?: (attempt: number) => void;
+  /** The bytes of the file received so far; a retry starts over. */
+  onBytes?: (receivedBytes: number) => void;
 };
 
 /**
@@ -58,7 +60,7 @@ function waitForRetry(delayMs: number, signal?: AbortSignal): Promise<void> {
     const onAbort = () => {
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
-      reject(new DOMException('Asset export cancelled', 'AbortError'));
+      reject(new DOMException('Export cancelled.', 'AbortError'));
     };
     const timer = setTimeout(() => {
       signal?.removeEventListener('abort', onAbort);
@@ -93,6 +95,7 @@ async function writeAssetBody(
       receivedBytes += value.byteLength;
       hash?.update(value);
       await writer.write(value);
+      options.onBytes?.(receivedBytes);
     }
     throwIfAborted(options.signal);
     if (
@@ -233,13 +236,14 @@ export async function downloadAsset(
   workspace: ExportWorkspace,
   name: string,
   signal?: AbortSignal,
+  onBytes?: (receivedBytes: number) => void,
 ): Promise<{ file: File; streamingCopy: boolean }> {
   try {
     const file = await downloadAssetFile(
       originalFileUrl(asset.url),
       workspace,
       name,
-      { signal, expectedBytes: asset.size, md5: asset.md5 },
+      { signal, expectedBytes: asset.size, md5: asset.md5, onBytes },
     );
     return { file, streamingCopy: false };
   } catch (error) {
@@ -258,7 +262,10 @@ export async function downloadAsset(
       `${blocked}, and the video has no streaming copy to export instead. ${unblock}`,
     );
   try {
-    const file = await downloadAssetFile(copy, workspace, name, { signal });
+    const file = await downloadAssetFile(copy, workspace, name, {
+      signal,
+      onBytes,
+    });
     return { file, streamingCopy: true };
   } catch (error) {
     throwIfAborted(signal);
@@ -272,4 +279,9 @@ export async function downloadAsset(
 export function streamingCopiesNote(count: number): string {
   if (!count) return '';
   return ` ${count === 1 ? '1 video was exported as its' : `${count} videos were exported as their`} streaming copy, because the project blocks original video files.`;
+}
+
+/** The total size of `assets`, from their metadata. */
+export function totalAssetBytes(assets: { size: number | null }[]): number {
+  return assets.reduce((sum, asset) => sum + (asset.size ?? 0), 0);
 }

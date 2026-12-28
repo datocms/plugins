@@ -1,6 +1,10 @@
 import { buildClient, type Client } from '@datocms/cma-client-browser';
 import { BlobReader } from '@zip.js/zip.js';
-import { downloadAsset, streamingCopiesNote } from './assetDownload';
+import {
+  downloadAsset,
+  streamingCopiesNote,
+  totalAssetBytes,
+} from './assetDownload';
 import {
   ASSET_EXPORT_VERSION,
   ASSET_MANIFEST_FILENAME,
@@ -12,8 +16,14 @@ import {
   getUploadFilename,
   persistLastAssetExportSnapshot,
 } from './assetExport';
-import { throwIfAborted, yieldToBrowser } from './exportRuntime';
+import { throttled, throwIfAborted, yieldToBrowser } from './exportRuntime';
 import { ExportWorkspace } from './exportWorkspace';
+import {
+  type ExportProgress,
+  openZipOutput,
+  workspaceCapacity,
+  type ZipOutput,
+} from './zipOutput';
 
 type ProgressHandler = (progress: number, msg: string) => void;
 type ExportClient = Client;
@@ -133,7 +143,7 @@ async function verifyFinalAssetCount(
 }
 
 /**
- * Writes every asset file and the manifest into the workspace zip `filename`.
+ * Writes every asset file and the manifest into the zip `filename`.
  * An asset that cannot be downloaded is listed in the manifest's
  * `failedAssets`, and a video written as its streaming copy in
  * `streamingCopies`; anything else stops the export.
@@ -144,10 +154,15 @@ async function writeAssetZip(args: {
   filename: string;
   expectedAssets: number;
   manifestHeader: Record<string, unknown>;
-  onProgress?: ProgressHandler;
+  onOutput: (output: ZipOutput) => void;
+  onProgress?: ExportProgress;
   signal?: AbortSignal;
 }) {
-  const { client, workspace, expectedAssets, onProgress, signal } = args;
+  const { client, workspace, expectedAssets, signal } = args;
+  let output: ZipOutput | undefined;
+  let totalBytes = 0;
+  const onProgress = (progress: number, message: string) =>
+    args.onProgress?.(progress, message, output?.transfer(totalBytes));
   const manifest = (await workspace.writable(MANIFEST_FILE)).getWriter();
   const write = (text: string) => manifest.write(encoder.encode(text));
   await write(`${JSON.stringify(args.manifestHeader).slice(0, -1)},"assets":[`);
@@ -159,12 +174,29 @@ async function writeAssetZip(args: {
     signal,
   );
 
-  const zip = await workspace.zip(args.filename);
+  totalBytes = totalAssetBytes(assets);
+  output = await openZipOutput(
+    workspace,
+    args.filename,
+    totalBytes > (await workspaceCapacity()),
+  );
+  args.onOutput(output);
+  const { zip } = output;
+  let doneBytes = 0;
   const failures: AssetExportFailure[] = [];
   const streamingCopies: string[] = [];
   for (let index = 0; index < assets.length; index++) {
     throwIfAborted(signal);
     const asset = assets[index];
+    const report = (receivedBytes: number, done = index) =>
+      onProgress(
+        5 +
+          90 *
+            (totalBytes
+              ? Math.min(1, (doneBytes + receivedBytes) / totalBytes)
+              : done / assets.length),
+        `Downloaded ${done}/${assets.length} assets${failures.length ? ` (${failures.length} failed)` : ''}...`,
+      );
     let file: File | undefined;
     try {
       if (!asset.url) throw new Error('Asset does not have a downloadable URL');
@@ -181,6 +213,7 @@ async function writeAssetZip(args: {
         workspace,
         ASSET_FILE,
         signal,
+        throttled((receivedBytes: number) => report(receivedBytes)),
       );
       file = download.file;
       if (download.streamingCopy) streamingCopies.push(asset.sourceUploadId);
@@ -196,10 +229,8 @@ async function writeAssetZip(args: {
     }
     if (file)
       await zip.add(asset.zipEntryName, new BlobReader(file), { level: 0 });
-    onProgress?.(
-      5 + 90 * ((index + 1) / assets.length),
-      `Downloaded ${index + 1}/${assets.length} assets${failures.length ? ` (${failures.length} failed)` : ''}...`,
-    );
+    doneBytes += asset.size ?? 0;
+    report(0, index + 1);
   }
   await workspace.remove(ASSET_FILE);
 
@@ -209,7 +240,7 @@ async function writeAssetZip(args: {
     `],"failedAssets":${JSON.stringify(failures)},"streamingCopies":${JSON.stringify(streamingCopies)},"issues":${JSON.stringify(issues)}}`,
   );
   await manifest.close();
-  onProgress?.(95, 'Finishing the zip file...');
+  onProgress(95, 'Finishing the zip file...');
   await zip.add(
     ASSET_MANIFEST_FILENAME,
     new BlobReader(await workspace.file(MANIFEST_FILE)),
@@ -223,7 +254,7 @@ export default async function downloadAllAssets(
   apiToken: string,
   environment: string,
   baseUrl: string | undefined,
-  onProgress?: ProgressHandler,
+  onProgress?: ExportProgress,
   signal?: AbortSignal,
 ) {
   throwIfAborted(signal);
@@ -241,6 +272,7 @@ export default async function downloadAllAssets(
     '{timestamp}',
     timestamp,
   );
+  let output: ZipOutput | undefined;
   let result: Awaited<ReturnType<typeof writeAssetZip>>;
   try {
     result = await writeAssetZip({
@@ -258,14 +290,18 @@ export default async function downloadAllAssets(
           zipFilename: ASSET_ZIP_FILENAME_TEMPLATE,
         },
       },
+      onOutput: (opened) => {
+        output = opened;
+      },
       onProgress,
       signal,
     });
   } catch (error) {
+    if (output) throw await output.fail(error);
     await workspace.clear();
     throw error;
   }
-  await workspace.download(filename);
+  await output?.deliver();
 
   const { totalAssets, failures, streamingCopies, issues } = result;
   if (failures.length || issues.length) {

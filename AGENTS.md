@@ -24,6 +24,9 @@ From the repo root:
 - Generated build output lives in package-level `dist/` or `build/` directories; do not hand-edit generated artifacts.
 - Do not assume every plugin has tests, lint scripts, or the same file layout. Verify in the local `package.json` first.
 
+## Decisions
+- `docs/adr/`: decisions with their reasons and rejected options. Before changing a behaviour that looks odd, look for its ADR. Keep commit messages, PRs and comments short; when the reasons for a choice are costly to undo, surprising without context and a real trade-off, record them in a new ADR (`YYYY-MM-DD-slug.md`: Context, Decision, Rejected options, Consequences).
+
 ## Validation
 - `npm run build` in the touched plugin is the default validation step.
 - Also run that plugin's test or lint commands when your change affects logic they cover.

@@ -5,6 +5,7 @@ This plugin is a React + TypeScript DatoCMS app. Keep code changes inside `src/`
 - `src/index.tsx`: plugin bootstrap and SDK wiring.
 - `src/entrypoints/`: UI entrypoints (`ConfigScreen` with the exports, `ImportScreen` with the import of a dump and its `useImport` flow, the record sidebar panel) and one CSS module.
 - `src/utils/`: export logic for records/assets and file-format builders. `projectDump.ts` writes the dump.
+- `public/download-worker.js`: the service worker that streams large exports to the user's downloads, see "Large exports" below.
 - `src/import/`: the import of a dump, see "Importing a dump" below.
 - `docs/`: marketplace media (`cover.png`, `preview.mp4`) and the README screenshots.
 
@@ -39,6 +40,15 @@ Generated output goes to `build/` after a production build and should not be edi
 - Do not commit tokens, exports, or project-specific secrets.
 - Access DatoCMS credentials only through SDK context (`ctx.currentUserAccessToken`).
 - For very large exports, mention browser limits and prefer official DatoCMS export tooling when needed.
+
+## Large exports
+
+`openZipOutput` (`src/utils/zipOutput.ts`) decides where a zip goes: into the workspace (OPFS, `exportWorkspace.ts`) and downloaded once complete, or, when the assets exceed `workspaceCapacity()`, streamed to a download through `streamedDownload.ts` and `public/download-worker.js`. Why, and what was ruled out: `../docs/adr/2026-12-28-project-exporter-streams-large-exports.md`.
+
+- The worker is plain JavaScript served as is, and its scope is `download/` only: never widen it, because plugins can share an origin.
+- The two sides talk through messages listed in both files: change them together.
+- After a change, test in real Chromium, Firefox and WebKit, with an export longer than 5 minutes: browsers stop idle workers. Playwright's Firefox never reports an aborted streamed download; stock Firefox does.
+- To stream a small export in a test, make `navigator.storage.estimate` in the plugin's frame report a small quota.
 
 ## Importing a dump
 

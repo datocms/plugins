@@ -5,10 +5,17 @@ import {
   type AssetSource,
   downloadAsset,
   streamingCopiesNote,
+  totalAssetBytes,
 } from './assetDownload';
-import { mapWithConcurrency, throwIfAborted } from './exportRuntime';
+import { mapWithConcurrency, throttled, throwIfAborted } from './exportRuntime';
 import { ExportWorkspace } from './exportWorkspace';
 import { PLUGIN_VERSION } from './recordExport';
+import {
+  type ExportProgress,
+  openZipOutput,
+  workspaceCapacity,
+  type ZipOutput,
+} from './zipOutput';
 
 // The dump the import reads: keep this file in step with src/import/dump/.
 
@@ -30,7 +37,6 @@ export type DumpManifest = {
 };
 
 type ExportClient = Client;
-type Progress = (progress: number, message: string) => void;
 type JsonObject = Record<string, unknown>;
 type Resource = {
   id: string;
@@ -298,7 +304,11 @@ type DumpWriter = {
 /** Reports progress between `from` and `to` percent of the whole export. */
 type PhaseProgress = (fraction: number, message: string) => void;
 
-function phase(from: number, to: number, onProgress?: Progress): PhaseProgress {
+function phase(
+  from: number,
+  to: number,
+  onProgress?: (progress: number, message: string) => void,
+): PhaseProgress {
   return (fraction, message) =>
     onProgress?.(from + (to - from) * Math.min(1, fraction), message);
 }
@@ -354,6 +364,30 @@ async function writeRecords(
   }
   await records.end();
   return records.count;
+}
+
+/**
+ * Whether the environment's asset files are too large for the workspace, read
+ * before the dump is opened. It stops counting as soon as they are.
+ */
+async function hasLargeAssets(
+  client: ExportClient,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const capacity = await workspaceCapacity();
+  const limit = 500;
+  let bytes = 0;
+  for (let offset = 0; bytes <= capacity; offset += limit) {
+    throwIfAborted(signal);
+    // biome-ignore lint/performance/noAwaitInLoops: The next page is read only when it can change the answer.
+    const uploads = await client.uploads.list({
+      order_by: 'id_ASC',
+      page: { offset, limit },
+    });
+    bytes += totalAssetBytes(uploads);
+    if (uploads.length < limit) break;
+  }
+  return bytes > capacity;
 }
 
 /** Every upload and upload folder, as JSON lines. */
@@ -416,13 +450,19 @@ async function writeAssetFiles(
   progress: PhaseProgress,
 ): Promise<number> {
   let streamingCopies = 0;
+  const totalBytes = totalAssetBytes(assets);
+  let doneBytes = 0;
   for (let index = 0; index < assets.length; index++) {
     throwIfAborted(signal);
     const asset = assets[index];
-    progress(
-      index / assets.length,
-      `Downloading asset files (${index + 1}/${assets.length})...`,
-    );
+    const report = (receivedBytes: number) =>
+      progress(
+        totalBytes
+          ? (doneBytes + receivedBytes) / totalBytes
+          : index / assets.length,
+        `Downloading asset files (${index + 1}/${assets.length})...`,
+      );
+    report(0);
     let file: File;
     try {
       // biome-ignore lint/performance/noAwaitInLoops: One download at a time keeps a single asset file on disk besides the zip.
@@ -431,6 +471,7 @@ async function writeAssetFiles(
         workspace,
         ASSET_FILE,
         signal,
+        throttled(report),
       );
       file = download.file;
       if (download.streamingCopy) streamingCopies++;
@@ -445,6 +486,7 @@ async function writeAssetFiles(
       new BlobReader(file),
       { level: 0 },
     );
+    doneBytes += asset.size ?? 0;
   }
   await workspace.remove(ASSET_FILE);
   return streamingCopies;
@@ -457,14 +499,20 @@ async function writeDump(args: {
   environment: string;
   primary: boolean;
   includeAssets: boolean;
-  onProgress?: Progress;
+  onOutput: (output: ZipOutput) => void;
+  onProgress?: ExportProgress;
   signal?: AbortSignal;
 }): Promise<{ manifest: DumpManifest; streamingCopies: number }> {
-  const { client, workspace, includeAssets, onProgress } = args;
-  const recordsEnd = includeAssets ? 45 : 85;
-  const uploadsEnd = includeAssets ? 50 : 98;
+  const { client, workspace, includeAssets } = args;
+  // Asset files take most of the time of an export that has them.
+  const recordsEnd = includeAssets ? 15 : 85;
+  const uploadsEnd = includeAssets ? 20 : 98;
+  let output: ZipOutput | undefined;
+  let estimatedBytes: number | null = null;
+  const onProgress = (progress: number, message: string) =>
+    args.onProgress?.(progress, message, output?.transfer(estimatedBytes));
 
-  onProgress?.(0, 'Reading the schema...');
+  onProgress(0, 'Reading the schema...');
   const [site, workflows] = await Promise.all([
     client.site.rawFind({ include: 'item_types,item_types.fields' }),
     client.workflows.list(),
@@ -472,7 +520,14 @@ async function writeDump(args: {
   const models = modelsOf(site as unknown as { included?: Resource[] });
   await assertFullReadAccess(client, args.environment, models);
 
-  const zip = await workspace.zip(args.filename);
+  // Opened only now: a refused export must not leave a file behind.
+  output = await openZipOutput(
+    workspace,
+    args.filename,
+    includeAssets && (await hasLargeAssets(client, args.signal)),
+  );
+  args.onOutput(output);
+  const { zip } = output;
   const writer: DumpWriter = { client, workspace, zip, signal: args.signal };
   await zip.add(
     'schema.json',
@@ -483,13 +538,15 @@ async function writeDump(args: {
     models,
     phase(0, recordsEnd, onProgress),
   );
-  onProgress?.(recordsEnd, 'Reading asset metadata...');
+  onProgress(recordsEnd, 'Reading asset metadata...');
   const { assets, uploads, collections } = await writeUploads(writer);
+  estimatedBytes =
+    (output.transfer(null)?.writtenBytes ?? 0) + totalAssetBytes(assets);
   const streamingCopies = includeAssets
     ? await writeAssetFiles(writer, assets, phase(uploadsEnd, 98, onProgress))
     : 0;
 
-  onProgress?.(98, 'Finishing the dump...');
+  onProgress(98, 'Finishing the dump...');
   const { data } = site as unknown as { data: Resource };
   const manifest: DumpManifest = {
     format: DUMP_FORMAT,
@@ -510,10 +567,11 @@ async function writeDump(args: {
 }
 
 /**
- * Exports an environment as a project dump, assembled on disk and downloaded
- * once complete: its schema, every record (current and published versions,
- * with their schedules), upload and folder as JSON lines, and optionally
- * every asset's file. Nothing is downloaded when it fails or is cancelled.
+ * Exports an environment as a project dump: its schema, every record (current
+ * and published versions, with their schedules), upload and folder as JSON
+ * lines, and optionally every asset's file. With asset files, the browser
+ * saves the dump while it is written (see zipOutput.ts); without them it
+ * downloads once complete, so nothing downloads when it fails.
  */
 export async function exportProjectDump(args: {
   apiToken: string;
@@ -521,7 +579,7 @@ export async function exportProjectDump(args: {
   primary: boolean;
   baseUrl?: string;
   includeAssets: boolean;
-  onProgress?: Progress;
+  onProgress?: ExportProgress;
   signal?: AbortSignal;
 }): Promise<{
   filename: string;
@@ -536,14 +594,24 @@ export async function exportProjectDump(args: {
   });
   const workspace = await ExportWorkspace.open();
   const filename = `${Math.floor(Date.now() / 1000)}_${args.environment}.dump-records${args.includeAssets ? '-assets' : ''}.zip`;
+  let output: ZipOutput | undefined;
   let dump: Awaited<ReturnType<typeof writeDump>>;
   try {
-    dump = await writeDump({ ...args, client, workspace, filename });
+    dump = await writeDump({
+      ...args,
+      client,
+      workspace,
+      filename,
+      onOutput: (opened) => {
+        output = opened;
+      },
+    });
   } catch (error) {
+    if (output) throw await output.fail(error);
     await workspace.clear();
     throw error;
   }
-  await workspace.download(filename);
+  await output?.deliver();
   const { manifest, streamingCopies } = dump;
   args.onProgress?.(
     100,

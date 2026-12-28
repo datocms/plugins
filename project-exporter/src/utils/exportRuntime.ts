@@ -56,6 +56,20 @@ export async function mapWithConcurrency<T, R>(
   return results;
 }
 
+/** Calls `report` at most once every `intervalMs`, dropping the calls between. */
+export const throttled = <Args extends unknown[]>(
+  report: (...args: Args) => void,
+  intervalMs = 250,
+) => {
+  let last = Number.NEGATIVE_INFINITY;
+  return (...args: Args): void => {
+    const now = Date.now();
+    if (now - last < intervalMs) return;
+    last = now;
+    report(...args);
+  };
+};
+
 /** How long a download's object URL stays valid after the browser takes it. */
 export const DOWNLOAD_URL_LIFETIME_MS = 60_000;
 

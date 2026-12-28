@@ -7,6 +7,7 @@ import {
   Uint8ArrayWriter,
   ZipReader,
 } from '@zip.js/zip.js';
+import { installDownloadWorker } from '../test/downloadWorker';
 import { MemoryWorkspace } from '../test/memoryWorkspace';
 import {
   exportProjectDump,
@@ -497,4 +498,57 @@ test('downloads nothing when cancelled', async () => {
   ).rejects.toMatchObject({ name: 'AbortError' });
   expect(workspace.downloads).toEqual([]);
   expect(workspace.clears).toBe(1);
+});
+
+describe('a dump with more assets than the workspace takes', () => {
+  // A video whose original is blocked: its size is not compared.
+  const video = {
+    id: 'u2',
+    url: 'https://www.datocms-assets.com/1/video.mp4',
+    filename: 'video.mp4',
+    md5: 'other',
+    size: 10e9,
+    upload_collection: null,
+    mux_playback_id: 'mux',
+    mux_mp4_highest_res: 'high',
+  };
+  const serve = async (input: string) =>
+    input.includes('video.mp4')
+      ? new Response(null, { status: 422 })
+      : new Response(assetBytes);
+
+  test('is saved while it is written, with its size so far', async () => {
+    const { responses } = installDownloadWorker();
+    fixture.client = createClient({ uploads: [video] });
+    fetchMock.mockImplementation(serve);
+    const onProgress = vi.fn();
+    const exporting = exportProjectDump({ ...exportArgs, onProgress });
+    await vi.waitFor(() => expect(responses).toHaveLength(1));
+    const zip = await readZip(await responses[0].blob());
+    const { filename } = await exporting;
+
+    expect(zip.names).toContain('assets/u2/video.mp4');
+    expect(zip.names.at(-1)).toBe('manifest.json');
+    expect(workspace.downloads).toEqual([]);
+    const [, , transfer] = onProgress.mock.calls.findLast(([, message]) =>
+      message.startsWith('Downloading asset files'),
+    ) as [number, string, Record<string, unknown>];
+    expect(transfer.filename).toBe(filename);
+    expect(transfer.writtenBytes).toBeGreaterThan(0);
+    expect(transfer.estimatedBytes).toBeGreaterThan(video.size);
+  });
+
+  test('starts no download without asset files, or when the role is refused', async () => {
+    const { responses } = installDownloadWorker();
+    fixture.client = createClient({ uploads: [video] });
+    await exportProjectDump({ ...exportArgs, includeAssets: false });
+    fixture.client = createClient({
+      uploads: [video],
+      actor: { type: 'user' },
+    });
+    await expect(exportProjectDump(exportArgs)).rejects.toThrow(
+      IncompleteAccessError,
+    );
+    expect(responses).toEqual([]);
+  });
 });

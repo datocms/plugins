@@ -9,7 +9,7 @@ Export a DatoCMS environment straight from the dashboard: as a project dump, whi
 - **Import a dump**: bring its records, assets and asset folders into an empty project with the same schema, with the same IDs, after checks that say what is in the way.
 - **Other formats**: every record as JSON, CSV, XML or XLSX, every asset as a ZIP, or only the records of some models or of a text search.
 - **One record at a time**: download a record from its own sidebar.
-- **Large exports**: files are assembled on disk, not in the browser's memory.
+- **Large exports**: files are written to disk, not to the browser's memory, and an export with more than about 9 GB of assets goes straight to your downloads.
 - **Exports are read-only**: only the import writes content, and only into an environment that has none.
 
 ## Installation
@@ -20,15 +20,25 @@ Install **Project Exporter** from **Configuration → Plugins** and, when asked,
 
 1. Open **Configuration → Plugins → Project Exporter** in the environment you want to export.
 2. Under **Asset files**, choose **Without asset files** or **With asset files**.
-3. Click **Export project dump** and keep the page open until the download starts.
+3. Click **Export project dump** and keep the page open until the download starts. With more than about 9 GB of asset files, [keep it open until the export ends](#large-exports).
 
-The progress bar shows each step, and **Cancel export** stops it without downloading anything.
+The progress bar shows each step, and **Cancel export** stops it.
 
 <img src="https://raw.githubusercontent.com/datocms/plugins/master/project-exporter/docs/export-progress.png" width="710" alt="An export in progress: a progress bar at 66% reading Downloading asset files (38/108)..., the note Keep this page open until the download starts, and a Cancel export button">
 
 When it's done, the dump downloads as one zip, such as `1791556200_main.dump-records.zip`, and a notice sums it up: "Project dump … exported: 82 records and 108 assets." Without asset files, the dump holds asset metadata and URLs only, so it can't bring back an asset deleted from the project.
 
 A project hands out the original file of a video only while **Block serving URLs for raw video assets** is off in its **Asset CDN settings**, and it is on by default. With it on, a dump with asset files holds each video's streaming copy, which is another encoding of the same video and can be of lower quality, and the notice says how many. To export the originals, turn the setting off for the time of the export; it takes about a minute to apply.
+
+### Large exports
+
+With more than about 9 GB of asset files (less on a small disk), a project dump or an asset ZIP is too big for the storage a browser gives the plugin. Your browser then saves the file while the plugin writes it, so the download starts early and lasts as long as the export:
+
+<img src="https://raw.githubusercontent.com/datocms/plugins/master/project-exporter/docs/large-export.png" width="700" alt="A large export in progress: the warning Keep this page open until the export ends, a progress bar at 23% reading Downloading asset files (2/24)..., 48MB of about 1.1GB saved, and a Cancel export button">
+
+- **Follow the progress in the plugin**, which shows how much is saved out of an estimated total. The browser's download list can't tell the final size or the time left.
+- **Keep the plugin's page open until the export ends.** Closing or reloading the tab, or opening another DatoCMS page in it, stops the export. Most browsers ask before closing or reloading the tab, but not before you open another DatoCMS page.
+- **Delete the unfinished file** if the export fails or is cancelled: it can't be opened or resumed.
 
 ## Import a project dump
 
@@ -153,11 +163,11 @@ The asset ZIP names files `u_<uploadId>__<filename>` and includes a `manifest.js
 ## Good to know
 
 - **Permissions**: a dump needs a role that can read every record and asset of the environment, and an import a role that can create and publish all of them. The plugin refuses to write a dump that would be incomplete.
-- **Disk space**: exports are assembled in the browser's private storage for the plugin, so their size isn't limited by memory. Leave free disk space for about twice the export: the browser copies the finished file to your downloads, and the plugin's copy is removed when the next export starts.
+- **Disk space**: exports are assembled in the browser's private storage for the plugin. Leave free disk space for about twice the export: the browser copies the finished file to your downloads, and the plugin's copy is removed when the next export starts. A [large export](#large-exports) needs only its own size, plus its largest asset.
 - **Keep content still**: the plugin reads live data, so avoid editing content while an export runs. A dump stops with an error when it notices a change, such as a record count that moves, rather than writing an inconsistent dump.
 - **Never-published records**: the files in other formats leave out records that were never published. A project dump and **Download this record** include them.
 - **XLSX limit**: a cell can't hold more than 32,767 characters. If a record has a longer value, the XLSX export stops with an error rather than cut it: use another format.
-- **Browsers**: exports need a recent version of Chrome, Edge, Firefox or Safari. A cancelled or failed export downloads nothing.
+- **Browsers**: exports need a recent version of Chrome, Edge, Firefox or Safari. Use a normal window: private ones can limit or block the storage an export needs. A cancelled or failed export downloads nothing, except a [large one](#large-exports), which can leave an unfinished file.
 
 ## Development
 
