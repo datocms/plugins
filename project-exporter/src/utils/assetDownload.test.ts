@@ -64,6 +64,21 @@ test('refuses content that does not match its MD5, without retrying', async () =
   expect(workspace.files.has('asset')).toBe(false);
 });
 
+test('ignores a checksum that is not an MD5, and still checks the size', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(new Uint8Array([1, 2, 3]))),
+  );
+  const md5 = 'b7114ee29dbbff4ee51bdb246d26c008-1';
+  expect((await download({ md5, expectedBytes: 3 })).size).toBe(3);
+  const wrongSize = expect(download({ md5, expectedBytes: 4 })).rejects.toThrow(
+    'Asset size does not match its metadata',
+  );
+  await vi.runAllTimersAsync();
+  await wrongSize;
+});
+
 test('asks for the original file', () => {
   const original = new URL(originalFileUrl(`${url}?w=10`));
   expect(original.searchParams.get('w')).toBe('10');
@@ -93,6 +108,19 @@ test('retries transient GET errors using Retry-After and emits a single complete
   );
   expect(fetchMock).toHaveBeenCalledTimes(2);
   expect(onRetry).toHaveBeenCalledWith(2);
+});
+
+test('retries HTTP 424', async () => {
+  vi.useFakeTimers();
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 424 }))
+    .mockResolvedValueOnce(new Response(new Uint8Array([1])));
+  vi.stubGlobal('fetch', fetchMock);
+  const result = download();
+  await vi.runAllTimersAsync();
+  expect((await result).size).toBe(1);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });
 
 test('a failed body is discarded before a safe GET retry', async () => {

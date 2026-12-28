@@ -63,8 +63,8 @@ const records = [
 ];
 
 const uploads = [
-  { id: 'u1', filename: 'a.png', url: 'https://assets.test/a.png', md5: 'm1', size: 3, tags: ['x'], upload_collection: { id: 'f2' } },
-  { id: '55', filename: 'b.png', url: 'https://assets.test/b.png', md5: 'm2', size: 3, tags: [], upload_collection: null },
+  { id: 'u1', filename: 'a.png', url: 'https://assets.test/a.png', md5: '1'.repeat(32), size: 3, tags: ['x'], upload_collection: { id: 'f2' } },
+  { id: '55', filename: 'b.png', url: 'https://assets.test/b.png', md5: '2'.repeat(32), size: 3, tags: [], upload_collection: null },
 ];
 const folders = [
   { id: 'f2', label: 'Child', position: 1, parent: { id: 'f1' } },
@@ -116,7 +116,10 @@ function fakeClient(
   options: { foldersHere?: JsonObject[]; byLocale?: boolean } = {},
 ) {
   const calls: [string, ...unknown[]][] = [];
-  const md5: Record<string, string> = { 'a.png': 'm1', 'b.png': 'm2' };
+  const md5: Record<string, string> = {
+    'a.png': '1'.repeat(32),
+    'b.png': '2'.repeat(32),
+  };
   const count = (name: string) => calls.filter(([call]) => call === name).length;
   const foldersHere = options.foldersHere ?? [];
   const client = {
@@ -396,10 +399,44 @@ describe('runImport', () => {
     expect(result.withoutPoster).toEqual([]);
   });
 
+  it.each([
+    ['the source', `${'1'.repeat(32)}-1`, '3'.repeat(32)],
+    ['the destination', '1'.repeat(32), `${'3'.repeat(32)}-2`],
+  ])('compares sizes when the checksum of %s is not an MD5', async (_, md5, createdMd5) => {
+    const asset = {
+      id: 'u2',
+      filename: 'c.bin',
+      url: 'https://assets.test/c.bin',
+      md5,
+      size: 3,
+      tags: [],
+      upload_collection: null,
+    };
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('abc')));
+    const importWith = async (size: number) => {
+      const { client } = fakeClient();
+      const create = client.uploads.createFromFileOrBlob;
+      client.uploads.createFromFileOrBlob = (async (
+        body: Parameters<typeof create>[0],
+      ) => {
+        const created = await create(body);
+        return body.filename === asset.filename
+          ? { md5: createdMd5, size }
+          : created;
+      }) as never;
+      return runImport(await prepare(await dumpFile([asset])), client);
+    };
+
+    expect((await importWith(3)).uploads).toBe(3);
+    await expect(importWith(4)).rejects.toThrow(
+      'The asset c.bin (u2) could not be imported: the uploaded file differs',
+    );
+  });
+
   it('stops at the first failure and says which record failed', async () => {
     const prepared = await prepare(await dumpFile());
     const { client } = fakeClient();
-    client.uploads.createFromFileOrBlob = (async () => ({ md5: 'other' })) as never;
+    client.uploads.createFromFileOrBlob = (async () => ({ md5: 'f'.repeat(32) })) as never;
     await expect(runImport(prepared, client)).rejects.toThrow(
       /^The asset [ab]\.png \((u1|55)\) could not be imported: the uploaded file differs/,
     );

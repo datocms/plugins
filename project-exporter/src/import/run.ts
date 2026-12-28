@@ -1,6 +1,7 @@
 import { ApiError, type Client } from '@datocms/cma-client-browser';
 import {
   type FolderLine,
+  isMd5,
   type JsonObject,
   type RecordLine,
   type Resource,
@@ -234,7 +235,11 @@ export async function runImport(
               }
             : null,
         });
-        if (original && created.md5 !== upload.md5)
+        const isSameFile =
+          isMd5(created.md5) && isMd5(upload.md5)
+            ? created.md5.toLowerCase() === upload.md5.toLowerCase()
+            : created.size === upload.size;
+        if (original && !isSameFile)
           throw new Error('the uploaded file differs from the original');
         if (!original && !inDump) streamedVideos.push(upload.filename);
         if (hasPoster) posters.push(upload);

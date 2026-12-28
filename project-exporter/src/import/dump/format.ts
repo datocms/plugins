@@ -32,6 +32,14 @@ export type RawSchema = {
   workflows: { id: string; stages: { id: string; initial?: boolean }[] }[];
 };
 
+/**
+ * Whether an upload's `md5` is the checksum of its file. The API hands out the
+ * storage's ETag, which for a multipart upload is not an MD5 and ends in the
+ * number of parts (`b7114ee29dbbff4ee51bdb246d26c008-1`).
+ */
+export const isMd5 = (value: string | null | undefined): value is string =>
+  /^[\da-f]{32}$/i.test(value ?? '');
+
 /** One line of `records/*.jsonl`. */
 export type RecordLine = {
   id: string;
@@ -44,7 +52,8 @@ export type UploadLine = {
   id: string;
   filename: string;
   url: string;
-  md5: string;
+  /** Not always an MD5, see `isMd5`. */
+  md5: string | null;
   size: number;
   author: string | null;
   copyright: string | null;

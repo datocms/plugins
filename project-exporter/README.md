@@ -135,7 +135,7 @@ A project dump is a zip of JSON Lines:
 └── assets/<id>/<filename>    asset files, only in a dump with asset files
 ```
 
-Record versions are the CMA's resources exactly as `GET /items?nested=true` returns them, with scheduled publication and unpublishing in the current version's `meta`. Asset files are the originals, checked against their MD5. A video whose original the project blocks is stored as its streaming copy (`https://stream.mux.com/<mux_playback_id>/<mux_mp4_highest_res>.mp4`), which has neither the `md5` nor the `size` of its upload.
+Record versions are the CMA's resources exactly as `GET /items?nested=true` returns them, with scheduled publication and unpublishing in the current version's `meta`. Asset files are the originals, checked against their size and MD5. An upload's `md5` is not a real MD5 when its file was stored in several parts (it then ends in `-1`, `-2`…): only the size is checked. A video whose original the project blocks is stored as its streaming copy (`https://stream.mux.com/<mux_playback_id>/<mux_mp4_highest_res>.mp4`), which has neither the `md5` nor the `size` of its upload.
 
 The other formats are not dumps. A JSON file holds the `records` as the Content Management API returns them, nested blocks included, plus:
 

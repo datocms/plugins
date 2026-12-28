@@ -1,11 +1,11 @@
 import { createMD5 } from 'hash-wasm';
-import { streamingCopyUrl } from '../import/dump/format';
+import { isMd5, streamingCopyUrl } from '../import/dump/format';
 import { throwIfAborted } from './exportRuntime';
 import type { ExportWorkspace } from './exportWorkspace';
 
 export const ASSET_REQUEST_IDLE_TIMEOUT_MS = 60_000;
 export const ASSET_DOWNLOAD_MAX_ATTEMPTS = 4;
-const RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
+const RETRYABLE_STATUSES = new Set([408, 424, 429, 500, 502, 503, 504]);
 const RETRY_BASE_DELAY_MS = 500;
 const MAX_RETRY_DELAY_MS = 60_000;
 /** The answer of a project that does not hand out original video files. */
@@ -28,7 +28,7 @@ export type AssetDownloadOptions = {
   signal?: AbortSignal;
   /** The size the upload's metadata gives, checked when positive. */
   expectedBytes?: number | null;
-  /** The upload's MD5, checked when present. */
+  /** The upload's `md5`, checked when it is one (see `isMd5`). */
   md5?: string | null;
   onRetry?: (attempt: number) => void;
 };
@@ -79,7 +79,9 @@ async function writeAssetBody(
       'This browser cannot stream asset downloads; use a browser with Fetch response streaming support',
     );
   }
-  const hash = options.md5 ? (await createMD5()).init() : undefined;
+  const hash = isMd5(options.md5)
+    ? (await createMD5()).init()
+    : undefined;
   const reader = response.body.getReader();
   const writer = target.getWriter();
   let receivedBytes = 0;
