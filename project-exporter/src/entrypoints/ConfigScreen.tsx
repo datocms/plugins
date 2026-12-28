@@ -1,6 +1,7 @@
 import { buildClient } from '@datocms/cma-client-browser';
 import type { RenderConfigScreenCtx } from 'datocms-plugin-sdk';
 import Button from 'datocms-react-ui/Button';
+import Callout from 'datocms-react-ui/Callout';
 import Canvas from 'datocms-react-ui/Canvas';
 import FieldWrapper from 'datocms-react-ui/FieldWrapper';
 import { Page } from 'datocms-react-ui/Page';
@@ -8,10 +9,16 @@ import ProgressBar from 'datocms-react-ui/ProgressBar';
 import RadioGroupInput from 'datocms-react-ui/RadioGroupInput';
 import SelectInput from 'datocms-react-ui/SelectInput';
 import StringInput from 'datocms-react-ui/StringInput';
+import { formatBytes } from 'datocms-react-ui/utils/format';
 import { useEffect, useRef, useState } from 'react';
 import downloadAllAssets from '../utils/downloadAllAssets';
 import downloadAllRecords from '../utils/downloadAllRecords';
 import { exportProjectDump } from '../utils/projectDump';
+import {
+  type ExportProgress,
+  type ExportTransfer,
+  UnfinishedDownloadError,
+} from '../utils/zipOutput';
 import { ImportScreen, useImport } from './ImportScreen';
 import s from './styles.module.css';
 
@@ -52,24 +59,72 @@ function exportErrorMessage(error: unknown): string {
     : 'The export failed. Please try again.';
 }
 
-type ExportProgressProps = {
+function cancelMessage(error: unknown): string {
+  return error instanceof UnfinishedDownloadError
+    ? error.message
+    : 'Export cancelled. Nothing was downloaded.';
+}
+
+/** Makes the browser ask before it closes or reloads the tab. */
+function useLeaveWarning(isActive: boolean): void {
+  useEffect(() => {
+    if (!isActive) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      // Older browsers ask only when this is set
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [isActive]);
+}
+
+function transferSize({ writtenBytes, estimatedBytes }: ExportTransfer) {
+  const written = formatBytes(writtenBytes);
+  return estimatedBytes
+    ? `${written} of about ${formatBytes(Math.max(estimatedBytes, writtenBytes))} saved`
+    : `${written} saved`;
+}
+
+type ExportStatusProps = {
   status: string;
   progress?: number;
+  transfer?: ExportTransfer;
   onCancel: () => void;
 };
 
 // The whole screen while an export runs, with no title: the status line
 // tells what runs
-function ExportProgress({ status, progress, onCancel }: ExportProgressProps) {
+function ExportStatus({
+  status,
+  progress,
+  transfer,
+  onCancel,
+}: ExportStatusProps) {
   return (
     <>
+      {transfer && (
+        <Callout
+          tone="warning"
+          title="Keep this page open until the export ends"
+        >
+          Your browser is downloading {transfer.filename} in the background. Its
+          download list can’t show the final size or the time left, so follow
+          the progress here. If you close, reload or leave this page, the export
+          stops and the file is unusable.
+        </Callout>
+      )}
       <div className={s.readout}>
         <ProgressBar value={(progress ?? 0) / 100} ariaLabel="Export" />
         <p className={s.line}>
           <span>{status}</span>
           <span className={s.meta}>{Math.round(progress ?? 0)}%</span>
         </p>
-        <p className={s.meta}>Keep this page open until the download starts.</p>
+        <p className={s.meta}>
+          {transfer
+            ? transferSize(transfer)
+            : 'Keep this page open until the download starts.'}
+        </p>
       </div>
       <Button label="Cancel export" onClick={onCancel} />
     </>
@@ -82,6 +137,7 @@ export default function ConfigScreen({ ctx }: Props) {
   const [loadingProgress, setLoadingProgress] = useState<number | undefined>(
     undefined,
   );
+  const [transfer, setTransfer] = useState<ExportTransfer>();
   const [includeAssets, setIncludeAssets] = useState(false);
   const [isOtherFormatsOpen, setOtherFormatsOpen] = useState(false);
   const [selectedModelIds, setSelectedModelIds] = useState<string[]>([]);
@@ -93,6 +149,7 @@ export default function ConfigScreen({ ctx }: Props) {
   const activeExport = useRef<AbortController | null>(null);
   const importer = useImport(ctx);
 
+  useLeaveWarning(isLoading);
   useEffect(() => () => activeExport.current?.abort(), []);
 
   useEffect(() => {
@@ -134,7 +191,7 @@ export default function ConfigScreen({ ctx }: Props) {
   const startExport = async (
     request: ExportRequest,
     apiToken: string,
-    onProgress: (progress: number, message: string) => void,
+    onProgress: ExportProgress,
     signal: AbortSignal,
   ): Promise<void> => {
     if (request.kind === 'dump') {
@@ -184,24 +241,25 @@ export default function ConfigScreen({ ctx }: Props) {
     setLoadingProgress(0);
     let completion = '';
     let failure: string | undefined;
-    const onProgress = (progress: number, msg: string) => {
+    const onProgress: ExportProgress = (progress, msg, currentTransfer) => {
       if (!controller.signal.aborted) {
         setLoadingStatus(msg);
         setLoadingProgress(progress);
+        setTransfer(currentTransfer);
         if (progress === 100) completion = msg;
       }
     };
     try {
       await startExport(request, apiToken, onProgress, controller.signal);
     } catch (error) {
-      if (controller.signal.aborted)
-        completion = 'Export cancelled. Nothing was downloaded.';
+      if (controller.signal.aborted) completion = cancelMessage(error);
       else failure = exportErrorMessage(error);
     } finally {
       activeExport.current = null;
       setLoading(false);
       setLoadingStatus('');
       setLoadingProgress(undefined);
+      setTransfer(undefined);
     }
     // The progress view closes as the download starts; the toast follows it.
     if (completion) await ctx.notice(completion);
@@ -221,9 +279,10 @@ export default function ConfigScreen({ ctx }: Props) {
   return (
     <Canvas ctx={ctx}>
       {isLoading ? (
-        <ExportProgress
+        <ExportStatus
           status={loadingStatus}
           progress={loadingProgress}
+          transfer={transfer}
           onCancel={() => {
             activeExport.current?.abort();
             setLoadingStatus('Cancelling export...');

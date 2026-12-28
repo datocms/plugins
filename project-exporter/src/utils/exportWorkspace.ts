@@ -16,10 +16,27 @@ export class StorageUnavailableError extends Error {
   }
 }
 
+/** The browser's limit on what one site can store, or a full disk. */
+export class StorageFullError extends Error {
+  constructor() {
+    super(
+      'The browser ran out of storage for this export. Free up disk space, or export from Chrome or Edge in a window that is not private.',
+    );
+    this.name = 'StorageFullError';
+  }
+}
+
+const storageError = (error: unknown): unknown =>
+  error instanceof Error && error.name === 'QuotaExceededError'
+    ? new StorageFullError()
+    : error;
+
 /**
  * Where an export is assembled: a directory of the browser's origin private
  * file system, so files grow on disk instead of in memory, and the browser
- * downloads the finished file once.
+ * downloads the finished file once. An export with asset files keeps only the
+ * asset in progress here when it can write its zip straight to the downloads
+ * (see zipOutput.ts).
  *
  * A download keeps reading its file after the export returns, so files stay
  * until the next export opens the workspace and clears them.
@@ -55,10 +72,15 @@ export class ExportWorkspace {
     const writer = (await handle.createWritable()).getWriter();
     this.open.add(writer);
     return new WritableStream<Uint8Array>({
-      write: (chunk) => writer.write(chunk),
+      write: (chunk) =>
+        writer.write(chunk).catch((error) => {
+          throw storageError(error);
+        }),
       close: async () => {
         this.open.delete(writer);
-        await writer.close();
+        await writer.close().catch((error) => {
+          throw storageError(error);
+        });
       },
       abort: async (reason) => {
         this.open.delete(writer);
